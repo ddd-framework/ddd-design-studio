@@ -8,7 +8,7 @@
         "issues": "https://github.com/ddd-framework/ddd-design-studio/issues",
         "source": "https://github.com/ddd-framework/ddd-design-studio"
     },
-    "version": "0.9.2",
+    "version": "0.9.3",
     "authors": [
         {
             "name": "Marius-Eugen Gerdan",
@@ -16,7 +16,7 @@
         }
     ],
     "require": {
-        "mgamadeus/ddd": "^3.40.0",
+        "mgamadeus/ddd": "^3.40.1",
         "mgamadeus/ddd-argus": "^1.7.0"
     },
     "require-dev": {

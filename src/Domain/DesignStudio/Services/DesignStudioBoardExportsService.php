@@ -15,6 +15,7 @@ use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
+use DDD\Infrastructure\Untrusted\RasterImageDecoder;
 use Imagick;
 use ImagickException;
 
@@ -190,7 +191,7 @@ class DesignStudioBoardExportsService extends Service
             return null;
         }
         $imagick = DesignStudioFilesService::readPng($png);
-        $imagick->setImageFormat('webp');
+        RasterImageDecoder::setOutputFormat($imagick, RasterImageDecoder::FORMAT_WEBP);
         $imagick->setImageCompressionQuality(static::COMPARISON_WEBP_QUALITY);
         $webp = $imagick->getImageBlob();
         $imagick->clear();

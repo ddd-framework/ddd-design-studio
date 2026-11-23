@@ -239,7 +239,7 @@ class DesignStudioFilesService extends Service
         $imagick = static::readPng($png);
         $imagick->thumbnailImage(static::SMALL_THUMBNAIL_WIDTH, 0);
         $imagick->stripImage();
-        $imagick->setImageFormat('png');
+        RasterImageDecoder::setOutputFormat($imagick, RasterImageDecoder::FORMAT_PNG);
         $smallPng = $imagick->getImageBlob();
         $imagick->clear();
         $objectKey = $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-w' . static::SMALL_THUMBNAIL_WIDTH . '.png';
@@ -273,7 +273,7 @@ class DesignStudioFilesService extends Service
             $imagick->setImageBackgroundColor('white');
             $imagick = $imagick->mergeImageLayers(Imagick::LAYERMETHOD_FLATTEN);
         }
-        $imagick->setImageFormat($isWebpAvailable ? 'webp' : 'jpeg');
+        RasterImageDecoder::setOutputFormat($imagick, $isWebpAvailable ? RasterImageDecoder::FORMAT_WEBP : RasterImageDecoder::FORMAT_JPEG);
         $imagick->setImageCompressionQuality(static::PREVIEW_THUMBNAIL_QUALITY);
         $preview = $imagick->getImageBlob();
         $imagick->clear();
