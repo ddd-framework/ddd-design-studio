@@ -15,6 +15,7 @@ use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\Services\DDDService;
+use DDD\Infrastructure\Untrusted\RasterImageDecoder;
 use Doctrine\ORM\Exception\ORMException;
 use Doctrine\ORM\OptimisticLockException;
 use ImagickException;
@@ -252,9 +253,10 @@ class DesignStudioThumbnailsService extends EntitiesService
         if ($existingDesignStudioThumbnail) {
             return $existingDesignStudioThumbnail;
         }
-        $imageSize = getimagesizefromstring($png);
+        // the renderer's PNG, measured by its header only; anything else never reaches a decoder
+        $imageSize = RasterImageDecoder::detectFormat($png) === RasterImageDecoder::FORMAT_PNG ? getimagesizefromstring($png) : false;
         if (!$imageSize) {
-            throw new BadRequestException("Thumbnail of $designDirectoryBoard->boardKey: not an image");
+            throw new BadRequestException("Thumbnail of $designDirectoryBoard->boardKey: not a PNG image");
         }
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);

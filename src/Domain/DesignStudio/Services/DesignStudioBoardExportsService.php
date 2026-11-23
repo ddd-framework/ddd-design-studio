@@ -189,8 +189,7 @@ class DesignStudioBoardExportsService extends Service
         if (Imagick::queryFormats('WEBP') === []) {
             return null;
         }
-        $imagick = new Imagick();
-        $imagick->readImageBlob($png);
+        $imagick = DesignStudioFilesService::readPng($png);
         $imagick->setImageFormat('webp');
         $imagick->setImageCompressionQuality(static::COMPARISON_WEBP_QUALITY);
         $webp = $imagick->getImageBlob();

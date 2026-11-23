@@ -12,6 +12,8 @@ use DDD\Infrastructure\ObjectStorage\ObjectStorage;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\ObjectStorageService;
 use DDD\Infrastructure\Services\Service;
+use DDD\Infrastructure\Untrusted\RasterImageDecoder;
+use DDD\Infrastructure\Untrusted\UnsupportedImageFormatException;
 use Imagick;
 use ImagickException;
 
@@ -206,6 +208,21 @@ class DesignStudioFilesService extends Service
     }
 
     /**
+     * Decodes PNG bytes of our renderer with the PNG coder fixed (RasterImageDecoder): anything that is no PNG is
+     * refused before Imagick sees it.
+     * @param string $png
+     * @return Imagick
+     * @throws ImagickException UnsupportedImageFormatException for bytes that are no PNG
+     */
+    public static function readPng(string $png): Imagick
+    {
+        if (RasterImageDecoder::detectFormat($png) !== RasterImageDecoder::FORMAT_PNG) {
+            throw UnsupportedImageFormatException::forDetectedType(RasterImageDecoder::describeContentType($png));
+        }
+        return RasterImageDecoder::readBlob($png);
+    }
+
+    /**
      * Keeps a reduced copy (SMALL_THUMBNAIL_WIDTH wide, same aspect ratio) of a thumbnail for far zoom levels.
      * @param string $thumbnailKey SHA-256 that identifies the thumbnail
      * @param string $png PNG bytes of the full thumbnail
@@ -219,8 +236,7 @@ class DesignStudioFilesService extends Service
         if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey) || !class_exists(Imagick::class)) {
             return null;
         }
-        $imagick = new Imagick();
-        $imagick->readImageBlob($png);
+        $imagick = static::readPng($png);
         $imagick->thumbnailImage(static::SMALL_THUMBNAIL_WIDTH, 0);
         $imagick->stripImage();
         $imagick->setImageFormat('png');
@@ -248,8 +264,7 @@ class DesignStudioFilesService extends Service
             return null;
         }
         $isWebpAvailable = Imagick::queryFormats('WEBP') !== [];
-        $imagick = new Imagick();
-        $imagick->readImageBlob($png);
+        $imagick = static::readPng($png);
         if ($imagick->getImageWidth() > static::PREVIEW_THUMBNAIL_WIDTH) {
             $imagick->thumbnailImage(static::PREVIEW_THUMBNAIL_WIDTH, 0);
         }

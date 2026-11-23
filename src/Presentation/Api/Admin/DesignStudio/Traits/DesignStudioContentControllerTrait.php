@@ -20,6 +20,7 @@ use DDD\Presentation\Base\Dtos\HtmlResponseDto;
 use DDD\Presentation\Base\Dtos\ImageResponseDto;
 use DDD\Presentation\Base\Router\Routes\Get;
 use DDD\Presentation\Services\RequestService;
+use DDD\Infrastructure\Untrusted\RasterImageDecoder;
 use Psr\Cache\InvalidArgumentException;
 use ReflectionException;
 
@@ -164,8 +165,8 @@ trait DesignStudioContentControllerTrait
         if ($image === null) {
             throw new NotFoundException('Design content not found');
         }
-        $mediaType = (getimagesizefromstring($image) ?: [])['mime'] ?? 'image/png';
-        $response = new ImageResponseDto($image, 200, [], in_array($mediaType, ['image/png', 'image/webp', 'image/jpeg'], true) ? $mediaType : 'image/png');
+        $mediaType = RasterImageDecoder::detectMimeType($image) ?? 'application/octet-stream';
+        $response = new ImageResponseDto($image, 200, [], in_array($mediaType, ['image/png', 'image/webp', 'image/jpeg'], true) ? $mediaType : 'application/octet-stream');
         $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
         $this->setDesignStudioContentHeaders($response, sha1($image), true);
         return $response;
