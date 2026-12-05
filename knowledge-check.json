@@ -1,0 +1,16 @@
+{
+    "consistencyExceptions": [
+        {"pattern": "IntersectionObserver", "reason": "a browser API a board script may use, named in the board scripts section; not a symbol of the package"},
+        {"pattern": "Card*", "reason": "UI slot keys of DesignStudioComponents (web/src/provider/types.ts) the application fills with its own primitives; properties, not declared symbols"},
+        {"pattern": "Dialog*", "reason": "UI slot keys of DesignStudioComponents the application fills with its own primitives"},
+        {"pattern": "Popover*", "reason": "UI slot keys of DesignStudioComponents the application fills with its own primitives"},
+        {"pattern": "Tooltip*", "reason": "UI slot keys of DesignStudioComponents the application fills with its own primitives"},
+        {"pattern": "DropdownMenu*", "reason": "UI slot keys of DesignStudioComponents the application fills with its own primitives"},
+        {"pattern": "SearchField", "reason": "a UI slot key of DesignStudioComponents the application fills with its own primitive"},
+        {"pattern": "QuickFilterPills", "reason": "a UI slot key of DesignStudioComponents the application fills with its own primitive"},
+        {"pattern": "StatusBadge", "reason": "a UI slot key of DesignStudioComponents the application fills with its own primitive"},
+        {"pattern": "PageHeader", "reason": "a UI slot key of DesignStudioComponents the application fills with its own primitive"},
+        {"pattern": "StatusCallout", "reason": "a UI slot key of DesignStudioComponents the application fills with its own primitive"},
+        {"pattern": "PageSections", "reason": "a UI slot key of DesignStudioComponents the application fills with its own primitive"}
+    ]
+}

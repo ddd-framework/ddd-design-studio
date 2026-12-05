@@ -84,8 +84,8 @@ application.
 | `DesignStudioOverview`, `DesignStudioCanvasView`, `DesignStudioBoardView`, summaries | ValueObject | no | what the API answers: directory joined with review state and delivery URLs |
 | `DesignTheme` | ValueObject | no | a look offered by the theme provider (`themeId`, `label`, `supportsDark`) |
 | `DesignAppliedTheme` | ValueObject | no | the theme a page shows, resolved: `themeReference`, `themeStyle`, `themeHash` (`DesignStudioCanvasViewsService::resolveAppliedTheme()`) |
-| `DesignStudioComment` | Entity | `DesignStudioComments` | thread root or reply; pin `x` / `y`, `isResolved`, `isDecision`, `authorKind`, `snapshotObjectKey`, `lastActivityAt`; the root's state: `contentHash`, `dependenciesHash`, `themeReference`, `themeHash` |
-| `DesignStudioBoardStatus` | Entity | `DesignStudioBoardStatuses` | status of one board (unique on project, canvas, board) with the version (`contentHash`) and the `dependenciesHash` it was set on |
+| `DesignStudioComment` | Entity | `DesignStudioComments` | thread root or reply; pin `x` / `y`, `isResolved`, `isDecision`, `authorKind`, `snapshotObjectKey`, `lastActivityAt`; the root's state: `contentHash`, `dependenciesHash`, `themeReference`, `themeHash` (`hasBoardChangedSince()`, `hasDependenciesOrThemeChangedSince()`) |
+| `DesignStudioBoardStatus` | Entity | `DesignStudioBoardStatuses` | status of one board (unique on project, canvas, board) with the version (`contentHash`) and the `dependenciesHash` it was set on (`hasDependenciesChangedSince()`) |
 | `DesignStudioThumbnail` | Entity | `DesignStudioThumbnails` | PNG of a board version in a look (unique `thumbnailKey`); a cache, deletable at any time |
 | `DesignStudioThumbnailRenderRequest` | Entity | `DesignStudioThumbnailRenderRequests` | order to render the missing thumbnails of a canvas in a look; `STATUS_*`, `attempts`, `lastError`, `renderedThumbnailCount`, `failedBoards` (`getFailedBoards()`) |
 | `DesignStudioThumbnailRenderPicture` | Entity | `DesignStudioThumbnailRenderPictures` | one picture of a request (board or device frame): `renderTargetKey`, `position`, `status` QUEUED → DONE / FAILED / SKIPPED (exactly once), `attempts`, `lastError`; unique on request and render target |
@@ -128,7 +128,11 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 - **Resolved state:** a delivered board is named by three hashes: board version (`contentHash`), dependencies hash
   (what it pulls in; in this version exactly `DesignDirectoryBoard::$assetsHash`, in the URL `assetsHash`) and theme
   hash (`themeHash`). `htmlUrl` carries all that apply (`buildBoardHtmlUrl()`); the board route answers immutable only
-  when the URL names what it delivered (`isBoardHtmlImmutable()` of the content trait).
+  when the URL names what it delivered (`isBoardHtmlImmutable()` of the content trait). The board action takes the
+  style from `DesignBoardContentService::getThemeStyleForBoardState()`, not from the theme provider directly; it no
+  longer takes `DesignThemeProviderService` (0.10.0, breaking for an application that overrides `getBoardHtml()`).
+  `createThread()` takes the resolved theme as its last parameter (`?DesignAppliedTheme`); the console command passes
+  none.
 - **Thread activity:** `lastActivityAt` lives on the root only. Every write path of a thread must move it (directly or
   through `keepThread()`).
 - **Snapshots** are content-addressed (`<prefix>/snapshots/<contentHash>.html`): stored once, deleted in

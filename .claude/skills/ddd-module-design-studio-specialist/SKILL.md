@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio, a review studio for a checkout's HTML design boards. Covers canvas.json, boards and versions, assets-folder images, board scripts, responsive boards in device frames, the site view, the DesignStudio config files, thin controllers on the three traits, the token-guarded content route, object storage, the optional renderer (thumbnails, SVG export) and worker, access policy and theme provider, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, putting photos into boards, running board JavaScript, marking a board responsive, opening a canvas as a website, linking to a board, answering design comments as an agent, setting a board status, requesting thumbnails, exporting a board as SVG, or debugging an empty canvas, a missing board or image, No handler for message, missing thumbnails or a 404 on board content."
+description: "Installs, wires and operates ddd-design-studio, a review studio for HTML design boards. Covers canvas.json, boards and versions, assets-folder images, board scripts, responsive boards, the site view, config files, thin controllers on the three traits, the token-guarded content route, commented states (board, assets, theme per thread), object storage, the renderer (thumbnails, SVG export) and worker, access policy and theme provider, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, putting photos into boards, running board JavaScript, marking a board responsive, opening a canvas as a website, linking to a board, answering design comments as an agent, setting a board status, requesting thumbnails, exporting a board as SVG, or debugging an empty canvas, a missing board or image, a changed theme not shown, No handler for message, missing thumbnails or a 404 on board content."
 metadata:
   author: mgamadeus
   version: "0.9.1"
@@ -62,7 +62,10 @@ The directory says what exists; the database stores only what people said.
 
 1. `composer require mgamadeus/ddd-design-studio`
 2. Create the tables through the schema diff (`ddd-database-schema-diff-specialist`): `DesignStudioComments`,
-   `DesignStudioBoardStatuses`, `DesignStudioThumbnails`, `DesignStudioThumbnailRenderRequests`.
+   `DesignStudioBoardStatuses`, `DesignStudioThumbnails`, `DesignStudioThumbnailRenderRequests`,
+   `DesignStudioThumbnailRenderPictures`. On an update, run the schema diff before the new version serves requests: new
+   columns are nullable, rows without them behave as before (0.10: `dependenciesHash`, `themeReference`, `themeHash` on
+   `DesignStudioComments`, `dependenciesHash` on `DesignStudioBoardStatuses`; take the DDL from the diff).
 3. Declare projects in `config/app/DesignStudio/projects.php` (next section).
 4. Make sure the canvas folders are part of the image.
 5. Add three thin controllers on the application's admin base controller, one per trait from
@@ -80,6 +83,11 @@ The directory says what exists; the database stores only what people said.
 
    The content controller's full path must equal `DesignStudio.api.contentBasePath` (default
    `/api/admin/designStudio/content`); otherwise override `config/app/DesignStudio/api.php`.
+   An application that overrides the board action `getBoardHtml()` of `DesignStudioContentControllerTrait` takes the
+   theme style from `DesignBoardContentService::getThemeStyleForBoardState($requestDto->theme, $requestDto->themeHash)`
+   (it delivers the style a thread kept) and passes `$requestDto->assetsHash` to
+   `DesignBoardAssetsService::findAssetReferencesForBoardVersion()`; since 0.10 the action no longer takes
+   `DesignThemeProviderService`. An application that only uses the trait changes nothing.
 6. Open the content path in `security.yaml`, above the admin rule:
 
    ```yaml
@@ -260,8 +268,12 @@ php bin/console app:design-studio:comments app onboarding --delete=42
   kind `AGENT`.
 - One action per call. `--new` needs `--board`; `--reply` needs `--text`; the comment must be on the named canvas.
 - `--delete` on a thread root deletes its replies too.
-- A new thread is written on the board version of this checkout and keeps a snapshot of it. Commit or sync the board
-  first if the comment should refer to the version other people see.
+- A new thread is written on the board version of this checkout and keeps a snapshot of it (board file, asset files,
+  `dependenciesHash`). Commit or sync the board first if the comment should refer to the version other people see. A
+  console thread stores no theme; a thread started in the studio stores the look it was shown in (body `theme` of the
+  create route, default the canvas' reference theme) and keeps that style.
+- `show … --board=<file>` marks "board changed since" (another board file) only; a changed asset file or theme shows in
+  the studio ("Assets or theme changed since", `hasDependenciesChangedSinceStatus` of the board view).
 
 ### Wait for feedback
 
@@ -341,6 +353,10 @@ Off by default (`DesignStudio.renderer.enabled` = `false`): the canvas view then
    php bin/console app:design-studio:thumbnails app onboarding --render           # files a request: one message per missing picture (after a failure: only those)
    php bin/console app:design-studio:thumbnails app onboarding --theme=brand:1:dark --render
    ```
+
+Renderer: the example service of `renderer/` is published per release as
+`ghcr.io/ddd-framework/ddd-design-board-renderer:<package version>` (linux/amd64; pin it by digest), or built from
+`renderer/` (`renderer/README.md`).
 
 Request statuses: `QUEUED`, `RUNNING`, `WAITING_FOR_RENDERER` (the renderer was busy or unreachable for a picture; its
 retry is scheduled, the others go on), `DONE` (stored a picture, or nothing went wrong), `FAILED` (ended with an error
@@ -464,7 +480,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 
 ## Checklist (new installation)
 
-- [ ] Package required, four tables created
+- [ ] Package required, five tables created (later updates: schema diff for new columns)
 - [ ] `config/app/DesignStudio/projects.php` declares the projects; canvas folders are in the image
 - [ ] Three thin controllers use the three traits; content controller at `DesignStudio.api.contentBasePath`
 - [ ] Content path is `PUBLIC_ACCESS` in `security.yaml`

@@ -13,7 +13,8 @@ request and joins them with the review state people (and agents) left in the dat
 - **Canvas view** — sections and boards with position, size, version, review status, open thread count and delivery
   URLs for a sandboxed `<iframe>`.
 - **Comment threads** — on a board or pinned to a point of it, with replies, resolve / reopen, a decision flag and an
-  author kind (`USER` or `AGENT`). Each thread keeps a snapshot of the board version it was written on.
+  author kind (`USER` or `AGENT`). Each thread keeps a snapshot of the board state it was written on (board file,
+  asset files, theme style).
 - **Board statuses** — one configurable status per board, with a hint when the board changed after the status was set.
 - **Thumbnails (optional)** — PNGs rendered by an HTTP renderer service through an Argus repo and a Messenger handler.
 - **Retention** — idle threads are deleted after a configurable time; decisions are kept by default.
@@ -82,6 +83,10 @@ Create the five tables through the framework's schema diff (see the `ddd-databas
 - `DesignStudioThumbnails`
 - `DesignStudioThumbnailRenderRequests`
 - `DesignStudioThumbnailRenderPictures`
+
+On an update, run the schema diff again before the new version serves requests. New columns are nullable; rows without
+them behave as before (0.10.0 adds `dependenciesHash`, `themeReference`, `themeHash` to `DesignStudioComments` and
+`dependenciesHash` to `DesignStudioBoardStatuses`, no index; take the exact DDL from the diff).
 
 ### 3. Declare projects and canvases
 
@@ -614,6 +619,13 @@ carries `assetsHash` for a board with asset files and `theme` with `themeHash` w
 asset files and without a theme has the parameters it had before. A URL with another `assetsHash` or `themeHash` (a
 thread's state) is answered with what the thread kept ([Commented states](#commented-states-what-a-thread-keeps)).
 
+**Overriding the board action.** An application that overrides `getBoardHtml()` of the trait delivers the state its URL
+names the same way: the theme style from `DesignBoardContentService::getThemeStyleForBoardState($requestDto->theme,
+$requestDto->themeHash)` (not `getThemeStyleForReference()`), the asset files from
+`DesignBoardAssetsService::findAssetReferencesForBoardVersion(…, $requestDto->assetsHash)`, and the cache decision from
+the trait's `isBoardHtmlImmutable()`. Since 0.10.0 the action no longer takes `DesignThemeProviderService` (breaking
+for such an override only).
+
 ## Console commands
 
 All commands run as the framework's account for CLI operations (`CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS`). That
@@ -664,8 +676,9 @@ converts it to SVG.
 
 ## Review state and retention
 
-**Threads.** A thread root names project, canvas, board and the content hash of the board version; replies point to
-their root. Resolving, reopening and the decision flag live on the root. Deleting a root deletes its replies (database
+**Threads.** A thread root names project, canvas, board and the content hash of the board version (and, since 0.10.0,
+its dependencies hash and theme: [Commented states](#commented-states-what-a-thread-keeps)); replies point to their
+root. Resolving, reopening and the decision flag live on the root. Deleting a root deletes its replies (database
 cascade) and its snapshot when no other thread uses it. Only the author's account may change a comment's text.
 
 **Statuses.** One row per board that has a status other than the default. A stored status that is no longer in the
@@ -821,7 +834,8 @@ example: [`web/README.md`](web/README.md).
 ## Thumbnail renderer example
 
 [`renderer/`](renderer/README.md) is a working example of the optional thumbnail renderer (a stateless Node service)
-with the HTTP contract the module expects.
+with the HTTP contract the module expects. Every release tag publishes it as
+`ghcr.io/ddd-framework/ddd-design-board-renderer:<version>` (linux/amd64, workflow `.github/workflows/renderer-image.yml`).
 
 ## Tests
 
