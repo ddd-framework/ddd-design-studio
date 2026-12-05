@@ -58,11 +58,18 @@ class DesignBoardRenderedThumbnails extends ValueObject
     public ?string $failureReason = null;
 
     /**
+     * @var bool The failure does not heal by retrying (a board with a runtime and a renderer older than contract 2):
+     *      the picture fails at once, nothing is stored
+     */
+    public bool $isFinalFailure = false;
+
+    /**
      * @return bool the render failed in a way that heals by itself (renderer busy, restarting, unreachable)
      */
     public function isRetryableFailure(): bool
     {
         return $this->failureReason !== null
+            && !$this->isFinalFailure
             && ($this->failureStatusCode === null || in_array($this->failureStatusCode, static::RETRYABLE_STATUS_CODES, true));
     }
 }

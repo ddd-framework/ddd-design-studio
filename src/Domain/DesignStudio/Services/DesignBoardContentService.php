@@ -291,12 +291,23 @@ JS;
     }
 
     /**
+     * Removes `<script>` elements until none is left (a removal cannot join the halves of another start tag, as in
+     * `<scr<script></script>ipt>`, into a script) and drops a `<script` start tag that never ends.
      * @param string $html
      * @return string the HTML without `<script>` elements
      */
     public static function removeScripts(string $html): string
     {
-        return (string)preg_replace(['#<script\b[^>]*>.*?</script\s*>#is', '#<script\b[^>]*/>#i'], '', $html);
+        do {
+            $previousHtml = $html;
+            // whole elements first (until none is left), then start tags without an end
+            do {
+                $htmlBeforeElements = $html;
+                $html = (string)preg_replace(['#<script\b[^>]*>.*?</script\s*>#is', '#<script\b[^>]*/>#i'], '', $html);
+            } while ($html !== $htmlBeforeElements);
+            $html = (string)preg_replace('#<script\b[^>]*>?#i', '', $html);
+        } while ($html !== $previousHtml);
+        return $html;
     }
 
     /**

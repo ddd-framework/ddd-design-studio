@@ -9,6 +9,8 @@ use DDD\Domain\Common\Entities\Accounts\Account;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoards;
+use DDD\Domain\DesignStudio\Entities\Runtime\DesignRuntimeDocument;
+use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignBoardRenderedThumbnails;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderFailure;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderFailures;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderRequest;
@@ -452,7 +454,9 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
             if ($renderer === null) {
                 return DesignStudioThumbnailRenderOutcome::create(DesignStudioThumbnailRenderOutcome::RESULT_RETRYABLE, 'the board changed while it was read');
             }
-            $renderer->finishRender();
+            if ($renderer instanceof ArgusDesignBoardRenderedThumbnails) {
+                $renderer->finishRender();
+            }
         } catch (Throwable $throwable) {
             return DesignStudioThumbnailRenderOutcome::create(DesignStudioThumbnailRenderOutcome::RESULT_RETRYABLE, 'rendering failed: ' . $throwable->getMessage());
         }
@@ -624,25 +628,29 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
     }
 
     /**
-     * Sends a board to the renderer; null when its file cannot be read any more.
+     * Sends a board to the renderer; null when its file cannot be read any more. A board without a code component is
+     * started as before (ArgusDesignBoardRenderedThumbnails; renderPicture() finishes it); a board with one is rendered
+     * at once with the renderer's contract 2 (DesignRendererRuntimeClientService).
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard
      * @param string $themeHash
      * @param string|null $themeStyle
-     * @return ArgusDesignBoardRenderedThumbnails|null
+     * @return DesignBoardRenderedThumbnails|null
+     * @throws BadRequestException
+     * @throws InternalErrorException
      */
     protected function startRender(
         DesignCanvasDefinition $canvasDefinition,
         DesignDirectoryBoard $designDirectoryBoard,
         string $themeHash,
         ?string $themeStyle
-    ): ?ArgusDesignBoardRenderedThumbnails {
-        $boardContent = $this->readBoardContentForRender($canvasDefinition, $designDirectoryBoard);
-        if ($boardContent === null) {
+    ): ?DesignBoardRenderedThumbnails {
+        $designRuntimeDocument = $this->prepareRenderDocument($canvasDefinition, $designDirectoryBoard);
+        if ($designRuntimeDocument === null) {
             return null;
         }
-        $renderer = new ArgusDesignBoardRenderedThumbnails();
-        $renderer->html = $boardContent;
+        $renderer = $designRuntimeDocument->usesRuntime() ? new DesignBoardRenderedThumbnails() : new ArgusDesignBoardRenderedThumbnails();
+        $renderer->html = $designRuntimeDocument->html;
         $renderer->width = max(1, (int)$designDirectoryBoard->width);
         $renderer->height = max(1, (int)$designDirectoryBoard->height);
         $renderer->themeHash = $themeHash;
@@ -654,8 +662,14 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
         $renderer->fullPage = $designDirectoryBoard->frameDeviceKey !== null;
         // a canvas with board scripts: the picture after they ran (script files are inlined like images)
         $renderer->runsScripts = $designDirectoryBoard->runsScripts;
-        $renderer->startRender();
-        return $renderer;
+        if ($renderer instanceof ArgusDesignBoardRenderedThumbnails) {
+            $renderer->startRender();
+            return $renderer;
+        }
+        $designSystemDefinition = $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition);
+        /** @var DesignRendererRuntimeClientService $designRendererRuntimeClientService */
+        $designRendererRuntimeClientService = DDDService::instance()->getService(DesignRendererRuntimeClientService::class);
+        return $designRendererRuntimeClientService->renderThumbnail($renderer, $designRuntimeDocument->runtime, $designSystemDefinition);
     }
 
     /**
@@ -668,6 +682,21 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
      * @return string|null
      */
     protected function readBoardContentForRender(DesignCanvasDefinition $canvasDefinition, DesignDirectoryBoard $designDirectoryBoard): ?string
+    {
+        return $this->prepareRenderDocument($canvasDefinition, $designDirectoryBoard)?->html;
+    }
+
+    /**
+     * readBoardContentForRender() with the runtime a board with a code component needs (its files by version, named
+     * in the render job; the document references them under the renderer's internal URL and carries the theme marker).
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @return DesignRuntimeDocument|null null when the file, an asset file, a design system file, a component file or
+     *                                    a runtime file changed since the listing
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     */
+    protected function prepareRenderDocument(DesignCanvasDefinition $canvasDefinition, DesignDirectoryBoard $designDirectoryBoard): ?DesignRuntimeDocument
     {
         $boardContent = $this->getDesignDirectoryReaderService()->readBoardContent($canvasDefinition, (string)$designDirectoryBoard->boardKey);
         // only the version the key names is rendered; a file that changed since the listing is read again
@@ -686,16 +715,23 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
             // the renderer loads nothing from the network: the asset files travel inside the board
             $boardContent = $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition);
         }
-        return $this->applyDesignSystemForRender($canvasDefinition, $designDirectoryBoard, $boardContent);
+        // a board with components loses its own scripts here (after the version checks, before expansion), as on the board route and in the export:
+        // the renderer then runs only the loader and the runtime's scripts it was given (a board without a component
+        // goes to the renderer as before, which removes its scripts itself)
+        if (!$canvasDefinition->runsBoardScripts && DesignComponentsService::hasComponentTags($boardContent)) {
+            $boardContent = DesignBoardContentService::removeScripts($boardContent);
+        }
+        return $this->buildDesignSystemDocumentForRender($canvasDefinition, $designDirectoryBoard, $boardContent);
     }
 
     /**
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard
      * @param string $boardContent the board with its asset files inlined
-     * @return string|null the board unchanged on a canvas without a design system; else with the design system element
-     *                     (everything inlined) first in `<head>`, null when the system's files are no longer the ones
-     *                     the listing names (its dependencies hash)
+     * @return string|null the board unchanged on a canvas without a design system; else with its components expanded
+     *                     (in the versions the listing names) and the design system element (everything inlined, the
+     *                     components' styles at its end) first in `<head>`, null when the system's files or the
+     *                     component files are no longer the ones the listing names (its dependencies hash)
      * @throws BadRequestException
      * @throws InternalErrorException
      */
@@ -704,21 +740,50 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
         DesignDirectoryBoard $designDirectoryBoard,
         string $boardContent
     ): ?string {
+        return $this->buildDesignSystemDocumentForRender($canvasDefinition, $designDirectoryBoard, $boardContent)?->html;
+    }
+
+    /**
+     * applyDesignSystemForRender() with the runtime of a board with a code component (DesignSystemDeliveryService::
+     * buildDocument() in DELIVERY_RENDERER, pinned to the versions the listing names).
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @param string $boardContent the board with its asset files inlined
+     * @return DesignRuntimeDocument|null null when the files are no longer the ones the listing names
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     */
+    protected function buildDesignSystemDocumentForRender(
+        DesignCanvasDefinition $canvasDefinition,
+        DesignDirectoryBoard $designDirectoryBoard,
+        string $boardContent
+    ): ?DesignRuntimeDocument {
         /** @var DesignSystemDeliveryService $designSystemDeliveryService */
         $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
         $designSystemDefinition = $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition);
         if ($designSystemDefinition === null) {
-            return $boardContent;
+            $designRuntimeDocument = new DesignRuntimeDocument();
+            $designRuntimeDocument->html = $boardContent;
+            return $designRuntimeDocument;
         }
         /** @var DesignSystemReaderService $designSystemReaderService */
         $designSystemReaderService = DDDService::instance()->getService(DesignSystemReaderService::class);
         $designSystemState = $designSystemReaderService->readDesignSystemState($designSystemDefinition);
-        if ($designSystemDeliveryService->computeDependenciesHash($designDirectoryBoard->assetsHash, $designSystemState) !== $designDirectoryBoard->dependenciesHash) {
+        /** @var DesignComponentsService $designComponentsService */
+        $designComponentsService = DDDService::instance()->getService(DesignComponentsService::class);
+        $componentFiles = $designDirectoryBoard->componentFilePaths !== []
+            ? $designComponentsService->findComponentFilesOfBoard($designSystemDefinition, $designDirectoryBoard->componentFilePaths)
+            : null;
+        if ($designSystemDeliveryService->computeDependenciesHash($designDirectoryBoard->assetsHash, $designSystemState, $componentFiles) !== $designDirectoryBoard->dependenciesHash) {
             return null;
         }
-        return DesignSystemDeliveryService::insertDesignSystemStyle(
+        return $designSystemDeliveryService->buildDocument(
             $boardContent,
-            $designSystemDeliveryService->buildDesignSystemStyleForDocument($designSystemDefinition, $designSystemState)
+            $canvasDefinition,
+            null,
+            DesignRuntimeService::DELIVERY_RENDERER,
+            $componentFiles,
+            $designDirectoryBoard->boardKey
         );
     }
 

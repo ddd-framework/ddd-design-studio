@@ -21,6 +21,24 @@ class DesignSystemDefinition extends ValueObject
     /** @var string|null Folder relative to the project root, without `..` */
     public ?string $folder = null;
 
+    /** @var string Folder of the runtime when the config names none: inside the design system folder */
+    public const string DEFAULT_RUNTIME_FOLDER_NAME = 'runtime';
+
+    /**
+     * @var string|null Folder of the runtime of code components (`runtimeFolder` of the config), relative to the
+     *      project root, without `..`; may lie outside every design folder (a build folder of the application). null =
+     *      `<folder>/runtime`. Comes from the config only, never from a canvas, board, component or manifest
+     */
+    public ?string $runtimeFolder = null;
+
+    /**
+     * @return string the runtime folder relative to the project root (the configured one, else `<folder>/runtime`)
+     */
+    public function getRuntimeFolder(): string
+    {
+        return $this->runtimeFolder ?? ((string)$this->folder . '/' . static::DEFAULT_RUNTIME_FOLDER_NAME);
+    }
+
     /**
      * @return string
      */

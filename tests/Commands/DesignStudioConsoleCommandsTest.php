@@ -18,7 +18,10 @@ use DDD\Domain\DesignStudio\Entities\Themes\DesignThemes;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardView;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardViews;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioCanvasView;
+use DDD\Domain\DesignStudio\Entities\BoardStatuses\DesignStudioBoardStatuses;
+use DDD\Domain\DesignStudio\Services\DesignBoardContentService;
 use DDD\Domain\DesignStudio\Services\DesignCanvasThemesService;
+use DDD\Domain\DesignStudio\Services\DesignStudioBoardStatusesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Domain\DesignStudio\Services\DesignThemeProviderService;
@@ -36,7 +39,7 @@ use Symfony\Component\Console\Tester\CommandTester;
  * The console commands an agent works with: a thread started with `comments --new` is written in the theme the create
  * route would use; `show --board` names every change since a thread or a status (board file, what the board pulls in,
  * the theme); `export --format=html` writes the delivered board without a renderer; the themes route answers the
- * themes of the canvas it names.
+ * themes of the canvas it names; the export expands a board's components and `show` lists their problems.
  */
 class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
 {
@@ -257,6 +260,72 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
         $this->assertStringContainsString('with design system app', $display);
         $this->expectExceptionMessage('--region applies to --format=svg only');
         $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'html', '--region' => '0,0,10,10', '--out' => $outPath]);
+    }
+
+    public function testExportWritesTheBoardWithItsComponentsExpanded(): void
+    {
+        $this->writeSystemFile('components/button.html', '<design-component-definition><style>.btn{margin:0}</style>'
+            . '<template><button class="btn"><design-slot></design-slot></button></template></design-component-definition>');
+        $this->writeCanvasFile('a.html', '<html><head></head><body><design-component name="button">Export me</design-component></body></html>');
+        $outPath = $this->projectRootDirectory . '/a.html.export';
+
+        $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'html', '--out' => $outPath]);
+
+        $html = (string)file_get_contents($outPath);
+        $this->assertStringContainsString('<body><button class="btn">Export me</button></body>', $html);
+        $this->assertStringContainsString("/* components/button.html */\n.btn{margin:0}\n}</style>", $html);
+        $this->assertStringNotContainsString('<design-component', $html);
+    }
+
+    public function testShowListsTheComponentProblemsOfTheCanvas(): void
+    {
+        $this->writeCanvasFile('a.html', '<html><head></head><body><design-component name="missing"></design-component></body></html>');
+        $this->getTestContainer()->setTestInstance(DesignStudioCanvasViewsService::class, new class extends DesignStudioCanvasViewsService {
+            protected function getDesignStudioCommentsService(): DesignStudioCommentsService
+            {
+                return new class extends DesignStudioCommentsService {
+                    public function pruneExpiredThreadsIfDue(): void
+                    {
+                    }
+
+                    public function findForCanvas(string $projectKey, string $canvasKey, bool $onlyOpenThreads = false, ?int $sinceId = null): DesignStudioComments
+                    {
+                        return new DesignStudioComments();
+                    }
+
+                    public function getCanvasFingerprint(string $projectKey, string $canvasKey): string
+                    {
+                        return '0';
+                    }
+                };
+            }
+
+            protected function getDesignStudioBoardStatusesService(): DesignStudioBoardStatusesService
+            {
+                return new class extends DesignStudioBoardStatusesService {
+                    public function findForCanvas(string $projectKey, string $canvasKey): DesignStudioBoardStatuses
+                    {
+                        return new DesignStudioBoardStatuses();
+                    }
+                };
+            }
+        });
+        $this->getTestContainer()->setTestInstance(DesignBoardContentService::class, new class extends DesignBoardContentService {
+            public function createContentToken(Account $account): string
+            {
+                return 't';
+            }
+        });
+        try {
+            $display = $this->runCommand(DesignStudioShowCommand::class, []);
+        } finally {
+            $this->getTestContainer()->setTestInstance(DesignBoardContentService::class, null);
+        }
+
+        $this->assertStringContainsString(
+            'warning: Board a.html: Component "missing": no component of this name in the design system; the board shows a marked box',
+            $display
+        );
     }
 
     public function testTheThemesRouteAnswersTheThemesOfTheCanvasItNames(): void

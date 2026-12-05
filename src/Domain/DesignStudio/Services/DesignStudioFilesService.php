@@ -120,6 +120,53 @@ class DesignStudioFilesService extends Service
     }
 
     /**
+     * Keeps a file of a design system's runtime (or its manifest) a commented state uses, content-addressed by its
+     * SHA-256 (`snapshots/runtime/<sha256>`): written once as a stream from the file, shared by every state that uses it.
+     * @param string $sha256 SHA-256 of the file
+     * @param string $absoluteFilePath the file (already checked to have that hash)
+     * @param string $mediaType
+     * @return bool true when the object exists afterwards; false without a store
+     * @throws InternalErrorException when the store fails
+     */
+    public function storeRuntimeSnapshotFromFile(string $sha256, string $absoluteFilePath, string $mediaType): bool
+    {
+        $objectStorage = $this->getObjectStorage();
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $sha256)) {
+            return false;
+        }
+        $objectKey = $this->getRuntimeSnapshotObjectKey($sha256);
+        if (!$objectStorage->objectExists($objectKey)) {
+            $objectStorage->putObjectFromFile($objectKey, $absoluteFilePath, $mediaType);
+        }
+        return true;
+    }
+
+    /**
+     * Writes a kept runtime file into a local file (streamed by the store).
+     * @param string $sha256
+     * @param string $targetFilePath
+     * @return bool false when it was not kept or no store is configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function saveRuntimeSnapshotToFile(string $sha256, string $targetFilePath): bool
+    {
+        $objectStorage = $this->getObjectStorage();
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $sha256)) {
+            return false;
+        }
+        return $objectStorage->saveObjectToFile($this->getRuntimeSnapshotObjectKey($sha256), $targetFilePath);
+    }
+
+    /**
+     * @param string $sha256
+     * @return string `<prefix>/snapshots/runtime/<sha256>`
+     */
+    public function getRuntimeSnapshotObjectKey(string $sha256): string
+    {
+        return $this->getKeyPrefix() . '/snapshots/runtime/' . $sha256;
+    }
+
+    /**
      * @param string $contentHash git blob hash of the file
      * @return string|null the file, null when it was not kept or no store is configured
      * @throws InternalErrorException when the store fails
@@ -358,8 +405,9 @@ class DesignStudioFilesService extends Service
 
     /**
      * Keeps what the dependencies hash of a board state on a canvas with a design system is made of (design system key
-     * and hash, assets hash), so the board route finds the design system files of that state. Content-addressed by the
-     * dependencies hash; never deleted with a thread.
+     * and hash, assets hash and, for a board that uses components, the versions of its component files as
+     * `componentFiles`), so the board route finds the design system files and the components of that state.
+     * Content-addressed by the dependencies hash; never deleted with a thread.
      * @param string $dependenciesHash
      * @param DesignSystemStateReference $designSystemStateReference
      * @return string|null the object key, null when no store is configured or the reference does not make up the hash
@@ -373,11 +421,21 @@ class DesignStudioFilesService extends Service
         }
         $objectKey = $this->getDesignSystemStateReferenceObjectKey($dependenciesHash);
         if (!$objectStorage->objectExists($objectKey)) {
-            $objectStorage->putObject($objectKey, (string)json_encode([
+            $storedReference = [
                 'designSystemKey' => $designSystemStateReference->designSystemKey,
                 'designSystemHash' => $designSystemStateReference->designSystemHash,
                 'assetsHash' => $designSystemStateReference->assetsHash,
-            ], JSON_UNESCAPED_SLASHES), 'application/json');
+            ];
+            // a board that uses components: the versions of its component files (a reference without them stays as before)
+            if ($designSystemStateReference->componentFiles?->count()) {
+                $contentHashesByFilePath = [];
+                foreach ($designSystemStateReference->componentFiles->getElements() as $designSystemFile) {
+                    $contentHashesByFilePath[(string)$designSystemFile->filePath] = $designSystemFile->contentHash;
+                }
+                $storedReference['componentFiles'] = (object)$contentHashesByFilePath;
+                $storedReference['componentLimits'] = $designSystemStateReference->componentLimits;
+            }
+            $objectStorage->putObject($objectKey, (string)json_encode($storedReference, JSON_UNESCAPED_SLASHES), 'application/json');
         }
         return $objectKey;
     }
@@ -408,6 +466,26 @@ class DesignStudioFilesService extends Service
         $designSystemStateReference->designSystemKey = $storedReference['designSystemKey'];
         $designSystemStateReference->designSystemHash = $storedReference['designSystemHash'];
         $designSystemStateReference->assetsHash = $storedReference['assetsHash'] ?? null;
+        if (array_key_exists('componentFiles', $storedReference)) {
+            if (!is_array($storedReference['componentFiles'])) {
+                return null;
+            }
+            $componentFiles = $storedReference['componentFiles'];
+            ksort($componentFiles, SORT_STRING);
+            $designSystemStateReference->componentFiles = new DesignSystemFiles();
+            foreach ($componentFiles as $filePath => $contentHash) {
+                $designSystemFile = $this->createKeptDesignSystemFile($filePath, $contentHash, true);
+                if ($designSystemFile === null) {
+                    return null;
+                }
+                $designSystemStateReference->componentFiles->add($designSystemFile);
+            }
+            $componentLimits = $storedReference['componentLimits'] ?? null;
+            if ($componentLimits !== null && (!is_string($componentLimits) || strlen($componentLimits) > 512)) {
+                return null;
+            }
+            $designSystemStateReference->componentLimits = $componentLimits;
+        }
         return $designSystemStateReference;
     }
 
@@ -618,13 +696,24 @@ class DesignStudioFilesService extends Service
     /**
      * @param mixed $filePath a stored path
      * @param mixed $contentHash a stored version
+     * @param bool $mayBeComponentFile true: a component file (`components/<name>[.proposal].html`) and a runtime entry
+     *        (`runtime/<file>` with a SHA-256) are valid too
      * @return DesignSystemFile|null null when the path is no design system file path or the version is no blob hash
      */
-    protected function createKeptDesignSystemFile(mixed $filePath, mixed $contentHash): ?DesignSystemFile
+    protected function createKeptDesignSystemFile(mixed $filePath, mixed $contentHash, bool $mayBeComponentFile = false): ?DesignSystemFile
     {
+        if ($mayBeComponentFile && is_string($filePath) && DesignRuntimeService::getFileNameOfStatePath($filePath) !== null) {
+            if (!DesignRuntimeService::isValidStateFile($filePath, $contentHash)) {
+                return null;
+            }
+            $designSystemFile = new DesignSystemFile();
+            $designSystemFile->filePath = $filePath;
+            $designSystemFile->contentHash = $contentHash;
+            return $designSystemFile;
+        }
         if (
             !is_string($filePath)
-            || !DesignSystemReaderService::isValidDesignSystemFilePath($filePath)
+            || !(DesignSystemReaderService::isValidDesignSystemFilePath($filePath) || ($mayBeComponentFile && DesignComponentsService::isValidComponentFilePath($filePath)))
             || !($contentHash === null || (is_string($contentHash) && preg_match('/^[0-9a-f]{40}$/', $contentHash)))
         ) {
             return null;

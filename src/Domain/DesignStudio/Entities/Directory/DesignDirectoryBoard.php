@@ -54,11 +54,30 @@ class DesignDirectoryBoard extends ValueObject
     /**
      * @var string|null Version of everything the delivered board pulls in: on a canvas without a design system exactly
      *      the assets hash (null when the board references no asset file); on a canvas with a design system one hash
-     *      over the asset files and the design system files the board is delivered with
+     *      over the asset files and the design system files the board is delivered with, and the component files it uses
      *      (DesignSystemDeliveryService::computeDependenciesHash()). Part of `htmlUrl` (as `assetsHash`), of the thumbnail
      *      key, the revision and the state a thread or a status keeps
      */
     public ?string $dependenciesHash = null;
+
+    /**
+     * @var bool The board has a `<design-component>` tag (outside comments, scripts, styles, text areas and templates):
+     *      on a canvas with a design system its components are expanded on delivery
+     */
+    public bool $usesComponents = false;
+
+    /**
+     * @var string[] The component files the board uses directly (`components/<name>.html`, `components/<name>.proposal.html`;
+     *      DesignComponentsService::findComponentFilePathsOfMarkup()); empty for a board without a component tag
+     */
+    public array $componentFilePaths = [];
+
+    /**
+     * @var bool The board uses a code component (also inside a drawn one) of its design system's runtime: it is
+     *      delivered with the runtime and the loader, its iframe needs `sandbox="allow-scripts"`, its thumbnail needs a
+     *      renderer of contract 2, and its dependencies hash covers the runtime's manifest and files
+     */
+    public bool $usesRuntime = false;
 
     /**
      * @var bool The board's layout adapts to the viewport width (`"responsive": true` of the board or the canvas in

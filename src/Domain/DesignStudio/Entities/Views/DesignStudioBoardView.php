@@ -86,6 +86,13 @@ class DesignStudioBoardView extends ValueObject
     public bool $runsScripts = false;
 
     /**
+     * @var bool The board uses a code component: it runs the design system's runtime and the studio's loader, so its
+     *      iframe needs `sandbox="allow-scripts"` (never `allow-same-origin`); it counts against the lower budget of live
+     *      boards with a runtime
+     */
+    public bool $usesRuntime = false;
+
+    /**
      * @var DesignStudioBoardFrameViews|null The device frames of a responsive board, side by side on the canvas (width
      *      and height of the board are then the extent of the frames in viewport mode); null for a fixed board
      */

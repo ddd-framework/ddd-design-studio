@@ -10,6 +10,8 @@ export interface BoardRect {
   y: number;
   width: number;
   height: number;
+  /** The board runs its design system's runtime (a code component): counted against MAX_LIVE_RUNTIME_BOARDS too. */
+  usesRuntime?: boolean;
 }
 
 /** React Flow's viewport: screen = canvas × zoom + (x, y). */
@@ -48,6 +50,12 @@ export const LIVE_MIN_RENDERED_WIDTH_RATIO_WITHOUT_THUMBNAILS = 0.35;
 /** At most this many live iframes at once (the ones nearest the viewport centre). */
 export const MAX_LIVE_BOARDS = 6;
 
+/**
+ * Of the live iframes, at most this many may run a design system's runtime (boards with a code component each parse
+ * the whole runtime script). To be measured: a first value, set before boards with a runtime were tried in the studio.
+ */
+export const MAX_LIVE_RUNTIME_BOARDS = 3;
+
 export const thumbnailVariantForZoom = (zoom: number, boardWidth: number): BoardThumbnailVariant => {
   const renderedWidth = boardWidth * zoom;
   if (renderedWidth <= SMALL_THUMBNAIL_MAX_RENDERED_WIDTH) return 'small';
@@ -72,14 +80,16 @@ export const isZoomLiveCapable = (zoom: number, minRatio: number = LIVE_MIN_REND
 
 /**
  * The boards that may show live HTML: inside the viewport, rendered at ≥ `minRatio` of their width,
- * nearest the viewport centre first, at most `maxLiveBoards`.
+ * nearest the viewport centre first, at most `maxLiveBoards`, of them at most `maxLiveRuntimeBoards` with a runtime
+ * (a further board with a runtime keeps its thumbnail; a nearer board without one takes the place).
  */
 export const selectLiveBoardIds = (
   boards: readonly BoardRect[],
   viewport: CanvasViewport,
   screen: ScreenSize,
   maxLiveBoards: number = MAX_LIVE_BOARDS,
-  minRatio: number = LIVE_MIN_RENDERED_WIDTH_RATIO
+  minRatio: number = LIVE_MIN_RENDERED_WIDTH_RATIO,
+  maxLiveRuntimeBoards: number = MAX_LIVE_RUNTIME_BOARDS
 ): Set<string> => {
   if (!isZoomLiveCapable(viewport.zoom, minRatio) || screen.width <= 0 || screen.height <= 0) {
     return new Set();
@@ -90,16 +100,26 @@ export const selectLiveBoardIds = (
   const bottom = top + screen.height / viewport.zoom;
   const centreX = (left + right) / 2;
   const centreY = (top + bottom) / 2;
-  const visible: { id: string; distance: number }[] = [];
+  const visible: { id: string; distance: number; usesRuntime: boolean }[] = [];
   for (const board of boards) {
     const isInside =
       board.x < right && board.x + board.width > left && board.y < bottom && board.y + board.height > top;
     if (!isInside) continue;
     const distance = Math.hypot(board.x + board.width / 2 - centreX, board.y + Math.min(board.height, 844) / 2 - centreY);
-    visible.push({ id: board.id, distance });
+    visible.push({ id: board.id, distance, usesRuntime: board.usesRuntime === true });
   }
   visible.sort((first, second) => first.distance - second.distance);
-  return new Set(visible.slice(0, maxLiveBoards).map(entry => entry.id));
+  const liveIds = new Set<string>();
+  let runtimeBoardCount = 0;
+  for (const entry of visible) {
+    if (liveIds.size >= maxLiveBoards) break;
+    if (entry.usesRuntime) {
+      if (runtimeBoardCount >= maxLiveRuntimeBoards) continue;
+      runtimeBoardCount++;
+    }
+    liveIds.add(entry.id);
+  }
+  return liveIds;
 };
 
 /** The boards inside the viewport, nearest the viewport centre first (render priority of missing thumbnails). */

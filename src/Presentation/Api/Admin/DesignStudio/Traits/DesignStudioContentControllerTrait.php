@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace DDD\Presentation\Api\Admin\DesignStudio\Traits;
 
 use DDD\Domain\DesignStudio\Entities\Assets\DesignBoardAssetReferences;
+use DDD\Domain\DesignStudio\Entities\Components\DesignComponentExpansion;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
 use DDD\Domain\DesignStudio\Services\DesignBoardAssetsService;
 use DDD\Domain\DesignStudio\Services\DesignBoardContentService;
+use DDD\Domain\DesignStudio\Services\DesignComponentsService;
+use DDD\Domain\DesignStudio\Services\DesignRuntimeService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailsService;
 use DDD\Domain\DesignStudio\Services\DesignSystemDefinitionsService;
@@ -17,6 +20,8 @@ use DDD\Domain\DesignStudio\Services\DesignThemeProviderService;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioAssetContentGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardContentGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioDesignSystemFileContentGetRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioRuntimeFileContentGetRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioRuntimeFileResponseDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioThumbnailContentGetRequestDto;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
@@ -47,8 +52,10 @@ trait DesignStudioContentControllerTrait
 {
     /**
      * The board file for the sandboxed iframe, with `theme` in that look, in the state the URL names: `contentHash` the
-     * board version, `assetsHash` its asset files, `themeHash` the theme's style (the files and the style a thread
-     * kept, when they are not the current ones).
+     * board version, `assetsHash` its asset files (on a canvas with a design system: the dependencies hash, which also
+     * names the design system files and the component files), `themeHash` the theme's style (the files and the style a
+     * thread kept, when they are not the current ones). On a canvas with a design system the board's components are
+     * expanded (DesignComponentsService); on a canvas without one a `<design-component>` tag stays as written.
      * @param DesignStudioBoardContentGetRequestDto $requestDto
      * @param DesignBoardContentService $designBoardContentService
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
@@ -87,21 +94,49 @@ trait DesignStudioContentControllerTrait
         }
         $requestedAssetsHash = $requestDto->assetsHash;
         $deliveredDesignSystemState = null;
+        $deliveredComponentFiles = null;
+        $designRuntimeDocumentParts = null;
+        $runtimeBasePath = null;
         $tokenQuery = 'token=' . rawurlencode((string)$requestDto->token);
-        if ($currentDesignSystemState !== null) {
-            // `assetsHash` names the dependencies hash: asset files and design system files of one state
+        // what the asset references are read from: the board as written (its slot content included, component markup
+        // never: a component cannot reference a canvas' assets/)
+        $boardHtmlForAssets = null;
+        $designSystemDefinition = $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition);
+        if ($currentDesignSystemState !== null && $designSystemDefinition !== null) {
+            /** @var DesignComponentsService $designComponentsService */
+            $designComponentsService = DDDService::instance()->getService(DesignComponentsService::class);
+            // `assetsHash` names the dependencies hash: asset files, design system files and component files of one state
             $currentAssetsHash = $designBoardAssetsService->findCurrentAssetReferences(
                 $canvasDefinition,
                 DesignBoardAssetsService::findReferencedAssetPaths($boardHtml)
             )->computeAssetsHash();
+            $componentFilePaths = DesignComponentsService::findComponentFilePathsOfMarkup($boardHtml);
+            $currentComponentFiles = $componentFilePaths === []
+                ? null
+                : $designComponentsService->findComponentFilesOfBoard($designSystemDefinition, $componentFilePaths);
             $deliveredDesignSystemState = $designSystemDeliveryService->findDesignSystemStateForBoardState(
                 $canvasDefinition,
                 $currentDesignSystemState,
                 $requestDto->contentHash,
                 $requestDto->assetsHash,
-                $currentAssetsHash
+                $currentAssetsHash,
+                $currentComponentFiles
             );
-            $requestedAssetsHash = $designSystemDeliveryService->findAssetsHashForBoardState($requestDto->assetsHash, $currentAssetsHash, $currentDesignSystemState);
+            // the component files of the state the URL names (a thread's), else the checkout's
+            $deliveredComponentFiles = $designSystemDeliveryService->findComponentFilesForBoardState(
+                $canvasDefinition,
+                $currentDesignSystemState,
+                $requestDto->contentHash,
+                $requestDto->assetsHash,
+                $currentAssetsHash,
+                $currentComponentFiles
+            ) ?? $currentComponentFiles;
+            $requestedAssetsHash = $designSystemDeliveryService->findAssetsHashForBoardState(
+                $requestDto->assetsHash,
+                $currentAssetsHash,
+                $currentDesignSystemState,
+                $currentComponentFiles
+            );
             $designSystemBasePath = DesignSystemDeliveryService::buildDesignSystemBasePath(
                 $designStudioCanvasViewsService->getContentBasePath(),
                 (string)$deliveredDesignSystemState->designSystemKey
@@ -109,18 +144,60 @@ trait DesignStudioContentControllerTrait
             $deliveredThemeStyle = $themeStyle === null
                 ? null
                 : $designSystemDeliveryService->rewriteThemeFileReferencesToContentRoute($themeStyle, $deliveredTheme?->designSystemFiles, $designSystemBasePath, $tokenQuery);
-            $boardHtml = DesignSystemDeliveryService::insertDesignSystemStyle(
-                DesignBoardContentService::applyTheme($boardHtml, $deliveredThemeStyle),
-                $designSystemDeliveryService->buildDesignSystemStyleForBrowser($deliveredDesignSystemState, $designSystemBasePath, $tokenQuery),
-                $deliveredThemeStyle
+            // order: the board's scripts removed (above), its components expanded, the theme first in <head>, the design
+            // system element (with the components' styles at its end) right after it, then the asset references
+            $designComponentExpansion = $designComponentsService->expandBoardHtml(
+                $boardHtml,
+                $designSystemDefinition,
+                DesignComponentExpansion::DELIVERY_BROWSER,
+                $designSystemBasePath,
+                $tokenQuery,
+                $deliveredComponentFiles,
+                $requestDto->boardKey
             );
+            if ($designComponentExpansion->html !== $boardHtml) {
+                $boardHtmlForAssets = $boardHtml;
+            }
+            $designSystemStyle = $designSystemDeliveryService->buildDesignSystemStyleForBrowser(
+                $deliveredDesignSystemState,
+                $designSystemBasePath,
+                $tokenQuery,
+                $designComponentExpansion->getComponentStylesCss()
+            );
+            if ($designComponentExpansion->usesRuntime && $designComponentExpansion->runtime !== null) {
+                // a board with a code component: the design system element first, the runtime's stylesheets, then the
+                // theme (the product's cascade); the loader and the runtime's scripts at the end of <body>
+                /** @var DesignRuntimeService $designRuntimeService */
+                $designRuntimeService = DDDService::instance()->getService(DesignRuntimeService::class);
+                $runtimeBasePath = DesignRuntimeService::buildRuntimeBasePath(
+                    $designStudioCanvasViewsService->getContentBasePath(),
+                    (string)$deliveredDesignSystemState->designSystemKey
+                );
+                $designRuntimeDocumentParts = $designRuntimeService->buildDocumentParts(
+                    $designComponentExpansion->runtime,
+                    DesignRuntimeService::DELIVERY_BROWSER,
+                    $deliveredThemeStyle,
+                    $runtimeBasePath,
+                    $tokenQuery
+                );
+                $boardHtml = DesignRuntimeService::insertDocumentParts(
+                    DesignSystemDeliveryService::insertDesignSystemStyle($designComponentExpansion->html, $designSystemStyle),
+                    $designRuntimeDocumentParts
+                );
+            } else {
+                $boardHtml = DesignSystemDeliveryService::insertDesignSystemStyle(
+                    DesignBoardContentService::applyTheme($designComponentExpansion->html, $deliveredThemeStyle),
+                    $designSystemStyle,
+                    $deliveredThemeStyle
+                );
+            }
         }
         // asset references (`assets/…`) point at the asset route, with the token and the version this board version shows
         $designBoardAssetReferences = $designBoardAssetsService->findAssetReferencesForBoardVersion(
             $canvasDefinition,
             $requestDto->boardKey,
             $requestDto->contentHash,
-            $boardHtml,
+            $boardHtmlForAssets ?? $boardHtml,
             $requestedAssetsHash
         );
         if ($designBoardAssetReferences->count()) {
@@ -155,7 +232,10 @@ trait DesignStudioContentControllerTrait
                         $designStudioCanvasViewsService->getContentBasePath(),
                         (string)$deliveredDesignSystemState->designSystemKey
                     ) . '/'
-                    : null
+                    : null,
+                // a board with a code component: the runtime route of its design system and the loader (by hash)
+                $designRuntimeDocumentParts !== null && $runtimeBasePath !== null ? (string)$applicationOrigin . $runtimeBasePath . '/' : null,
+                $designRuntimeDocumentParts?->scriptHashSources ?? []
             ))
         );
         $this->setDesignStudioContentHeaders(
@@ -166,7 +246,11 @@ trait DesignStudioContentControllerTrait
                 $designBoardAssetReferences,
                 $themeStyle,
                 $deliveredDesignSystemState !== null
-                    ? $designSystemDeliveryService->computeDependenciesHash($designBoardAssetReferences->computeAssetsHash(), $deliveredDesignSystemState)
+                    ? $designSystemDeliveryService->computeDependenciesHash(
+                        $designBoardAssetReferences->computeAssetsHash(),
+                        $deliveredDesignSystemState,
+                        $deliveredComponentFiles
+                    )
                     : null,
                 $deliveredTheme?->themeHash
             )
@@ -243,6 +327,80 @@ trait DesignStudioContentControllerTrait
         // loaded by the board's sandboxed iframe, whose origin is opaque: same-origin would block it
         $response->headers->set('Cross-Origin-Resource-Policy', 'cross-origin');
         return $response;
+    }
+
+    /**
+     * A file of a design system's runtime (a classic script or stylesheet its manifest lists) for a board that uses a
+     * code component, in the version `v` (SHA-256) names: the checkout's file when the manifest lists it in that version,
+     * else the copy a thread kept. Streamed, never read into memory whole; gzip when the client accepts it (the
+     * application's pre-compressed `<file>.gz` when it is there and not older, else on the fly), `Vary: Accept-Encoding`.
+     * `Cross-Origin-Resource-Policy: cross-origin` (the board's sandboxed iframe has an opaque origin), but no
+     * `Access-Control-Allow-Origin`: the runtime is a classic script, nobody reads it across origins. Immutable (the URL
+     * names the content). The token is checked first; every failure is a 404.
+     * @param DesignStudioRuntimeFileContentGetRequestDto $requestDto
+     * @param DesignBoardContentService $designBoardContentService
+     * @param RequestService $requestService
+     * @return DesignStudioRuntimeFileResponseDto
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws NotFoundException
+     */
+    #[Get('/designSystems/{designSystemKey}/runtime/{fileName}', requirements: ['fileName' => '[A-Za-z0-9_][A-Za-z0-9._-]{0,127}'])]
+    public function getRuntimeFile(
+        DesignStudioRuntimeFileContentGetRequestDto $requestDto,
+        DesignBoardContentService $designBoardContentService,
+        RequestService $requestService
+    ): DesignStudioRuntimeFileResponseDto {
+        $designBoardContentService->authenticateContentToken($requestDto->token);
+        /** @var DesignSystemDefinitionsService $designSystemDefinitionsService */
+        $designSystemDefinitionsService = DDDService::instance()->getService(DesignSystemDefinitionsService::class);
+        $designSystemDefinition = $designSystemDefinitionsService->getDesignSystemDefinition($requestDto->designSystemKey);
+        if ($designSystemDefinition === null || !DesignRuntimeService::isValidFileName($requestDto->fileName) || $requestDto->v === null) {
+            throw new NotFoundException('Design content not found');
+        }
+        /** @var DesignRuntimeService $designRuntimeService */
+        $designRuntimeService = DDDService::instance()->getService(DesignRuntimeService::class);
+        $filePath = $designRuntimeService->findDeliverableFile($designSystemDefinition, $requestDto->fileName, $requestDto->v);
+        if ($filePath === null) {
+            throw new NotFoundException('Design content not found');
+        }
+        $acceptEncoding = (string)$requestService->getRequestStack()->getCurrentRequest()?->headers->get('Accept-Encoding', '');
+        $response = DesignStudioRuntimeFileResponseDto::fromFile(
+            $filePath,
+            DesignRuntimeService::MEDIA_TYPES[strtolower(pathinfo($requestDto->fileName, PATHINFO_EXTENSION))],
+            static::acceptsGzipEncoding($acceptEncoding),
+            $designRuntimeService->isCheckoutFile($designSystemDefinition, $filePath)
+        );
+        $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
+        $response->headers->set('Referrer-Policy', 'no-referrer');
+        $response->headers->set('Cache-Control', 'private, max-age=31536000, immutable');
+        $response->setEtag($requestDto->v);
+        // loaded by the board's sandboxed iframe, whose origin is opaque: same-origin would block it; no CORS read
+        $response->headers->set('Cross-Origin-Resource-Policy', 'cross-origin');
+        return $response;
+    }
+
+    /**
+     * @param string $acceptEncoding the request's `Accept-Encoding`
+     * @return bool true when it accepts `gzip` (or `*`) with a quality above 0
+     */
+    protected static function acceptsGzipEncoding(string $acceptEncoding): bool
+    {
+        foreach (explode(',', strtolower($acceptEncoding)) as $encoding) {
+            $parts = array_map('trim', explode(';', $encoding));
+            if (!in_array($parts[0], ['gzip', '*'], true)) {
+                continue;
+            }
+            $quality = 1.0;
+            foreach (array_slice($parts, 1) as $parameter) {
+                if (str_starts_with($parameter, 'q=')) {
+                    $quality = (float)substr($parameter, 2);
+                }
+            }
+            return $quality > 0;
+        }
+        return false;
     }
 
     /**
@@ -354,6 +512,11 @@ trait DesignStudioContentControllerTrait
      * @param string|null $designSystemFilesSource the absolute URL of the route of the canvas' design system files
      *        ending in `/`: stylesheets, fonts and images below it may load; null = a canvas without a design system
      *        (the directives stay exactly as without the parameter)
+     * @param string|null $runtimeFilesSource a board with a code component: the absolute URL of its design system's
+     *        runtime route ending in `/`: the runtime's scripts and stylesheets below it may load (`sandbox
+     *        allow-scripts`, still an opaque origin without network); null = a board without one (unchanged)
+     * @param string[] $runtimeScriptHashSources the hash of the loader (`'sha256-…'`): the only inline script that may
+     *        run next to the site view's navigation script; on a canvas with board scripts 'unsafe-inline' covers it
      * @return string[] Content-Security-Policy directives of board HTML
      */
     protected function getBoardHtmlContentSecurityPolicyDirectives(
@@ -361,18 +524,27 @@ trait DesignStudioContentControllerTrait
         bool $isSiteView = false,
         ?string $boardScriptFilesSource = null,
         bool $runsBoardScripts = false,
-        ?string $designSystemFilesSource = null
+        ?string $designSystemFilesSource = null,
+        ?string $runtimeFilesSource = null,
+        array $runtimeScriptHashSources = []
     ): array {
         $designSystemSource = $designSystemFilesSource !== null ? ' ' . $designSystemFilesSource : '';
+        $runtimeSource = $runtimeFilesSource !== null ? ' ' . $runtimeFilesSource : '';
         if ($runsBoardScripts) {
             // 'unsafe-inline' next to a hash would be ignored: the navigation script runs as an inline script then
-            $scriptSource = trim("script-src 'unsafe-inline' " . ($boardScriptFilesSource ?? ''));
+            $scriptSource = trim("script-src 'unsafe-inline' " . ($boardScriptFilesSource ?? '') . $runtimeSource);
+        } elseif ($runtimeFilesSource !== null) {
+            // the loader by its hash and the runtime's files by their route; no other script, no handler
+            $scriptSource = 'script-src ' . implode(' ', array_merge(
+                $isSiteView ? [DesignBoardContentService::getSiteNavigationScriptSource()] : [],
+                $runtimeScriptHashSources
+            )) . $runtimeSource;
         } else {
             $scriptSource = $isSiteView ? 'script-src ' . DesignBoardContentService::getSiteNavigationScriptSource() : "script-src 'none'";
         }
         return [
             "default-src 'none'",
-            "style-src 'unsafe-inline' https://fonts.googleapis.com" . $designSystemSource,
+            "style-src 'unsafe-inline' https://fonts.googleapis.com" . $designSystemSource . $runtimeSource,
             'font-src https://fonts.gstatic.com data:' . $designSystemSource,
             trim("img-src data: blob: 'self' " . ($applicationOrigin ?? '')) . $designSystemSource,
             // the site view runs the studio's navigation script only (by its hash), a canvas with board scripts its own;
@@ -382,7 +554,7 @@ trait DesignStudioContentControllerTrait
             "form-action 'none'",
             "base-uri 'none'",
             "frame-ancestors 'self'",
-            $isSiteView || $runsBoardScripts ? 'sandbox allow-scripts' : 'sandbox',
+            $isSiteView || $runsBoardScripts || $runtimeFilesSource !== null ? 'sandbox allow-scripts' : 'sandbox',
         ];
     }
 

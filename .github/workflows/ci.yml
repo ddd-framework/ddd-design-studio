@@ -32,6 +32,18 @@ jobs:
           COMPOSER_NO_SECURITY_BLOCKING: 1
       - run: vendor/bin/phpunit
 
+  loader-and-renderer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the runtime loader the server inlines, and the renderer service without a browser (no npm install needed)
+      - run: node --test loader/*.test.js
+      - run: node --test "test/*.test.js"
+        working-directory: renderer
+
   web:
     runs-on: ubuntu-latest
     defaults:

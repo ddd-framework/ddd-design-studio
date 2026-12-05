@@ -6,13 +6,23 @@
 // Network: every request a page makes is aborted (no egress at all; boards are self-contained). A Google Fonts
 // stylesheet for Montserrat in a board is therefore replaced by the bundled files (fonts/, SIL OFL) as data: URLs —
 // bundle the fonts your boards use the same way.
+//
+// Runtime jobs (contract 2, `job.runtime`): the board carries the studio's loader and references the runtime's files
+// under RUNTIME_FILES_BASE_URL; exactly the listed files are answered from the file store (runtime-files.js), every
+// other request stays aborted. The picture is taken only when the loader marked the board `ready`.
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const { RUNTIME_FILES_BASE_URL } = require('./runtime-files');
 
 const FONT_WEIGHTS = { 400: 'Montserrat-Regular.ttf', 500: 'Montserrat-Medium.ttf', 600: 'Montserrat-SemiBold.ttf', 700: 'Montserrat-Bold.ttf' };
 const THEME_STYLE_SELECTOR = 'style[data-design-theme]';
+/** The element after which the studio wants the theme (a board with a runtime: after the runtime's stylesheets). */
+const THEME_POSITION_SELECTOR = '[data-design-theme-position]';
+const THEME_POSITION_TAG_PATTERN = /<([a-z][a-z0-9-]*)\b[^>]*\sdata-design-theme-position(?=[\s=/>])[^>]*>/i;
+const VOID_ELEMENT_NAMES = new Set(['meta', 'link', 'base', 'br', 'hr', 'img', 'input', 'source', 'wbr']);
 
 let fontFaceCss = null;
 /** @returns {string} `<style>` with the bundled Montserrat weights as data: URLs (built once per process) */
@@ -31,19 +41,198 @@ const getFontFaceStyle = () => {
 const toThemeStyleElement = css =>
   /^\s*<style\b/i.test(css) ? css : `<style data-design-theme>${css}</style>`;
 
+const SCRIPT_ELEMENT_PATTERN = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const LOADER_START_TAG_PATTERN = /^<script data-design-runtime-loader data-design-ready-timeout="\d{1,6}">/;
+
+/**
+ * Removes script elements until none is left (a removal cannot join the halves of another start tag into a script),
+ * and drops a `<script` start tag that never ends. `isKept(element)` may keep a complete element.
+ */
+const removeScripts = (html, isKept = () => false) => {
+  // kept elements are renamed while the loop runs, with a token the board cannot know
+  const keptToken = `\u0000${crypto.randomBytes(12).toString('hex')}`;
+  let result = html;
+  for (;;) {
+    const before = result;
+    // whole elements first (until none is left), then start tags without an end
+    for (;;) {
+      const beforeElements = result;
+      result = result
+        .replace(SCRIPT_ELEMENT_PATTERN, element => (isKept(element) ? keptToken + element.slice('<script'.length) : ''))
+        .replace(/<script\b[^>]*\/>/gi, '');
+      if (result === beforeElements) break;
+    }
+    result = result.replace(/<script\b[^>]*>?/gi, '');
+    if (result === before) break;
+  }
+  return result.split(keptToken).join('<script');
+};
+
+/**
+ * The scripts a runtime job may run on a canvas without board scripts: the studio's loader (the last one) and the
+ * job's own runtime scripts by their internal URL. The studio already removed the board's scripts; this keeps it so.
+ */
+const removeScriptsExceptRuntime = (html, runtime) => {
+  const scriptUrls = new Set(runtime.scripts.map(file => `${RUNTIME_FILES_BASE_URL}${file.sha256}/${file.fileName}`));
+  const loaderElements = (html.match(SCRIPT_ELEMENT_PATTERN) || []).filter(element => LOADER_START_TAG_PATTERN.test(element));
+  const lastLoader = loaderElements[loaderElements.length - 1];
+  let isLastLoaderKept = false;
+  return removeScripts(html, element => {
+    if (element === lastLoader && !isLastLoaderKept) {
+      isLastLoaderKept = true;
+      return true;
+    }
+    const sourceMatch = /^<script src="([^"]*)"><\/script>$/.exec(element);
+    return sourceMatch !== null && scriptUrls.has(sourceMatch[1]);
+  });
+};
+
 /**
  * The board HTML as the canvas iframe shows it minus the theme: scripts removed (the delivery endpoint strips them
- * too) unless `keepScripts` (a canvas with board scripts), the bundled fonts first in <head>. The theme style is
- * inserted per theme afterwards.
+ * too) unless `keepScripts` (a canvas with board scripts), the bundled fonts first in <head>. A runtime job on a
+ * canvas without board scripts keeps exactly the loader and its runtime scripts. The theme style is inserted per
+ * theme afterwards.
  */
-const prepareHtml = (html, keepScripts = false) => {
-  const withoutScripts = keepScripts
-    ? html
-    : html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '').replace(/<script\b[^>]*\/>/gi, '');
+const prepareHtml = (html, keepScripts = false, runtime = null) => {
+  const withoutScripts = keepScripts ? html : runtime ? removeScriptsExceptRuntime(html, runtime) : removeScripts(html);
   const headMatch = /<head[^>]*>/i.exec(withoutScripts);
   if (!headMatch) return getFontFaceStyle() + withoutScripts;
   const insertAt = headMatch.index + headMatch[0].length;
   return withoutScripts.slice(0, insertAt) + getFontFaceStyle() + withoutScripts.slice(insertAt);
+};
+
+/**
+ * The document with the theme style inserted where it belongs: right after the theme position marker when the
+ * document has one, else first in <head> (else first in the document) — the position before contract 2.
+ */
+const insertThemeIntoHtml = (html, themeStyle) => {
+  if (!themeStyle) return html;
+  const markerMatch = THEME_POSITION_TAG_PATTERN.exec(html);
+  if (markerMatch) {
+    let insertAt = markerMatch.index + markerMatch[0].length;
+    const tagName = markerMatch[1].toLowerCase();
+    if (!VOID_ELEMENT_NAMES.has(tagName) && !/\/>$/.test(markerMatch[0])) {
+      const closing = new RegExp(`</${tagName}\\s*>`, 'i').exec(html.slice(insertAt));
+      if (closing) insertAt += closing.index + closing[0].length;
+    }
+    return html.slice(0, insertAt) + themeStyle + html.slice(insertAt);
+  }
+  const headMatch = /<head[^>]*>/i.exec(html);
+  return headMatch
+    ? html.slice(0, headMatch.index + headMatch[0].length) + themeStyle + html.slice(headMatch.index + headMatch[0].length)
+    : themeStyle + html;
+};
+
+/**
+ * Runs IN THE PAGE (page.evaluate): removes the theme elements and inserts the new one right after the theme
+ * position marker, or first in <head> without a marker (as before contract 2). Uses nothing outside its arguments.
+ */
+const applyThemeInPage = ([themeSelector, markerSelector, styleHtml]) => {
+  for (const element of document.querySelectorAll(themeSelector)) element.remove();
+  if (!styleHtml) return;
+  const marker = document.querySelector(markerSelector);
+  if (marker) marker.insertAdjacentHTML('afterend', styleHtml);
+  else document.head.insertAdjacentHTML('afterbegin', styleHtml);
+};
+
+/** A failed render the studio may try again (HTTP 503): a runtime that did not get ready, or failed components. */
+class RenderFailure extends Error {
+  constructor(message) {
+    super(message);
+    this.statusCode = 503;
+  }
+}
+
+const formatSeconds = milliseconds => String(Math.round(milliseconds / 100) / 10);
+
+/** Time between two looks at the board's ready mark. */
+const READY_POLL_MILLISECONDS = 50;
+
+/** @returns {Promise<{ready: string|null, failedMounts: string|null, nonce: string|null}>} */
+const readBoardReadiness = page =>
+  page.evaluate(() => ({
+    ready: document.documentElement.getAttribute('data-design-board-ready'),
+    failedMounts: document.documentElement.getAttribute('data-design-failed-mounts'),
+    nonce: document.documentElement.getAttribute('data-design-ready-nonce'),
+  }));
+
+/**
+ * A mark counts only when the loader wrote it: with the job's nonce (given to the loader before the page loaded, see
+ * installReadyNonce). A mark without it (a board that wrote the attribute itself) counts as no mark.
+ */
+const isLoaderMark = (readiness, nonce) => readiness.ready !== null && (nonce === undefined || readiness.nonce === nonce);
+
+/** A fresh nonce per job, handed to the loader as window.__designStudioReadyNonce before any of the page runs. */
+const installReadyNonce = async context => {
+  const nonce = crypto.randomBytes(18).toString('base64url');
+  await context.addInitScript(value => {
+    Object.defineProperty(window, '__designStudioReadyNonce', { value, configurable: true, writable: false, enumerable: false });
+  }, nonce);
+  return nonce;
+};
+
+/** Throws the RenderFailure of a board whose loader did not mark it `ready`. */
+const assertBoardReady = readiness => {
+  if (readiness.ready !== 'ready') throw new RenderFailure(`components failed: ${readiness.failedMounts ?? '?'}`);
+};
+
+/**
+ * Waits until the loader marked the board (`data-design-board-ready` on <html>), at most `timeoutMilliseconds` from
+ * now; `ready` returns, `failed` throws "components failed: <count>", no mark in time throws
+ * "runtime not ready after <N> s". `page` needs only `evaluate` (a fake page works in tests).
+ */
+const waitForBoardReady = async (page, timeoutMilliseconds, { pollMilliseconds = READY_POLL_MILLISECONDS, signal, nonce } = {}) => {
+  const deadline = Date.now() + timeoutMilliseconds;
+  for (;;) {
+    if (signal?.aborted) throw new Error('aborted');
+    const readiness = await readBoardReadiness(page);
+    if (isLoaderMark(readiness, nonce)) return assertBoardReady(readiness);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new RenderFailure(`runtime not ready after ${formatSeconds(timeoutMilliseconds)} s`);
+    await new Promise(resolve => setTimeout(resolve, Math.min(pollMilliseconds, remaining)));
+  }
+};
+
+/** After a theme swap: the board must still carry the loader's `ready`. */
+const assertBoardStillReady = async (page, nonce) => {
+  const readiness = await readBoardReadiness(page);
+  if (!isLoaderMark(readiness, nonce)) throw new RenderFailure('components failed: the ready mark is gone');
+  return assertBoardReady(readiness);
+};
+
+/**
+ * The runtime files a job's page may load: internal URL → file (exactly the job's list).
+ * @returns {Map<string, {sha256: string, contentType: string}>}
+ */
+const runtimeFileUrls = runtime => {
+  const files = new Map();
+  for (const file of runtime.scripts) files.set(`${RUNTIME_FILES_BASE_URL}${file.sha256}/${file.fileName}`, { sha256: file.sha256, contentType: 'text/javascript; charset=utf-8' });
+  for (const file of runtime.styles) files.set(`${RUNTIME_FILES_BASE_URL}${file.sha256}/${file.fileName}`, { sha256: file.sha256, contentType: 'text/css; charset=utf-8' });
+  return files;
+};
+
+/**
+ * The page's network for a job: without a runtime every request is aborted (as before contract 2); with one, the
+ * listed runtime files are answered from the store (`runtimeFiles.read(sha256)`), everything else is aborted.
+ */
+const routeBoardRequests = async (context, job, runtimeFiles) => {
+  if (!job.runtime) {
+    await context.route('**/*', route => route.abort('blockedbyclient'));
+    return;
+  }
+  if (!runtimeFiles) throw new Error('a job with a runtime needs the runtime file store');
+  const files = runtimeFileUrls(job.runtime);
+  await context.route('**/*', async route => {
+    const request = route.request();
+    const file = request.method() === 'GET' ? files.get(request.url()) : undefined;
+    if (!file) return route.abort('blockedbyclient');
+    try {
+      const body = await runtimeFiles.read(file.sha256);
+      await route.fulfill({ status: 200, headers: { 'Content-Type': file.contentType, 'Cache-Control': 'no-store' }, body });
+    } catch {
+      await route.abort('blockedbyclient').catch(() => {});
+    }
+  });
 };
 
 /** Highest picture of a whole page (`fullPage`): a longer page is cut there. */
@@ -58,7 +247,9 @@ const SCRIPT_SETTLE_MILLISECONDS = 300;
  *   `fullPage`: the whole page at `width` — the picture is as high as the page (at least `height`, at most
  *   MAXIMUM_FULL_PAGE_HEIGHT); without it exactly `width` × `height`. `scripts`: the board's own scripts run (still
  *   without network) and get SCRIPT_SETTLE_MILLISECONDS before each picture; without it they are removed
- * @param {{signal?: AbortSignal}} [options]
+ *   `runtime` (contract 2): the board's runtime files are served from `options.runtimeFiles`, its scripts are kept, and
+ *   the picture waits until the loader marked the board `ready` (else a RenderFailure)
+ * @param {{signal?: AbortSignal, runtimeFiles?: {read: (sha256: string) => Promise<Buffer>}}} [options]
  * @returns {Promise<{themeHash: string, full: Buffer, width: number, height: number}[]>}
  */
 const renderBoardThemes = async (browser, job, options = {}) => {
@@ -68,29 +259,26 @@ const renderBoardThemes = async (browser, job, options = {}) => {
   const abortListener = () => context.close().catch(() => {});
   options.signal?.addEventListener('abort', abortListener, { once: true });
   try {
-    // no network at all: everything that is not inline / data: is aborted
-    await context.route('**/*', route => route.abort('blockedbyclient'));
+    // no network at all: everything that is not inline / data: is aborted (a runtime job: except its runtime files)
+    await routeBoardRequests(context, job, options.runtimeFiles);
+    const nonce = job.runtime ? await installReadyNonce(context) : undefined;
     const page = await context.newPage();
-    // the first theme is part of the initial document (same position as the delivery endpoint: first in <head>)
+    // each theme is inserted where the delivery endpoint puts it: after the theme position marker, else first in <head>
     const themes = job.themes.length ? job.themes : [{ themeHash: '', css: '' }];
-    const prepared = prepareHtml(job.html, job.scripts === true);
+    const prepared = prepareHtml(job.html, job.scripts === true, job.runtime || null);
     await page.setContent(prepared, { waitUntil: 'load', timeout: 60_000 });
+    if (job.runtime) await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
     const images = [];
     for (const theme of themes) {
       if (options.signal?.aborted) throw new Error('aborted');
-      await page.evaluate(
-        ([selector, styleHtml]) => {
-          for (const element of document.querySelectorAll(selector)) element.remove();
-          if (styleHtml) document.head.insertAdjacentHTML('afterbegin', styleHtml);
-        },
-        [THEME_STYLE_SELECTOR, theme.css ? toThemeStyleElement(theme.css) : '']
-      );
+      await page.evaluate(applyThemeInPage, [THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR, theme.css ? toThemeStyleElement(theme.css) : '']);
       await page.evaluate(async () => {
         await document.fonts.ready;
         await Promise.all([...document.images].map(image => (image.complete ? null : image.decode().catch(() => null))));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
       if (job.scripts === true) await page.waitForTimeout(SCRIPT_SETTLE_MILLISECONDS);
+      if (job.runtime) await assertBoardStillReady(page, nonce);
       let pictureHeight = height;
       if (job.fullPage) {
         const pageHeight = await page.evaluate(() =>
@@ -405,8 +593,9 @@ const downscaleOversizedPictures = page =>
  * @param {import('playwright').Browser} browser
  * @param {{html: string, width: number, height: number, fullPage?: boolean, scripts?: boolean,
  *   theme?: {themeHash: string, css: string}|null, region?: {x: number, y: number, width: number, height: number}|null}} job
- *   `region`: a part of the board in its pixels (clamped to the board); without it the whole board
- * @param {{signal?: AbortSignal}} [options]
+ *   `region`: a part of the board in its pixels (clamped to the board); without it the whole board. `runtime`: as for
+ *   renderBoardThemes
+ * @param {{signal?: AbortSignal, runtimeFiles?: {read: (sha256: string) => Promise<Buffer>}}} [options]
  * @returns {Promise<{svg: string, png: Buffer, comparison: Buffer, differingPixelRatio: number, width: number, height: number}>}
  */
 const renderBoardVector = async (browser, job, options = {}) => {
@@ -417,17 +606,13 @@ const renderBoardVector = async (browser, job, options = {}) => {
   options.signal?.addEventListener('abort', abortListener, { once: true });
   const workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'design-board-vector-'));
   try {
-    await context.route('**/*', route => route.abort('blockedbyclient'));
+    await routeBoardRequests(context, job, options.runtimeFiles);
+    const nonce = job.runtime ? await installReadyNonce(context) : undefined;
     const page = await context.newPage();
     const themeStyle = job.theme && job.theme.css ? toThemeStyleElement(job.theme.css) : '';
-    let prepared = prepareHtml(job.html, job.scripts === true);
-    if (themeStyle) {
-      const headMatch = /<head[^>]*>/i.exec(prepared);
-      prepared = headMatch
-        ? prepared.slice(0, headMatch.index + headMatch[0].length) + themeStyle + prepared.slice(headMatch.index + headMatch[0].length)
-        : themeStyle + prepared;
-    }
+    const prepared = insertThemeIntoHtml(prepareHtml(job.html, job.scripts === true, job.runtime || null), themeStyle);
     await page.setContent(prepared, { waitUntil: 'load', timeout: 60_000 });
+    if (job.runtime) await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
     await page.evaluate(async () => {
       await document.fonts.ready;
       await Promise.all([...document.images].map(image => (image.complete ? null : image.decode().catch(() => null))));
@@ -512,4 +697,22 @@ const clampRegion = (region, boardWidth, boardHeight) => {
 const launchBrowser = async (chromium, { channel } = {}) =>
   chromium.launch({ args: ['--disable-dev-shm-usage'], ...(channel ? { channel } : {}) });
 
-module.exports = { renderBoardThemes, renderBoardVector, launchBrowser, prepareHtml, toThemeStyleElement, sizeSvgToRegion, compactSvgNumbers, clampRegion };
+module.exports = {
+  renderBoardThemes,
+  renderBoardVector,
+  launchBrowser,
+  prepareHtml,
+  removeScripts,
+  toThemeStyleElement,
+  insertThemeIntoHtml,
+  applyThemeInPage,
+  waitForBoardReady,
+  assertBoardStillReady,
+  runtimeFileUrls,
+  RenderFailure,
+  sizeSvgToRegion,
+  compactSvgNumbers,
+  clampRegion,
+  THEME_STYLE_SELECTOR,
+  THEME_POSITION_SELECTOR,
+};

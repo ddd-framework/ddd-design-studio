@@ -29,8 +29,12 @@ use JsonException;
  * - `fonts/*` (woff2, woff, ttf, otf) and `images/*` (the image types of a canvas' `assets/` folder, never scripts;
  *   subfolders allowed): files a stylesheet or a theme (a theme file or a provider theme) references as
  *   `url(../fonts/<path>)` / `url(../images/<path>)`;
- * - `themes/<themeId>.css` and `themes/<themeId>.dark.css`: themes kept in the design system.
- * The names `components`, `runtime` and `tokens` belong to later versions and are ignored. Every file follows the path
+ * - `themes/<themeId>.css` and `themes/<themeId>.dark.css`: themes kept in the design system;
+ * - `components/<name>.html` and `components/<name>.proposal.html`: drawn components (read by DesignComponentsService,
+ *   not part of this state).
+ * - `runtime/`: the default runtime folder of code components (DesignRuntimeService; `runtimeFolder` of the config
+ *   may name another one).
+ * The name `tokens` belongs to a later version and is ignored. Every file follows the path
  * rule of asset files (DesignBoardAssetsService::isValidRelativeFilePath(), DesignDirectoryReaderService::resolveFileInFolder()).
  */
 class DesignSystemReaderService extends Service
@@ -50,8 +54,8 @@ class DesignSystemReaderService extends Service
     /** @var string Folder of the theme files */
     public const string THEMES_FOLDER_NAME = 'themes';
 
-    /** @var string[] Names of a design system folder used by later versions (components, runtime, token catalog): ignored without a warning */
-    public const array LATER_VERSION_NAMES = ['components', 'runtime', 'tokens'];
+    /** @var string[] Names of a design system folder used by later versions (token catalog): ignored without a warning */
+    public const array LATER_VERSION_NAMES = ['tokens'];
 
     /** @var string[] Media type per extension of a stylesheet */
     public const array STYLESHEET_MEDIA_TYPES = ['css' => 'text/css; charset=utf-8'];
@@ -244,6 +248,8 @@ class DesignSystemReaderService extends Service
             if (
                 $entryName === static::DESIGN_SYSTEM_FILE_NAME
                 || in_array($entryName, [static::STYLES_FOLDER_NAME, static::FONTS_FOLDER_NAME, static::IMAGES_FOLDER_NAME, static::THEMES_FOLDER_NAME], true)
+                || $entryName === DesignComponentsService::COMPONENTS_FOLDER_NAME
+                || $entryName === DesignSystemDefinition::DEFAULT_RUNTIME_FOLDER_NAME
                 || in_array($entryName, static::LATER_VERSION_NAMES, true)
             ) {
                 continue;

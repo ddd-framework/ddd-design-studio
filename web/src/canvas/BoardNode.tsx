@@ -236,7 +236,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
             thumbnailVariant={thumbnailVariant}
             showsLiveHtml={showsLiveHtml && isReady}
             htmlUrl={htmlUrl}
-            runsScripts={board.runsScripts === true}
+            runsScripts={board.runsScripts === true || board.usesRuntime === true}
             title={title}
           />
         )}
@@ -298,11 +298,12 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
 export const BoardNode = memo(BoardNodeComponent);
 
 /**
- * The sandbox of a board iframe: no scripts, unless the board's own scripts run (a canvas with board scripts); never
- * `allow-same-origin`, so a board never reaches the studio page, its storage or its token.
+ * The sandbox of a board iframe: no scripts, unless the board's own scripts run (a canvas with board scripts) or it
+ * runs its design system's runtime (a code component; the board's policy then allows only the runtime's files and the
+ * loader); never `allow-same-origin`, so a board never reaches the studio page, its storage or its token.
  */
 export const boardSandbox = (board: DesignStudioBoardView | null | undefined): string =>
-  board?.runsScripts === true ? 'allow-scripts' : '';
+  board?.runsScripts === true || board?.usesRuntime === true ? 'allow-scripts' : '';
 
 interface ResponsiveBoardFramesProps {
   board: DesignStudioBoardView;

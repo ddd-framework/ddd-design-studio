@@ -6,6 +6,7 @@ namespace DDD\Domain\DesignStudio\Entities\Views;
 
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectorySections;
 use DDD\Domain\Base\Entities\ValueObject;
+use DDD\Domain\DesignStudio\Entities\Components\DesignComponents;
 use DDD\Domain\DesignStudio\Entities\Devices\DesignDevices;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderFailures;
 
@@ -49,8 +50,17 @@ class DesignStudioCanvasView extends ValueObject
     /** @var DesignStudioBoardViews Boards, top to bottom and left to right */
     public DesignStudioBoardViews $boards;
 
-    /** @var string[] Problems found while reading the folder (missing files, oversized boards) */
+    /**
+     * @var string[] Problems found while reading the folder (missing files, oversized boards) and while expanding the
+     *      boards' components (board, component, reason)
+     */
     public array $warnings = [];
+
+    /**
+     * @var DesignComponents|null The components of the canvas' design system (name, label, kind, variants, slots,
+     *      proposal); null on a canvas without a design system
+     */
+    public ?DesignComponents $components = null;
 
     /** @var string[] The configured status keys in display order */
     public array $statuses = [];

@@ -1,5 +1,161 @@
 # Changelog
 
+## Unreleased
+
+**Components: drawn components and templates a board uses by name (`<design-component>`).**
+
+- **No schema change, no new dependency.** A canvas without a design system, and a board without a
+  `<design-component>` tag on any canvas, are delivered byte for byte as before: same URLs, policy, dependencies hash,
+  revision and thumbnail keys. On a canvas without a design system a tag stays as written; the canvas view warns once
+  per board (`… names no design system`).
+- **Component files.** `components/<name>.html` of a design system: root `<design-component-definition label="…">`, one
+  `<template variant="…">` per variant (without `variant`: `default`), optionally one `<style>` directly below the
+  root; `<design-slot>` (default slot) and `<design-slot name="…">` with their fallback as content.
+  `components/<name>.proposal.html` is a proposed new design, used only with `version="proposal"`. Names follow the
+  theme file rule. Every other entry of `components/` (also `<name>.json`) is a warning of the design system.
+  `components` is no longer one of the ignored later-version names (`DesignSystemReaderService::LATER_VERSION_NAMES`
+  is `runtime`, `tokens`).
+- **The tag.** `<design-component name="…" variant="…" version="proposal">`: children fill the default slot, a child
+  element with a quoted `slot="…"` (read like the tag's attributes) fills that slot (the attribute is removed); `example` and `props` are ignored with a warning
+  on a drawn component; self-closing tags are empty elements. Nothing is evaluated. Components nest; a cycle is
+  refused at its innermost repeated use. Boards are not parsed as a whole: a tokenizer finds the tags (not inside the
+  board's `<script>`, `<style>`, `<textarea>`, `<template>` or comments) and replaces only their bytes.
+- **Marked box.** An unknown component, variant or proposal, an unknown `version`, a duplicate source, a code
+  component, a cycle, a limit, an unclosed tag or an unquoted attribute: one `<span data-design-component-problem="…">`
+  with inline styles, the escaped name and the reason in English, and a canvas warning `Board <board>: Component
+  "<name>": <reason>` (also printed by `app:design-studio:show`). Never an exception, never a partial page.
+- **Config.** `DesignStudio.content.componentMaximumBytes` (512 KiB), `componentMaximumDepth` (8),
+  `componentMaximumUses` (2000) with fallbacks `DesignComponentsService::DEFAULT_COMPONENT_MAXIMUM_*`.
+- **Safety.** Component files never run scripts, also on a canvas with board scripts: `<script>` elements, `on…`
+  attributes and `javascript:` / `vbscript:` URLs are removed with a warning; a reference to a canvas' `assets/`
+  becomes `about:invalid` (assets belong to a canvas). Slot content is board content.
+- **Styles and files.** A component's `<style>` is delivered once per board at the end of `<style data-design-system>`,
+  inside `@layer design-system { … }` after the stylesheets (`</style` escaped). `../fonts/…` and `../images/…` in a
+  component (`src`, `href` of `<image>` / `<use>`, `srcset`, `poster`, `url(…)`) go to the design system route with the
+  file's version in the browser and become `data:` URIs in a document.
+  `DesignSystemDeliveryService::buildDesignSystemStyleForBrowser()` and `buildDesignSystemStyleForDocument()` take
+  the components' styles as a new optional last parameter.
+- **Where expansion runs.** New `DesignComponentsService::expandBoardHtml()` on every delivery of a board on a canvas
+  with a design system: the board route (canvas, focus view, present mode, site view, a thread's state), the renderer's
+  document, the SVG export and the HTML export (`applyDesignSystemToDocument()` expands). Order: the board's scripts
+  removed, components expanded, the theme first in `<head>`, the design system element after it; asset references
+  are read from the board before expansion.
+- **Resolved state.** A board that uses components has a dependencies hash that also covers the component files it
+  uses, transitively, and the design system files they reference (`DesignSystemStateReference::$componentFiles`,
+  `DesignComponentsService::findComponentFilesOfBoard()`); a board without one keeps its hash. A changed component
+  changes the hash of its users only. `DesignSystemDeliveryService::computeDependenciesHash()`,
+  `findDesignSystemStateForBoardState()` and `findAssetsHashForBoardState()` take the board's component files as a new
+  optional last parameter; new `findComponentFilesForBoardState()`. A thread keeps the component files of its state
+  (`snapshots/assets/<blob hash>`, named in `snapshots/designSystems/states/<dependenciesHash>.json` as
+  `componentFiles`), and "Show the commented version" expands the board with them. New
+  `DesignDirectoryBoard::$usesComponents`, `$componentFilePaths`; the per-folder hash cache has two more entries per
+  board (a cache written by an earlier version is read again once) and, for a board that uses components, the
+  summary the canvas view needs (`DesignBoardComponentSummary`: problems, components used), valid for the board
+  version and the versions of the component files it uses (`DesignComponentsService::findBoardComponentSummary()`):
+  an unchanged board is not expanded on each canvas view.
+- **Canvas view.** `DesignStudioCanvasView::$components` (null without a design system): `componentName`, `label`,
+  `kind` (`drawn` or `code`), `variants`, `slots`, `hasProposal`. Web: types
+  `DesignComponent`, `DesignComponents`, `DesignStudioCanvasView.components`; no new screen.
+- **For an application that overrides the board action** (`getBoardHtml()` of `DesignStudioContentControllerTrait`):
+  nothing breaks; boards with components are expanded only by the trait's action. An override that should expand them
+  follows the trait (README, "Overriding the board action").
+
+**Code components: the application's real components inside a board, mounted by its runtime.**
+
+- **Boards without a code component are unchanged.** Document, policy, sandbox, dependencies hash, thumbnail key and
+  render request stay byte for byte (tests in `DesignRuntimeTest`). No schema change, no new dependency in PHP, web,
+  loader or renderer.
+- **Runtime folder.** New optional `runtimeFolder` of a design system in `designSystems.php` (default
+  `<folder>/runtime`; may lie outside the design folders, never in a canvas folder: a config error).
+  `DesignSystemDefinition::$runtimeFolder`, `getRuntimeFolder()`. `runtime` is no longer an ignored later-version
+  name (`LATER_VERSION_NAMES` is `tokens`).
+- **Manifest `runtime.json`, contract 1** (README, "The runtime of code components"): `contract`, `scripts`,
+  `styles`, `components` with `label`, `variants`, `slots`, `examples`, `sourceReference`. File names resolved with
+  `ContainedPath`; any problem means no code components and one warning with its cause. New
+  `DesignRuntimeService`, entities under `Entities/Runtime/`.
+- **Mount points.** A code component tag becomes `<div data-design-component data-design-variant data-design-example
+  data-design-props>` with one `<template data-design-slot>` per filled slot; checked against the manifest. New marked
+  box reasons `unknown-example`, `invalid-props`, `undeclared-slot`; `code-component` now means "no usable runtime".
+  A code component may have a drawn proposal.
+- **Loader.** `loader/design-runtime-loader.js`, inline by its hash: storage stand-ins, mounts in rounds (at most 8),
+  `data-design-board-ready="ready" | "failed"`, a marked box per rejected mount.
+- **Delivery.** Browser: the runtime's stylesheets after the design system element, then the theme; loader and
+  scripts at the end of `<body>`; policy with the loader's hash and the runtime route only, `sandbox allow-scripts`
+  without `allow-same-origin`. New route `GET /designSystems/{designSystemKey}/runtime/{fileName}` (token, `v` =
+  sha256; gzip, no `Access-Control-Allow-Origin`), DTOs `DesignStudioRuntimeFileContentGetRequestDto`,
+  `DesignStudioRuntimeFileResponseDto`. Renderer document: files by hash under the internal URL, the theme marker.
+  HTML export: everything inlined under the released meta policy plus the script hashes; refused above the limit.
+- **Hashes and kept states.** The manifest and the runtime files used are part of the dependencies hash of every
+  board that uses a code component (`runtime/…` entries of its component files); a thread keeps them under
+  `snapshots/runtime/<sha256>` (`DesignStudioFilesService::storeRuntimeSnapshotFromFile()`,
+  `saveRuntimeSnapshotToFile()`, `getRuntimeSnapshotObjectKey()`).
+- **Renderer contract 2** (`renderer/`): `/healthz` reports `contract` and `runtime`;
+  `HEAD` / `PUT /runtime-files/<sha256>` (store by verified hash, size cap, LRU); a job's `runtime` field; `409`
+  with the missing hashes; the theme marker; the ready wait; `503` "components failed: N" / "runtime not ready after
+  N s". New `DesignRendererRuntimeClientService` (health check cached, streamed upload, one retry after `409`); a
+  renderer without contract 2 fails such a picture at once (`DesignBoardRenderedThumbnails::$isFinalFailure`, never
+  retried, never stored).
+- **Config.** `DesignStudio.content.componentPropsMaximumBytes` (16 KiB), `runtimeManifestMaximumBytes` (1 MiB),
+  `runtimeFileMaximumBytes` (64 MiB), `runtimeMaximumBytes` (128 MiB), `htmlExportRuntimeMaximumBytes` (40 MiB);
+  `DesignStudio.renderer.runtimeReadyTimeoutSeconds` (10), `healthCacheSeconds` (60). The default of
+  `DesignStudio.renderer.rendererVersion` is now `design-board-renderer-1.3.0`: every thumbnail is rendered once more
+  for an application that does not set its own value.
+- **Canvas view and web.** `DesignComponent::$examples`, `$sourceReference`; `DesignStudioBoardView::$usesRuntime`
+  and `DesignDirectoryBoard::$usesRuntime`. Web: the same fields in `api/types.ts`; a board with `usesRuntime` gets
+  `sandbox="allow-scripts"`; new `MAX_LIVE_RUNTIME_BOARDS` (3, to be measured) and an optional last parameter of
+  `selectLiveBoardIds()`.
+- **Untrusted sinks.** `config/untrusted-sinks-allowlist.php` lists the renderer client's HTTP client (configured
+  renderer only).
+- **Limits and hardening.** New `DesignStudio.content.componentMaximumOutputBytes` (8 MiB, fallback
+  `DesignComponentsService::DEFAULT_COMPONENT_MAXIMUM_OUTPUT_BYTES`): the bytes the components of one board produce,
+  past it the marked box `output-limit`; each placement of slot content now counts as a use of `componentMaximumUses`
+  (a template that repeats a slot cannot multiply a board through nesting). `findComponentFilePathsOfMarkup()` reads
+  the start tags in one pass (deep nesting no longer costs memory per level). Comments end where a browser ends them
+  (`<!-->`, `<!--->`, `--!>`; new `DesignComponentsService::findCommentEnd()`), in the tokenizer and the sanitizer;
+  `srcdoc` and unreadable attributes are removed from component files with a warning. The limits (depth, uses, file
+  bytes, output bytes, props bytes, ready time) are a `limits` line of the dependencies hash of a board with
+  components (`DesignSystemStateReference::$componentLimits`, kept with a state as `componentLimits`); a board without
+  components keeps its 0.11.0 hash (a test with the fixed 0.11.0 values). `DesignBoardContentService::removeScripts()`
+  repeats until nothing changes and drops an unterminated `<script` start tag (also for boards without components).
+  The render document of a board with components loses the board's scripts before expansion; the renderer keeps only
+  the loader and the job's runtime scripts, and accepts the ready mark only with a per-job nonce the loader echoes
+  (`data-design-ready-nonce`); the studio and the loader remove a ready mark a board brings along. The HTML export
+  normalises line ends before hashing, starts with `<meta charset="utf-8">` when it inlines a runtime and refuses a
+  runtime script that holds `<!--` and `<script`; the loader is ASCII only. Kept runtime files go to a folder of the
+  process with a random name (mode 0700), a `.gz` sibling is served only for checkout files, the runtime folder
+  overlap check also compares real paths, names of the manifest end with `\z` (no trailing newline), and the renderer
+  client follows no redirect and keeps the transport error in its failure reason.
+- **What an overriding application must change.** PHP refuses a child method whose declaration does not match the
+  parent's at class load, also when the parent only gained an optional trailing parameter. An application that
+  overrides one of these methods must declare the new parameters (and pass them on):
+  - `DesignSystemDeliveryService::computeDependenciesHash(?string $assetsHash, DesignSystemState $designSystemState, ?DesignSystemFiles $componentFiles = null)`
+  - `DesignSystemDeliveryService::findDesignSystemStateForBoardState(…, ?string $currentAssetsHash, ?DesignSystemFiles $currentComponentFiles = null)`
+  - `DesignSystemDeliveryService::findAssetsHashForBoardState(?string $dependenciesHash, ?string $currentAssetsHash, DesignSystemState $currentDesignSystemState, ?DesignSystemFiles $currentComponentFiles = null)`
+  - `DesignSystemDeliveryService::buildDesignSystemStyleForBrowser(DesignSystemState $designSystemState, string $designSystemBasePath, string $tokenQuery, string $componentStyles = '')`
+  - `DesignSystemDeliveryService::buildDesignSystemStyleForDocument(DesignSystemDefinition $designSystemDefinition, DesignSystemState $designSystemState, string $componentStyles = '')`
+  - `DesignSystemDeliveryService::applyDesignSystemToDocument(string $html, DesignCanvasDefinition $canvasDefinition, ?string $themeStyle = null, string $runtimeDelivery = DesignRuntimeService::DELIVERY_INLINE)` (delegates to the new `buildDocument()`)
+  - `DesignSystemDeliveryService::createStateReference(?string $assetsHash, DesignSystemState $designSystemState, ?DesignSystemFiles $componentFiles = null)` (protected; also sets `componentLimits`)
+  - `DesignStudioFilesService::createKeptDesignSystemFile(mixed $filePath, mixed $contentHash, bool $mayBeComponentFile = false)` (protected)
+  - `DesignStudioBoardExportsService::addExportContentSecurityPolicy(string $html, array $scriptHashSources = [])` (static)
+  - `DesignStudioContentControllerTrait::getBoardHtmlContentSecurityPolicyDirectives(…, ?string $designSystemFilesSource = null, ?string $runtimeFilesSource = null, array $runtimeScriptHashSources = [])` (protected)
+  - `DesignStudioThumbnailRenderRequestsService::startRender()` now returns `?DesignBoardRenderedThumbnails` (was
+    `?ArgusDesignBoardRenderedThumbnails`): an override may keep the narrower Argus return type only if it never
+    returns a runtime board's result; code that calls `parent::startRender()` gets a plain `DesignBoardRenderedThumbnails`
+    for a board with a code component (no `finishRender()`). It builds its document through the new
+    `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()`; `readBoardContentForRender()` and
+    `applyDesignSystemForRender()` remain and delegate to them, but overriding those two no longer changes what
+    `startRender()` sends.
+  - The trait gains the action `getRuntimeFile()` (route `GET /designSystems/{designSystemKey}/runtime/{fileName}`):
+    a controller that uses the trait gets it; it lies below the content path the firewall already lets through.
+  - An override of `getBoardHtml()` that does not insert the runtime delivers a board with a code component without
+    its runtime (the components stay empty mount points); follow the trait's action.
+- **An application with its own renderer copy** must take over `app.js`, `jobs.js`, `runtime-files.js`, the changed
+  `renderer.js` and `server.js` and the Dockerfile's `COPY` line, report `"contract": 2, "runtime": true` on
+  `/healthz`, give the store (`RENDER_RUNTIME_FILES_DIR`, `RENDER_RUNTIME_FILES_MAX_BYTES`,
+  `RENDER_RUNTIME_FILE_MAX_BYTES`) a writable place, and change `rendererVersion` if it sets its own. Until then boards
+  with a code component fail their picture with "renderer too old for boards with a runtime"; all other boards
+  render as before.
+
 ## 0.11.0
 
 **Design systems: shared stylesheets, fonts, images and theme files for many canvases.**

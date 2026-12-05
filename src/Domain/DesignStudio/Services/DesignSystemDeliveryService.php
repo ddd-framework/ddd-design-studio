@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DDD\Domain\DesignStudio\Services;
 
+use DDD\Domain\DesignStudio\Entities\Components\DesignComponentExpansion;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemDefinition;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemFile;
@@ -11,6 +12,7 @@ use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemFiles;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemState;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemStateReference;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
+use DDD\Domain\DesignStudio\Entities\Runtime\DesignRuntimeDocument;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Services\DDDService;
@@ -35,8 +37,12 @@ use DDD\Infrastructure\Services\Service;
  * file) resolve against the folder and belong to the theme's state (DesignCanvasThemesService).
  *
  * A board's dependencies hash on such a canvas covers its asset files and the system state it is delivered with
- * (DesignSystemStateReference::computeDependenciesHash()). A thread keeps the system files of its state
- * (storeDesignSystemSnapshot()).
+ * (DesignSystemStateReference::computeDependenciesHash()), and for a board that uses components the component files
+ * and the files they reference (DesignComponentsService::findComponentFilesOfBoard()). A thread keeps the system files
+ * and the component files of its state (storeDesignSystemSnapshot()).
+ *
+ * Drawn components (DesignComponentsService) are expanded in the board before the theme and this element are placed;
+ * their styles end the element, inside the layer `design-system` after the system's stylesheets.
  */
 class DesignSystemDeliveryService extends Service
 {
@@ -79,11 +85,13 @@ class DesignSystemDeliveryService extends Service
     /**
      * @param string|null $assetsHash the board's assets hash, null = no asset files
      * @param DesignSystemState $designSystemState the design system state the board is delivered with
+     * @param DesignSystemFiles|null $componentFiles the component files the board uses and the files they reference
+     *        (DesignComponentsService::findComponentFilesOfBoard()); null or empty = no component, the hash of before
      * @return string the board's dependencies hash (40 hex characters)
      */
-    public function computeDependenciesHash(?string $assetsHash, DesignSystemState $designSystemState): string
+    public function computeDependenciesHash(?string $assetsHash, DesignSystemState $designSystemState, ?DesignSystemFiles $componentFiles = null): string
     {
-        return $this->createStateReference($assetsHash, $designSystemState)->computeDependenciesHash();
+        return $this->createStateReference($assetsHash, $designSystemState, $componentFiles)->computeDependenciesHash();
     }
 
     /**
@@ -95,6 +103,8 @@ class DesignSystemDeliveryService extends Service
      * @param string|null $contentHash the board version the URL names, null = the checkout's file
      * @param string|null $dependenciesHash the dependencies hash the URL names (`assetsHash`), null = none
      * @param string|null $currentAssetsHash the assets hash of the delivered board file as the checkout's files are now
+     * @param DesignSystemFiles|null $currentComponentFiles the component files of the delivered board file as the
+     *        checkout has them now; null = the board uses no component
      * @return DesignSystemState
      * @throws InternalErrorException when the store fails
      */
@@ -103,12 +113,50 @@ class DesignSystemDeliveryService extends Service
         DesignSystemState $currentDesignSystemState,
         ?string $contentHash,
         ?string $dependenciesHash,
-        ?string $currentAssetsHash
+        ?string $currentAssetsHash,
+        ?DesignSystemFiles $currentComponentFiles = null
     ): DesignSystemState {
-        if ($contentHash === null || $dependenciesHash === null || $dependenciesHash === $this->computeDependenciesHash($currentAssetsHash, $currentDesignSystemState)) {
+        if (
+            $contentHash === null
+            || $dependenciesHash === null
+            || $dependenciesHash === $this->computeDependenciesHash($currentAssetsHash, $currentDesignSystemState, $currentComponentFiles)
+        ) {
             return $currentDesignSystemState;
         }
         return $this->readKeptDesignSystemState($canvasDefinition, $dependenciesHash) ?? $currentDesignSystemState;
+    }
+
+    /**
+     * The component files a board URL names: null (the checkout's) when the URL names no state, names the checkout's or
+     * names a state that was not kept; else the versions a thread kept under that dependencies hash (an empty set when
+     * the board used no component then).
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignSystemState $currentDesignSystemState the checkout's state
+     * @param string|null $contentHash the board version the URL names, null = the checkout's file
+     * @param string|null $dependenciesHash the dependencies hash the URL names (`assetsHash`), null = none
+     * @param string|null $currentAssetsHash the assets hash of the delivered board file as the checkout's files are now
+     * @param DesignSystemFiles|null $currentComponentFiles the component files of the delivered board file as the
+     *        checkout has them now; null = the board uses no component
+     * @return DesignSystemFiles|null
+     * @throws InternalErrorException when the store fails
+     */
+    public function findComponentFilesForBoardState(
+        DesignCanvasDefinition $canvasDefinition,
+        DesignSystemState $currentDesignSystemState,
+        ?string $contentHash,
+        ?string $dependenciesHash,
+        ?string $currentAssetsHash,
+        ?DesignSystemFiles $currentComponentFiles
+    ): ?DesignSystemFiles {
+        if (
+            $contentHash === null
+            || $dependenciesHash === null
+            || $dependenciesHash === $this->computeDependenciesHash($currentAssetsHash, $currentDesignSystemState, $currentComponentFiles)
+            || $this->readKeptDesignSystemState($canvasDefinition, $dependenciesHash) === null
+        ) {
+            return null;
+        }
+        return $this->readKeptStateReference($canvasDefinition, $dependenciesHash)?->componentFiles ?? new DesignSystemFiles();
     }
 
     /**
@@ -118,11 +166,17 @@ class DesignSystemDeliveryService extends Service
      * @param string|null $dependenciesHash the dependencies hash the URL names (`assetsHash`), null = none
      * @param string|null $currentAssetsHash the assets hash of the delivered board file as the checkout's files are now
      * @param DesignSystemState $currentDesignSystemState the checkout's state
+     * @param DesignSystemFiles|null $currentComponentFiles the component files of the delivered board file as the
+     *        checkout has them now; null = the board uses no component
      * @return string|null
      */
-    public function findAssetsHashForBoardState(?string $dependenciesHash, ?string $currentAssetsHash, DesignSystemState $currentDesignSystemState): ?string
-    {
-        if ($dependenciesHash !== null && $dependenciesHash === $this->computeDependenciesHash($currentAssetsHash, $currentDesignSystemState)) {
+    public function findAssetsHashForBoardState(
+        ?string $dependenciesHash,
+        ?string $currentAssetsHash,
+        DesignSystemState $currentDesignSystemState,
+        ?DesignSystemFiles $currentComponentFiles = null
+    ): ?string {
+        if ($dependenciesHash !== null && $dependenciesHash === $this->computeDependenciesHash($currentAssetsHash, $currentDesignSystemState, $currentComponentFiles)) {
             return $currentAssetsHash;
         }
         return $dependenciesHash;
@@ -135,9 +189,12 @@ class DesignSystemDeliveryService extends Service
      * @param DesignSystemState $designSystemState the state delivered
      * @param string $designSystemBasePath `<contentBasePath>/designSystems/<key>` without a trailing slash
      * @param string $tokenQuery `token=<content token>`
+     * @param string $componentStyles the styles of the components the board uses
+     *        (DesignComponentExpansion::getComponentStylesCss(), file references delivered), after the stylesheets;
+     *        empty = none, the element of before
      * @return string the `<style data-design-system>` element
      */
-    public function buildDesignSystemStyleForBrowser(DesignSystemState $designSystemState, string $designSystemBasePath, string $tokenQuery): string
+    public function buildDesignSystemStyleForBrowser(DesignSystemState $designSystemState, string $designSystemBasePath, string $tokenQuery, string $componentStyles = ''): string
     {
         $designSystemHash = $designSystemState->computeDesignSystemHash();
         $cssLines = ['@layer ' . static::CASCADE_LAYERS . ';'];
@@ -148,6 +205,9 @@ class DesignSystemDeliveryService extends Service
             $cssLines[] = '@import url("' . static::buildFileUrl($designSystemBasePath, (string)$designSystemFile->filePath, $tokenQuery, $designSystemFile->contentHash)
                 . '&designSystemHash=' . $designSystemHash . '") layer(' . static::DESIGN_SYSTEM_LAYER . ');';
         }
+        if ($componentStyles !== '') {
+            $cssLines[] = DesignSystemReaderService::escapeForStyleElement($componentStyles);
+        }
         return '<style data-design-system>' . implode("\n", $cssLines) . '</style>';
     }
 
@@ -156,10 +216,12 @@ class DesignSystemDeliveryService extends Service
      * `@layer design-system { … }`, its references to fonts and images as `data:` URIs.
      * @param DesignSystemDefinition $designSystemDefinition
      * @param DesignSystemState $designSystemState the state delivered
+     * @param string $componentStyles the styles of the components the board uses (file references as `data:` URIs),
+     *        after the stylesheets; empty = none, the element of before
      * @return string the `<style data-design-system>` element
      * @throws InternalErrorException when the store fails
      */
-    public function buildDesignSystemStyleForDocument(DesignSystemDefinition $designSystemDefinition, DesignSystemState $designSystemState): string
+    public function buildDesignSystemStyleForDocument(DesignSystemDefinition $designSystemDefinition, DesignSystemState $designSystemState, string $componentStyles = ''): string
     {
         $dataUrisByFilePath = $this->buildDataUris($designSystemDefinition, $designSystemState->referencedFiles);
         $cssBlocks = ['@layer ' . static::CASCADE_LAYERS . ';'];
@@ -172,6 +234,9 @@ class DesignSystemDeliveryService extends Service
             }
             $cssBlocks[] = '@layer ' . static::DESIGN_SYSTEM_LAYER . " {\n/* " . $designSystemFile->filePath . " */\n"
                 . DesignSystemReaderService::replaceFileReferences($designSystemFileContent->content, $dataUrisByFilePath) . "\n}";
+        }
+        if ($componentStyles !== '') {
+            $cssBlocks[] = $componentStyles;
         }
         return '<style data-design-system>' . DesignSystemReaderService::escapeForStyleElement(implode("\n", $cssBlocks)) . '</style>';
     }
@@ -301,25 +366,95 @@ class DesignSystemDeliveryService extends Service
     }
 
     /**
-     * A board with a design system as one self-contained document (renderer, SVG and HTML exports): the design system
-     * element with everything inlined first in `<head>`, after the theme when the document carries one. The theme of a
-     * render request is placed by the renderer itself in front of everything.
+     * A board with a design system as one self-contained document (renderer, SVG and HTML exports): its components
+     * expanded (file references as `data:` URIs; a board without a component tag stays as it is), the design system
+     * element with everything inlined (and the components' styles at its end) first in `<head>`, after the theme when
+     * the document carries one. The theme of a render request is placed by the renderer itself in front of everything.
      * @param string $html the board with its asset files inlined (and, for an export, the theme applied)
      * @param DesignCanvasDefinition $canvasDefinition
      * @param string|null $themeStyle the theme element the document carries first in `<head>`, null = none (the
      *        renderer adds it)
+     * @param string $runtimeDelivery a board with a code component: DesignRuntimeService::DELIVERY_INLINE (a
+     *        self-contained file) or DELIVERY_RENDERER (buildDocument())
      * @return string the board unchanged for a canvas without a design system
      * @throws BadRequestException
      * @throws InternalErrorException when the store fails
      */
-    public function applyDesignSystemToDocument(string $html, DesignCanvasDefinition $canvasDefinition, ?string $themeStyle = null): string
-    {
+    public function applyDesignSystemToDocument(
+        string $html,
+        DesignCanvasDefinition $canvasDefinition,
+        ?string $themeStyle = null,
+        string $runtimeDelivery = DesignRuntimeService::DELIVERY_INLINE
+    ): string {
+        return $this->buildDocument($html, $canvasDefinition, $themeStyle, $runtimeDelivery)->html;
+    }
+
+    /**
+     * applyDesignSystemToDocument() with what a board that uses a code component needs besides its HTML: the runtime
+     * (its files by version) and the hashes of the inline scripts written. Such a board gets, after the design system
+     * element, the runtime's stylesheets and then the theme (the product's cascade; for the renderer the marker where it
+     * inserts each theme), and at the end of `<body>` the loader and the runtime's scripts: inlined for a
+     * self-contained file (refused above the export limit), under the renderer's internal URL for a render job.
+     * @param string $html the board with its asset files inlined (and, for an export, the theme applied)
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string|null $themeStyle the theme element the document carries first in `<head>`, null = none
+     * @param string $runtimeDelivery DesignRuntimeService::DELIVERY_INLINE or DELIVERY_RENDERER
+     * @param DesignSystemFiles|null $pinnedFiles the versions of the component and runtime files to deliver (the
+     *        board's state as listed); null = the checkout's
+     * @param string|null $boardKey names the board in the expansion's problems
+     * @return DesignRuntimeDocument the board unchanged for a canvas without a design system
+     * @throws BadRequestException an inlined runtime is larger than the export allows
+     * @throws InternalErrorException when the store fails
+     */
+    public function buildDocument(
+        string $html,
+        DesignCanvasDefinition $canvasDefinition,
+        ?string $themeStyle = null,
+        string $runtimeDelivery = DesignRuntimeService::DELIVERY_INLINE,
+        ?DesignSystemFiles $pinnedFiles = null,
+        ?string $boardKey = null
+    ): DesignRuntimeDocument {
+        $designRuntimeDocument = new DesignRuntimeDocument();
+        $designRuntimeDocument->html = $html;
         $designSystemDefinition = $this->getDesignSystemDefinitionOfCanvas($canvasDefinition);
         if ($designSystemDefinition === null) {
-            return $html;
+            return $designRuntimeDocument;
         }
         $designSystemState = $this->getDesignSystemReaderService()->readDesignSystemState($designSystemDefinition);
-        return static::insertDesignSystemStyle($html, $this->buildDesignSystemStyleForDocument($designSystemDefinition, $designSystemState), $themeStyle);
+        $designComponentExpansion = $this->getDesignComponentsService()->expandBoardHtml(
+            $html,
+            $designSystemDefinition,
+            DesignComponentExpansion::DELIVERY_DOCUMENT,
+            '',
+            '',
+            $pinnedFiles,
+            $boardKey
+        );
+        $designRuntimeDocument->html = static::insertDesignSystemStyle(
+            $designComponentExpansion->html,
+            $this->buildDesignSystemStyleForDocument($designSystemDefinition, $designSystemState, $designComponentExpansion->getComponentStylesCss()),
+            $themeStyle
+        );
+        if ($designComponentExpansion->usesRuntime && $designComponentExpansion->runtime !== null) {
+            /** @var DesignRuntimeService $designRuntimeService */
+            $designRuntimeService = DDDService::instance()->getService(DesignRuntimeService::class);
+            $designRuntimeDocumentParts = $designRuntimeService->buildDocumentParts(
+                $designComponentExpansion->runtime,
+                $runtimeDelivery,
+                $runtimeDelivery === DesignRuntimeService::DELIVERY_RENDERER ? null : $themeStyle,
+                '',
+                '',
+                $designSystemDefinition
+            );
+            $designRuntimeDocument->html = DesignRuntimeService::insertDocumentParts(
+                $designRuntimeDocument->html,
+                $designRuntimeDocumentParts,
+                $runtimeDelivery === DesignRuntimeService::DELIVERY_RENDERER ? null : $themeStyle
+            );
+            $designRuntimeDocument->runtime = $designComponentExpansion->runtime;
+            $designRuntimeDocument->scriptHashSources = $designRuntimeDocumentParts->scriptHashSources;
+        }
+        return $designRuntimeDocument;
     }
 
     /**
@@ -367,8 +502,9 @@ class DesignSystemDeliveryService extends Service
      * Keeps the design system files of a board state when a thread starts: every stylesheet and referenced file,
      * content-addressed by its blob hash (written once, shared with asset files and by every state that shows it), the
      * manifest of the system state (`snapshots/designSystems/<designSystemHash>.json`, once per state) and the reference
-     * of the board state (`snapshots/designSystems/states/<dependenciesHash>.json`). Nothing is kept when the files
-     * read now are no longer the state the board was listed with, or without a store.
+     * of the board state (`snapshots/designSystems/states/<dependenciesHash>.json`). For a board that uses components
+     * the component files and the files they reference are kept the same way and named by the reference. Nothing is
+     * kept when the files read now are no longer the state the board was listed with, or without a store.
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard the board as listed when the thread started
      * @return void
@@ -382,7 +518,10 @@ class DesignSystemDeliveryService extends Service
             return;
         }
         $designSystemState = $this->getDesignSystemReaderService()->readDesignSystemState($designSystemDefinition);
-        $designSystemStateReference = $this->createStateReference($designDirectoryBoard->assetsHash, $designSystemState);
+        $componentFiles = $designDirectoryBoard->componentFilePaths !== []
+            ? $this->getDesignComponentsService()->findComponentFilesOfBoard($designSystemDefinition, $designDirectoryBoard->componentFilePaths)
+            : null;
+        $designSystemStateReference = $this->createStateReference($designDirectoryBoard->assetsHash, $designSystemState, $componentFiles);
         if ($designSystemStateReference->computeDependenciesHash() !== $designDirectoryBoard->dependenciesHash) {
             // a file changed between listing and keeping: that state cannot be kept any more
             return;
@@ -411,6 +550,9 @@ class DesignSystemDeliveryService extends Service
                 }
             }
         }
+        if ($componentFiles !== null && !$this->getDesignComponentsService()->storeComponentFileSnapshots($designSystemDefinition, $componentFiles)) {
+            return;
+        }
         if ($designStudioFilesService->storeDesignSystemManifest($designSystemState) !== null) {
             $designStudioFilesService->storeDesignSystemStateReference($designDirectoryBoard->dependenciesHash, $designSystemStateReference);
         }
@@ -428,12 +570,8 @@ class DesignSystemDeliveryService extends Service
     {
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
-        $designSystemStateReference = $designStudioFilesService->readDesignSystemStateReference($dependenciesHash);
-        if (
-            $designSystemStateReference === null
-            || $designSystemStateReference->designSystemKey !== ($canvasDefinition->designSystemKey ?? null)
-            || $designSystemStateReference->computeDependenciesHash() !== $dependenciesHash
-        ) {
+        $designSystemStateReference = $this->readKeptStateReference($canvasDefinition, $dependenciesHash);
+        if ($designSystemStateReference === null) {
             return null;
         }
         $designSystemState = $designStudioFilesService->readDesignSystemManifest((string)$designSystemStateReference->designSystemHash);
@@ -442,6 +580,28 @@ class DesignSystemDeliveryService extends Service
             && $designSystemState->computeDesignSystemHash() === $designSystemStateReference->designSystemHash
             ? $designSystemState
             : null;
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string $dependenciesHash
+     * @return DesignSystemStateReference|null what a thread kept under a dependencies hash; null when nothing was kept,
+     *                                         it belongs to another design system or does not make up the hash
+     * @throws InternalErrorException when the store fails
+     */
+    protected function readKeptStateReference(DesignCanvasDefinition $canvasDefinition, string $dependenciesHash): ?DesignSystemStateReference
+    {
+        /** @var DesignStudioFilesService $designStudioFilesService */
+        $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
+        $designSystemStateReference = $designStudioFilesService->readDesignSystemStateReference($dependenciesHash);
+        if (
+            $designSystemStateReference === null
+            || $designSystemStateReference->designSystemKey !== ($canvasDefinition->designSystemKey ?? null)
+            || $designSystemStateReference->computeDependenciesHash() !== $dependenciesHash
+        ) {
+            return null;
+        }
+        return $designSystemStateReference;
     }
 
     /**
@@ -532,15 +692,29 @@ class DesignSystemDeliveryService extends Service
     /**
      * @param string|null $assetsHash
      * @param DesignSystemState $designSystemState
+     * @param DesignSystemFiles|null $componentFiles null or empty = the board uses no component
      * @return DesignSystemStateReference
      */
-    protected function createStateReference(?string $assetsHash, DesignSystemState $designSystemState): DesignSystemStateReference
+    protected function createStateReference(?string $assetsHash, DesignSystemState $designSystemState, ?DesignSystemFiles $componentFiles = null): DesignSystemStateReference
     {
         $designSystemStateReference = new DesignSystemStateReference();
         $designSystemStateReference->designSystemKey = $designSystemState->designSystemKey;
         $designSystemStateReference->designSystemHash = $designSystemState->computeDesignSystemHash();
         $designSystemStateReference->assetsHash = $assetsHash;
+        $designSystemStateReference->componentFiles = $componentFiles !== null && $componentFiles->count() ? $componentFiles : null;
+        // the limits change what such a board shows: they are part of its hash (never of a board without components)
+        $designSystemStateReference->componentLimits = $designSystemStateReference->componentFiles !== null
+            ? $this->getDesignComponentsService()->describeLimits()
+            : null;
         return $designSystemStateReference;
+    }
+
+    /**
+     * @return DesignComponentsService
+     */
+    protected function getDesignComponentsService(): DesignComponentsService
+    {
+        return DDDService::instance()->getService(DesignComponentsService::class);
     }
 
     /**

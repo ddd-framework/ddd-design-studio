@@ -76,6 +76,13 @@ class DesignProjectDefinitionsService extends Service
                         "Design studio config: canvas '$projectKey/$canvasKey' lies in the folder of design system '$containingDesignSystemKey'"
                     );
                 }
+                $runtimeDesignSystemKey = $this->findDesignSystemKeyOfRuntimeFolderIn($folder, $designSystemDefinitions);
+                if ($runtimeDesignSystemKey !== null) {
+                    // a runtime runs code for every viewer: it never lies where board authors write
+                    throw new BadRequestException(
+                        "Design studio config: the runtime folder of design system '$runtimeDesignSystemKey' lies in the folder of canvas '$projectKey/$canvasKey'"
+                    );
+                }
                 $canvasDefinition = new DesignCanvasDefinition();
                 $canvasDefinition->projectKey = $projectKey;
                 $canvasDefinition->canvasKey = $canvasKey;
@@ -185,6 +192,31 @@ class DesignProjectDefinitionsService extends Service
     {
         foreach ($designSystemDefinitions->getElements() as $designSystemDefinition) {
             if (str_starts_with($folder . '/', $designSystemDefinition->folder . '/')) {
+                return $designSystemDefinition->designSystemKey;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param string $folder a normalized canvas folder
+     * @param DesignSystemDefinitions $designSystemDefinitions
+     * @return string|null the key of a design system whose runtime folder is the canvas folder or lies inside it, as
+     *                     configured or (both folders in the checkout) by their real paths: a symbolic link does not
+     *                     hide the overlap
+     */
+    protected function findDesignSystemKeyOfRuntimeFolderIn(string $folder, DesignSystemDefinitions $designSystemDefinitions): ?string
+    {
+        /** @var DesignDirectoryReaderService $designDirectoryReaderService */
+        $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
+        $canvasFolderPath = $designDirectoryReaderService->resolveProjectFolderPath($folder);
+        foreach ($designSystemDefinitions->getElements() as $designSystemDefinition) {
+            $runtimeFolder = $designSystemDefinition->getRuntimeFolder();
+            if (str_starts_with($runtimeFolder . '/', $folder . '/')) {
+                return $designSystemDefinition->designSystemKey;
+            }
+            $runtimeFolderPath = $canvasFolderPath === null ? null : $designDirectoryReaderService->resolveProjectFolderPath($runtimeFolder);
+            if ($runtimeFolderPath !== null && str_starts_with($runtimeFolderPath . '/', $canvasFolderPath . '/')) {
                 return $designSystemDefinition->designSystemKey;
             }
         }

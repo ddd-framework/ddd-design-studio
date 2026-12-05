@@ -157,6 +157,11 @@ export interface DesignStudioBoardView {
   isResponsive?: boolean;
   /** The board's own scripts run (its canvas runs board scripts): its iframe gets `sandbox="allow-scripts"`, never `allow-same-origin` */
   runsScripts?: boolean;
+  /**
+   * The board uses a code component: it runs its design system's runtime and the studio's loader, so its iframe gets
+   * `sandbox="allow-scripts"` (never `allow-same-origin`) and it counts against MAX_LIVE_RUNTIME_BOARDS
+   */
+  usesRuntime?: boolean;
   /** Device frames of a responsive board, side by side (width / height of the board = their extent); null for a fixed board */
   frames?: DesignStudioBoardFrameViews | null;
   /** Path of the board's page in the site view (`/`, `/pricing`), null = no page */
@@ -223,6 +228,41 @@ export interface DesignDevices {
   objectType?: string | null;
 }
 
+/** One component of a canvas' design system (drawn: `components/<name>.html`; code: application code its runtime mounts). */
+export interface DesignComponent {
+  /** Name of the component: the `name` of `<design-component>` */
+  componentName?: string | null;
+  /** Display name: `label` of `<design-component-definition>`, else the name */
+  label?: string | null;
+  kind?: ('drawn' | 'code') | null;
+  /** Variants in the order of the file (`default` for a `<template>` without `variant`) */
+  variants?: string[];
+  /** Slots of all variants, each once (`default` for `<design-slot>` without `name`) */
+  slots?: string[];
+  /** A proposed new design exists (`components/<name>.proposal.html`, used with `version="proposal"`) */
+  hasProposal?: boolean;
+  /** Named examples of a code component (prepared inputs of the application), in manifest order */
+  examples?: string[];
+  /** Where a code component lives in the application's code (manifest `sourceReference`) */
+  sourceReference?: string | null;
+  /** Path of the drawn file relative to the design system folder, null for a proposal without one */
+  filePath?: string | null;
+  /** Version of the drawn file (git blob hash) */
+  contentHash?: string | null;
+  /** Path of the proposal relative to the design system folder, null without one */
+  proposalFilePath?: string | null;
+  /** Version of the proposal (git blob hash) */
+  proposalContentHash?: string | null;
+  /** A drawn and a code component share the name: every use shows a marked box */
+  hasDuplicateSource?: boolean;
+  objectType?: string | null;
+}
+
+export interface DesignComponents {
+  elements?: DesignComponent[];
+  objectType?: string | null;
+}
+
 export interface DesignStudioBoardViews {
   elements?: DesignStudioBoardView[];
   objectType?: string | null;
@@ -246,8 +286,10 @@ export interface DesignStudioCanvasView {
   hasThemes?: boolean;
   sections?: DesignDirectorySections;
   boards?: DesignStudioBoardViews;
-  /** Problems found while reading the folder (missing files, oversized boards) */
+  /** Problems found while reading the folder (missing files, oversized boards) and expanding the boards' components */
   warnings?: string[];
+  /** The components of the canvas' design system; null on a canvas without a design system */
+  components?: DesignComponents | null;
   /** The configured status keys in display order */
   statuses?: string[];
   /** Fingerprint of boards, asset files, comments, statuses and the shown theme's style */

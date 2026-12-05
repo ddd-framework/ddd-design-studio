@@ -15,11 +15,15 @@ declare(strict_types=1);
  *             'key' => 'app',                      // design system key (URL segment of its files)
  *             'label' => 'App',                    // display name; omitted = the key
  *             'folder' => 'design/_systems/app',   // relative to the project root, like canvas folders; never a canvas
+ *             // optional: the runtime of code components (runtime.json + built scripts and stylesheets), relative to
+ *             // the project root; may lie outside every design folder (a build folder of the application), never in a
+ *             // canvas folder. Omitted = <folder>/runtime. Whoever can write it runs code in every viewer's browser.
+ *             'runtimeFolder' => 'build/design-runtime',
  *         ],
  *     ];
  *
  * Folder layout (README.md, "Design systems"): `design-system.json` (optional: `{"styles": ["base.css", …]}`, the
  * order of the stylesheets), `styles/*.css`, `fonts/*` (woff2, woff, ttf, otf), `images/*`, `themes/<name>.css` and
- * `themes/<name>.dark.css`.
+ * `themes/<name>.dark.css`, `components/<name>.html` (drawn components) and `runtime/` (the default runtime folder).
  */
 return [];

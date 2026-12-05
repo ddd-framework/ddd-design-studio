@@ -45,6 +45,15 @@ class DesignSystemDefinitionsService extends Service
             $designSystemDefinition->designSystemKey = $designSystemKey;
             $designSystemDefinition->label = (string)($designSystemConfig['label'] ?? $designSystemKey);
             $designSystemDefinition->folder = $folder;
+            if (($designSystemConfig['runtimeFolder'] ?? null) !== null) {
+                $runtimeFolder = DesignProjectDefinitionsService::normalizeFolder($designSystemConfig['runtimeFolder']);
+                if ($runtimeFolder === null) {
+                    throw new BadRequestException(
+                        "Design studio config: the runtimeFolder of design system '$designSystemKey' must be relative to the project root without '..'"
+                    );
+                }
+                $designSystemDefinition->runtimeFolder = $runtimeFolder;
+            }
             $designSystemDefinitions->add($designSystemDefinition);
         }
         return $designSystemDefinitions;

@@ -390,10 +390,11 @@ A list of design systems. Default: `[]` (also when the application has no such f
 | `key` | design system key; the rules of project keys; unique; the URL segment of its files | required |
 | `label` | display name | the key |
 | `folder` | folder relative to the project root, as canvas folders; not absolute, no `..` segment; never a canvas folder | required |
+| `runtimeFolder` | the runtime of code components (`runtime.json` and the built files), relative to the project root with the rule of `folder`; may lie outside every design folder (a build folder of the application), never inside a canvas folder (a config error). See [The runtime of code components](#the-runtime-of-code-components) | `<folder>/runtime` |
 
 ```php
 return [
-    ['key' => 'app', 'label' => 'App', 'folder' => 'design/_systems/app'],
+    ['key' => 'app', 'label' => 'App', 'folder' => 'design/_systems/app', 'runtimeFolder' => 'build/design-runtime'],
 ];
 ```
 
@@ -410,6 +411,15 @@ return [
 | `boardMaximumBytes` | largest board file read; a larger file is left out with a warning | `16 * 1024 * 1024` |
 | `canvasJsonMaximumBytes` | largest `canvas.json` read; a larger file is refused | `4 * 1024 * 1024` |
 | `assetMaximumBytes` | largest asset file (image under `<canvas folder>/assets/`) and design system file (stylesheet, font, image, theme file) delivered; a larger file is not delivered | `5 * 1024 * 1024` |
+| `componentMaximumBytes` | largest component file of a design system used (`components/<name>.html`); every use of a larger one is a marked box (fallback `DesignComponentsService::DEFAULT_COMPONENT_MAXIMUM_BYTES`) | `512 * 1024` |
+| `componentMaximumDepth` | deepest nesting of components (a component's template using components); a deeper use is a marked box (fallback `DEFAULT_COMPONENT_MAXIMUM_DEPTH`) | `8` |
+| `componentMaximumUses` | most component uses expanded in one board, nested uses and every placement of slot content included; every further use is a marked box (fallback `DEFAULT_COMPONENT_MAXIMUM_USES`) | `2000` |
+| `componentMaximumOutputBytes` | most bytes the components of one board produce (each template expanded and each placement of slot content, also when a template repeats a slot); past it a tag is the marked box `output-limit` (fallback `DEFAULT_COMPONENT_MAXIMUM_OUTPUT_BYTES`) | `8 * 1024 * 1024` |
+| `componentPropsMaximumBytes` | largest `props` of one code component tag; a larger one is a marked box (fallback `DesignRuntimeService::DEFAULT_PROPS_MAXIMUM_BYTES`) | `16 * 1024` |
+| `runtimeManifestMaximumBytes` | largest `runtime.json`; a larger one means no code components, with a warning (fallback `DEFAULT_MANIFEST_MAXIMUM_BYTES`) | `1024 * 1024` |
+| `runtimeFileMaximumBytes` | largest single runtime file; a larger one means no code components, with a warning (fallback `DEFAULT_FILE_MAXIMUM_BYTES`) | `64 * 1024 * 1024` |
+| `runtimeMaximumBytes` | largest runtime, all files together; beyond it no code components, with a warning (fallback `DEFAULT_TOTAL_MAXIMUM_BYTES`) | `128 * 1024 * 1024` |
+| `htmlExportRuntimeMaximumBytes` | largest runtime the HTML export inlines; above it `app:design-studio:export --format=html` refuses a board with a code component (fallback `DEFAULT_HTML_EXPORT_MAXIMUM_BYTES`) | `40 * 1024 * 1024` |
 
 ### `statuses.php` — `DesignStudio.statuses`
 
@@ -436,8 +446,10 @@ column of 32 characters.
 Object keys: `<prefix>/snapshots/<contentHash>.html`, the snapshot files of a commented state
 (`<prefix>/snapshots/assets/<blob hash>` — asset files and design system files —, `<prefix>/snapshots/<contentHash>.assets.json`,
 `<prefix>/snapshots/<contentHash>.<dependenciesHash>.assets.json`, `<prefix>/snapshots/themes/<themeHash>.html`,
-`<prefix>/snapshots/designSystems/<designSystemHash>.json`, `<prefix>/snapshots/designSystems/states/<dependenciesHash>.json`,
-`<prefix>/snapshots/themes/<themeHash>.files.json`,
+`<prefix>/snapshots/designSystems/<designSystemHash>.json`, `<prefix>/snapshots/designSystems/states/<dependenciesHash>.json`
+(for a board that uses components with the versions of its component files; the files themselves under `snapshots/assets/`),
+`<prefix>/snapshots/themes/<themeHash>.files.json`, `<prefix>/snapshots/runtime/<sha256>` (runtime files and
+manifests of a commented state, by content hash),
 see [Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbnails/<thumbnailKey>.png` and
 `<prefix>/thumbnails/<thumbnailKey>-w120.png`, and a preview for middle zoom levels, at most 640 px wide, as
 `<prefix>/thumbnails/<thumbnailKey>-w640.webp` (`.jpg` where Imagick has no WebP). The canvas loads the full PNG only
@@ -455,7 +467,9 @@ that is already in the store is not uploaded again.
 | `endpointEnv` | name of an environment variable with an absolute URL that replaces the endpoint; `null` = none | `DESIGN_BOARD_RENDERER_ENDPOINT` |
 | `tokenEnv` | name of the environment variable with the caller token (`X-Render-Token`); `null` or empty variable = no header | `DESIGN_BOARD_RENDERER_TOKEN` |
 | `timeoutSeconds` | seconds one render call may take; a slower answer counts as unanswered and the picture is tried again later | `60` |
-| `rendererVersion` | part of every thumbnail key; change it when the renderer's output changes and every thumbnail is rendered anew | `playwright-1.64.1` |
+| `rendererVersion` | part of every thumbnail key; change it when the renderer's output changes and every thumbnail is rendered anew (a new default renders every thumbnail once more) | `design-board-renderer-1.3.0` |
+| `runtimeReadyTimeoutSeconds` | seconds the loader (browser, export) and the renderer wait for a board with a code component to report ready (fallback `DesignRuntimeService::DEFAULT_READY_TIMEOUT_SECONDS`) | `10` |
+| `healthCacheSeconds` | seconds the renderer's health answer "contract 2 with runtimes" is trusted before it is asked again (fallback `DesignRendererRuntimeClientService::DEFAULT_HEALTH_CACHE_SECONDS`) | `60` |
 
 ### `devices.php` — `DesignStudio.devices`
 
@@ -623,6 +637,7 @@ design/_systems/app/
   fonts/*                   woff2, woff, ttf, otf
   images/*                  the image types of asset files (never js); subfolders allowed
   themes/<name>.css         a theme file; themes/<name>.dark.css its dark look (optional)
+  components/<name>.html    a drawn component (see Components); <name>.proposal.html a proposed new design
 ```
 
 - **Order.** `design-system.json` `styles` names the stylesheets in cascade order (names relative to `styles/`).
@@ -649,8 +664,9 @@ design/_systems/app/
 - **Paths.** The rule of asset files: plain segments of letters, digits, `.`, `_` and `-` (a file name with a space is
   refused), no dotfile, no `..`, no symbolic link out of the folder, at most `assetMaximumBytes`; subfolders below
   `fonts/` and `images/` are allowed. `design-system.json` is limited by `canvasJsonMaximumBytes`.
-- **Later versions.** The entries `components`, `runtime` and `tokens` are ignored without a warning; any other unknown
-  entry of the folder is ignored with a warning. Dotfiles are ignored silently.
+- **Later versions.** The entries `runtime` and `tokens` are ignored without a warning; any other unknown entry of the
+  folder is ignored with a warning. Dotfiles are ignored silently. `components` holds drawn components (see
+  [Components](#components)).
 - **Warnings** of the folder appear with the warnings of every canvas that uses it.
 
 **Delivery to the browser.** The board gets one element right after the theme element (which stays first in `<head>`),
@@ -687,6 +703,280 @@ follow the rule of every theme (Files a theme needs above), its theme hash is co
 system files it is delivered with (stylesheets in order, referenced fonts and images); see
 [Commented states](#commented-states-what-a-thread-keeps). Changing a stylesheet, a referenced file or the order reloads
 the open page and gives new thumbnails; a theme file and the files a theme references are covered by the theme hash.
+
+## Components
+
+A design system can hold **drawn components**: HTML the studio expands into a board wherever the board writes
+`<design-component name="…">`. A board keeps working without them; a canvas without a design system leaves the tag as
+written (an unknown element, as before) and the canvas view warns once per board. A **template** is a drawn component
+whose markup is a page frame with slots; there is no separate concept or folder.
+
+```html
+<!-- components/button.html -->
+<design-component-definition label="Button">
+  <style>.btn { padding: 8px 16px; background: url(../images/glow.png); }</style>
+  <template variant="primary"><button class="btn btn--primary"><design-slot>Go</design-slot></button></template>
+  <template variant="muted"><button class="btn btn--muted"><design-slot></design-slot></button></template>
+</design-component-definition>
+
+<!-- a board -->
+<design-component name="button" variant="primary">Add file</design-component>
+<design-component name="dialog">
+  <span slot="title">Delete file?</span>
+  <p>It is gone for good.</p>
+  <design-component name="button" slot="actions">Delete</design-component>
+</design-component>
+```
+
+- **Files.** `components/<name>.html` is a drawn component, `components/<name>.proposal.html` a proposed new design of
+  the same name, used only with `version="proposal"`. `<name>` follows the rule of theme file names (lower-case letters,
+  digits and hyphens). Every other entry of `components/` (a `.json`, a folder, a name outside the rule) is a warning of
+  the design system and ignored. **Code components** are the application's real components, named by the manifest
+  of the design system's runtime ([The runtime of code components](#the-runtime-of-code-components)); a drawn file and
+  a code component of the same name is an error (`duplicate-source`). A code component may have a drawn
+  `components/<name>.proposal.html`: its proposal is drawn, `version="proposal"` expands it like any drawn component.
+- **Definition.** The root `<design-component-definition label="…">` holds one `<template variant="…">` per variant (a
+  `<template>` without `variant` is the variant `default`) and optionally one `<style>` directly below it. In a template:
+  any markup, `<design-slot></design-slot>` (the default slot) and `<design-slot name="…">`; the content of a
+  `<design-slot>` is the fallback shown when the user of the component fills nothing in.
+- **The tag.** `name` (required), `variant` (default `default`), `version="proposal"` (optional); attribute values in
+  single or double quotes. Children without a `slot` attribute fill the default slot (whitespace alone does not); a
+  child **element** with `slot="actions"` fills `<design-slot name="actions">` and loses the attribute. The `slot`
+  attribute is read like the tag's own attributes: quoted, never found inside another attribute's value, and not
+  after an unquoted attribute value (such a child keeps its attributes and fills the default slot). Content for a
+  slot the variant does not have is left out with a warning. `<design-component … />` is an empty element.
+  `example` and `props` belong to code components and are ignored with a warning on a drawn one. On a code component
+  the tag becomes a mount point (see the runtime section); its slot content is expanded first.
+- **Nothing is evaluated.** No expressions, loops, conditions or attribute interpolation: choosing a variant and filling
+  slots is the whole language. Twenty rows are twenty tags, written by a generator.
+- **Nesting.** A template and slot content may use components. Slot content is the board's: a component inside its own
+  slot content is no cycle. A component that reaches itself is: the innermost repeated use is a marked box. Limits:
+  `componentMaximumDepth` (8), `componentMaximumUses` per board (2000; each placement of slot content is a use),
+  `componentMaximumBytes` per file (512 KiB), `componentMaximumOutputBytes` per board (8 MiB: a template that places
+  a slot several times cannot multiply a board's bytes through nesting).
+- **Where tags are found.** The board is never parsed as a whole: a small tokenizer finds the tags and only their bytes
+  are replaced, so the board stays as written around them, and a board without a tag is delivered byte for byte as
+  before. Tags inside the board's `<script>`, `<style>`, `<textarea>`, `<template>` and HTML comments are not expanded;
+  a comment ends where a browser ends it (`<!-->`, `<!--->`, `-->`, `--!>`). Finding the component files a board
+  uses (when the canvas is read) is one pass over its start tags, whatever the nesting.
+- **Marked box.** An unknown component, variant, example or proposal, an unknown `version`, a duplicate source, a code
+  component without a usable runtime, invalid `props`, a slot the manifest does not declare, a cycle, a limit, an unclosed tag or a tag with an unquoted attribute: the tag (with its content) becomes
+  one `<span data-design-component-problem="<reason>" style="…">` with inline styles (it shows in every board and in
+  the renderer) and the escaped component name and reason in English, and the canvas view lists a warning
+  `Board <board>: Component "<name>": <reason>`. Reasons: `unknown-component`, `unknown-variant`, `unknown-version`,
+  `missing-proposal`, `duplicate-source`, `code-component`, `unknown-example`, `invalid-props`, `undeclared-slot`, `cycle`, `depth-limit`, `use-limit`, `size-limit`, `output-limit`,
+  `invalid-tag`, `unclosed-tag`, `invalid-definition`. An unclosed tag replaces only its start tag; the rest of the
+  board stays as written.
+- **Styles.** The `<style>` of every component a board uses (also through other components) is delivered once per
+  board, at the end of the design system element, inside `@layer design-system { … }` after the system's stylesheets:
+  the theme and the board's own styles still win. `</style` inside is escaped as in stylesheets.
+- **Files a component references.** `src`, `href` of `<image>` / `<use>`, `srcset`, `poster` and `url(…)` (inline style,
+  `<style>` of a template or of the definition) may name `../fonts/<path>` and `../images/<path>` of the design system,
+  with the path rule and allow-list of stylesheet references; they are delivered like a stylesheet's: the design system
+  route with the file's version in the browser, `data:` URIs for the renderer and the exports. A missing file stays as
+  written with a warning. **A component cannot reference a canvas' `assets/`** (assets belong to a canvas): such a
+  reference becomes `about:invalid`, with a warning. Slot content is board content and may reference the canvas'
+  assets as the board does; those count for the board's assets hash.
+- **Scripts.** Component files never run scripts, also on a canvas with board scripts: `<script>` elements, event
+  handler attributes (`on…`), `srcdoc`, attributes that cannot be read and `javascript:` / `vbscript:` URLs are
+  removed from the templates, each with a warning; comments are read as a browser reads them, so markup behind
+  `<!-->` is checked like any other.
+  Slot content is board content and is treated as the board is.
+- **Order in a delivered board.** The board's own scripts are removed (unless its canvas runs board scripts), then its
+  components are expanded, then the theme is placed first in `<head>` and the design system element (with the
+  components' styles at its end) right after it; asset references of the board (and its slot content) are rewritten
+  last in the browser, inlined first in a document.
+- **Where it runs.** Every delivery of a board on a canvas with a design system: the board route (canvas, focus view,
+  present mode, site view), a thread's "Show the commented version", the renderer's document (thumbnails), the SVG and
+  the HTML export (`app:design-studio:export --format=html` writes the expanded board).
+- **State.** A board that uses components has a dependencies hash that also covers the component files it uses
+  (transitively, every variant of a used file) and the design system files they reference, each by its version; a
+  name without a file counts too, so adding the file reloads the board. A changed component changes the dependencies
+  hash, URLs, thumbnails and status hints of its users only; a board without a component keeps exactly the hash of
+  before. The limits above (and `componentPropsMaximumBytes`, `runtimeReadyTimeoutSeconds`) are one more line of the
+  hash of a board with components (`DesignSystemStateReference::$componentLimits`), so a changed limit gives those
+  boards new URLs and thumbnails; a board without components keeps its hash. A thread keeps the component files of its state like the stylesheets (`snapshots/assets/<blob hash>`, named
+  by the state's reference), so the commented version is expanded with the components as they were.
+- **Canvas view.** `components` lists the design system's components: `componentName`, `label`, `kind` (`drawn` or
+  `code`), `variants`, `slots`, `hasProposal`, and for a code component `examples` and `sourceReference` from the
+  manifest. A board view carries `usesRuntime` for a board with a code component. `warnings` carries the problems of every board that uses
+  components and of the `components/` folder; `app:design-studio:show` prints them. A board is expanded for this only
+  when its summary (problems, components used) is not cached with the folder's board hashes under a key over the
+  board version and the versions of the component files it uses and of the files they reference.
+
+## The runtime of code components
+
+A **code component** is a component of the application's own code shown inside a board. The studio knows nothing of
+that code: the application builds a **runtime** (classic scripts and stylesheets plus a manifest) into a folder; the
+studio delivers these files to a board that uses a code component, together with a small **loader** shipped in
+[`loader/design-runtime-loader.js`](loader/design-runtime-loader.js), which mounts the components. A board without a
+code component, and a canvas without a design system, are delivered byte for byte as before: document, policy,
+sandbox, hashes, thumbnail keys and render request.
+
+```html
+<!-- a board -->
+<design-component name="review-card" variant="compact" example="long-text" props='{"stars": 4}'>
+  <p>Body text for the default slot</p>
+  <span slot="footer"><design-component name="button">Reply</design-component></span>
+</design-component>
+```
+
+### Where the runtime lives
+
+The runtime folder is `runtimeFolder` of the design system in `designSystems.php` (default `<folder>/runtime`); it
+comes from the config only, never from a board, a manifest or a request. It may lie in a build folder of the
+application outside every design folder, never inside a canvas folder (a config error). Every file name is resolved
+inside it with `DDD\Infrastructure\Untrusted\ContainedPath`; a symbolic link that leaves the folder is refused.
+
+### The manifest: `runtime.json`
+
+```json
+{
+  "contract": 1,
+  "scripts": ["runtime.js"],
+  "styles": ["runtime.css"],
+  "components": {
+    "review-card": {
+      "label": "Review card",
+      "variants": ["default", "compact"],
+      "slots": ["default", "footer"],
+      "examples": ["default", "long-text"],
+      "sourceReference": "src/components/ReviewCard.tsx"
+    }
+  }
+}
+```
+
+- `contract`: `1`. Any other number means no runtime.
+- Component, variant, slot and example names: `^[a-z0-9][a-z0-9-]*$`. File names: letters, digits, `.`, `_`, `-`,
+  no sub folder; scripts end in `.js`, styles in `.css`; at most 64 files.
+- `scripts`: **classic** scripts, loaded in the listed order with `<script src>`. No ES modules, no dynamic
+  `import()`, no workers, no `eval` / `new Function` (the board's policy allows none of them).
+- `styles`: stylesheets, loaded in the listed order. They hold the application's own styles only: no theme
+  definitions (the studio inserts the selected theme after them) and no `@font-face` with a URL (fonts come from the
+  theme through the design system; a `data:` font is allowed).
+- Limits: `runtimeManifestMaximumBytes`, `runtimeFileMaximumBytes`, `runtimeMaximumBytes`.
+- **Any problem** (unreadable or too large manifest, unknown contract, a name outside the rule, a missing file, a
+  file that leaves the folder, a limit) means: no code components, and one warning of the design system
+  `Design system '<key>': runtime.json: <cause>; no code components`. Every use is then the marked box
+  `code-component`.
+
+### The global object
+
+After its last script ran, the runtime has defined:
+
+```ts
+interface DesignStudioRuntime {
+  contract: 1;
+  mount(element: HTMLElement, request: DesignStudioMountRequest): Promise<void>;
+}
+interface DesignStudioMountRequest {
+  name: string;                      // component name of the manifest
+  variant: string | null;            // null = the component's default
+  example: string | null;            // a prepared input of the application; null = the first example
+  props: Record<string, unknown> | null;   // values written on the tag, merged over the example's
+  slots: Record<string, DocumentFragment>; // slot content of the board; key "default" for the default slot
+}
+declare global { interface Window { DesignStudioRuntime?: DesignStudioRuntime } }
+```
+
+- `mount()` renders the component into `element` (it replaces the element's content) and **resolves when the
+  component has rendered and settled**: its requests are answered, its lazy parts are there, no loading state is
+  left. It **rejects** with an `Error` (message for a person) for an unknown name, variant or example, or when the
+  component fails to render. It never throws synchronously and never leaves a promise pending for more than a few
+  seconds: after its own time limit it rejects.
+- Many mounts run on one page; they must not share state that makes one component change another, and a failed
+  mount must not break the others.
+- Slot content is given as a fragment of board markup. A component that has no slots ignores it.
+
+### What the frame gives the runtime
+
+- The board runs in a frame **without same-origin access and without network**: `fetch`, `XMLHttpRequest`,
+  `WebSocket`, `sendBeacon`, `EventSource` reach nothing. The runtime answers its components' requests itself, from
+  its examples.
+- Before the first runtime script, the loader installs in-memory stand-ins for `localStorage`, `sessionStorage` and
+  `document.cookie`. They are empty at the start of every board and nothing is kept. No IndexedDB, no Cache API.
+- Images: `data:` and `blob:` URLs. Fonts: `data:` URLs and the design system's fonts the theme names.
+- `window.parent` must not be used. Navigation, `window.open`, forms that submit: nothing happens.
+
+### Mount points and the loader
+
+The studio turns each code component tag into a mount point; nothing on it is evaluated:
+
+```html
+<div data-design-component="review-card" data-design-variant="compact" data-design-example="long-text"
+     data-design-props="{&quot;stars&quot;:4}"><template data-design-slot="footer">…</template><template data-design-slot="default">…</template></div>
+```
+
+Attributes the tag does not carry are not written. `data-design-props` is the tag's `props` as JSON (re-encoded,
+escaped), parsed by the loader, never evaluated. One `<template data-design-slot>` per filled slot (named slots in
+document order, then `default`); slot content is board content with its components expanded first. Before the tag
+becomes a mount point the studio checks it against the manifest: an unknown `variant` (`unknown-variant`), an unknown
+`example` (`unknown-example`), `props` that are not a JSON object or are larger than `componentPropsMaximumBytes`
+(`invalid-props`), slot content for a slot the manifest does not declare (`undeclared-slot`): a marked box instead.
+
+The loader (an inline script, allowed by its hash) 1. installs the storage stand-ins; 2. waits for the runtime's
+styles and scripts; 3. calls `mount()` for every mount point with the parsed props and the slots as
+`DocumentFragment`s (mount points created by a mount are mounted too, up to 8 rounds); 4. when every promise settled,
+marks the board `<html data-design-board-ready="ready">` or `"failed"`. Only the loader's mark counts: the studio
+removes `data-design-board-ready`, `data-design-failed-mounts` and `data-design-ready-nonce` from a board that uses the
+runtime, the loader removes them again before it starts, and the renderer accepts a mark only with the nonce it gave
+the loader for that job (`window.__designStudioReadyNonce`, taken and deleted by the loader before any runtime
+script runs). A rejected mount shows a marked box with the
+error's message at that place and the board goes on; a missing `DesignStudioRuntime`, an unknown contract or no mark
+within `runtimeReadyTimeoutSeconds` fails the board. The loader never touches `window.parent`.
+
+### What a board with a code component gets
+
+- **Browser (board route).** The design system element, then the runtime's stylesheets
+  (`<link rel="stylesheet" data-design-runtime-style>`), then the theme (the product's cascade: the theme wins); at
+  the end of `<body>` the loader and the runtime's scripts in manifest order. Runtime files come from
+  `GET <contentBasePath>/designSystems/<key>/runtime/<fileName>?token=…&v=<sha256>`. The policy: `script-src` with the
+  loader's hash and the runtime route's path, nothing else (the site view adds its navigation script's hash; a canvas
+  with board scripts keeps `'unsafe-inline'` and its script path, plus the runtime route); `style-src` gains the
+  runtime route; `connect-src 'none'`; `sandbox allow-scripts`, never `allow-same-origin`. The board's own scripts
+  are removed as before on a canvas without board scripts, so a board's own `<script src>` pointing at the runtime
+  route runs nothing; handlers stay blocked. The studio frame gets `sandbox="allow-scripts"` for such a board.
+- **Thumbnails and SVG export (renderer contract 2).** The document names the runtime's files by hash under the
+  renderer's internal URL `https://design-studio-runtime.invalid/runtime-files/<sha256>/<fileName>` and carries
+  `<meta data-design-theme-position>` after the runtime's stylesheets, where the renderer inserts each theme. The job
+  carries `runtime` (`scripts`, `styles`, `readyTimeoutMilliseconds`); the files never travel in the job. The studio
+  first reads the renderer's `/healthz` (cached `healthCacheSeconds`): without `"contract": 2, "runtime": true` the
+  picture fails at once with "renderer too old for boards with a runtime" and is neither retried nor stored. On `409`
+  the studio uploads the missing files (`PUT /runtime-files/<sha256>`, streamed from the file) and sends the job once
+  more. "components failed: N" and "runtime not ready after N s" come back as `503`: a failed try with that reason,
+  never a picture. A board with components loses its own scripts before expansion (unless its canvas runs board
+  scripts), and the renderer keeps only the loader and the runtime scripts the job names. Boards without a code
+  component go through the released Argus path unchanged. A failure without an answer names the transport error;
+  redirects are never followed.
+- **HTML export.** The runtime's stylesheets, the loader and the scripts are inlined (`</script` escaped, line ends
+  normalised to LF before hashing and writing, as the parser sees them); the file starts with `<meta charset="utf-8">`
+  and the meta policy, the released `EXPORT_CONTENT_SECURITY_POLICY` with `img-src data: blob:` and `script-src`
+  holding exactly the hashes of the loader and of the inlined scripts; handlers stay blocked unless the canvas runs
+  board scripts. The command refuses above `htmlExportRuntimeMaximumBytes` (with the size and the limit) and for a
+  runtime script that holds `<!--` and `<script` (inlined, the parser would not end its element where it should; no
+  escape keeps the hash). The loader is ASCII only.
+- **Live budget.** The canvas mounts at most `MAX_LIVE_BOARDS` live boards, of them at most
+  `MAX_LIVE_RUNTIME_BOARDS` (3, to be measured) with a runtime.
+
+### State, hashes and kept versions
+
+The manifest's hash and the hash of each runtime file join the dependencies hash of every board that uses a code
+component (directly or through a drawn component); a new build changes the URLs, thumbnails and status hints of those
+boards only. A thread keeps the manifest and the runtime files of its state under `snapshots/runtime/<sha256>`, so
+"Show the commented version" runs the runtime as it was; the runtime route serves such a kept file by its hash.
+
+### Runtime route
+
+`GET /designSystems/{designSystemKey}/runtime/{fileName}`; query `token` (required, checked first), `v` (the file's
+SHA-256). Only files the manifest lists (never `runtime.json`), by the version asked: the checkout's when it matches,
+else a kept copy that hashes to `v`; everything else 404. Answers `text/javascript` / `text/css` with `charset=utf-8`,
+`nosniff`, `Cross-Origin-Resource-Policy: cross-origin` (a sandboxed frame loads them), **no**
+`Access-Control-Allow-Origin`, `Cache-Control: private, max-age=31536000, immutable`, an ETag and
+`Content-Security-Policy: default-src 'none'; sandbox`. The body is streamed: a pre-compressed `<file>.gz` next to a
+file of the checkout's runtime folder (not older; never for a kept copy) when the client accepts gzip, else gzip on
+the fly, else the file with `Content-Length`. Kept copies are downloaded into a folder of the process with a random
+name and mode 0700 (removed at shutdown), never a shared, predictable path, and verified by hash.
 
 ## API routes
 
@@ -727,6 +1017,7 @@ Comments written through the API have the author kind `USER`. A comment text has
 | GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe in the state the URL names; query `token` (required), `contentHash`, `assetsHash`, `theme`, `themeHash`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
 | GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG) |
 | GET | `/assets/{projectKey}/{canvasKey}/{assetPath}` | an image of the canvas' `assets/` folder; query `token` (required), `v` (the file's blob hash: the checkout's file when it matches, else the copy kept with a commented version) |
+| GET | `/designSystems/{designSystemKey}/runtime/{fileName}` | a file of the design system's runtime ([Runtime route](#runtime-route)); query `token` (required), `v` (SHA-256 of the file) |
 | GET | `/designSystems/{designSystemKey}/{filePath}` | a stylesheet, font or image of a design system (`styles/…`, `fonts/…`, `images/…`); query `token` (required), `v` (the file's blob hash, as for asset files), `designSystemHash` (stylesheets: the state whose file versions the rewritten references name; without it the checkout's state, not immutable) |
 
 The canvas view carries ready-made URLs (`htmlUrl`, `thumbnailUrl`, `thumbnailSmallUrl`), including the token. `htmlUrl`
@@ -746,7 +1037,13 @@ hash: the override takes the design system state from `DesignSystemDeliveryServi
 and the assets hash inside it from `findAssetsHashForBoardState()`, inserts the element of
 `buildDesignSystemStyleForBrowser()` and passes the design system path to the CSP; the trait's `getBoardHtml()` shows
 the order. Since 0.10.0 the action no longer takes `DesignThemeProviderService` (breaking
-for such an override only).
+for such an override only). With components, the override also expands the board with
+`DesignComponentsService::expandBoardHtml()` (the component files of the state from
+`DesignSystemDeliveryService::findComponentFilesForBoardState()`, else the checkout's from `findComponentFilesOfBoard()`),
+passes those component files to `findDesignSystemStateForBoardState()`, `findAssetsHashForBoardState()` and
+`computeDependenciesHash()` (new optional last parameters), puts the expansion's styles into
+`buildDesignSystemStyleForBrowser()` (new optional last parameter) and reads the asset references from the board before
+expansion; an override that does not is unchanged for boards without components.
 
 ## Console commands
 
@@ -755,14 +1052,14 @@ account must pass the access policy. Boards are the files of the checkout the co
 
 | Command | Arguments | Options | Purpose |
 |---|---|---|---|
-| `app:design-studio:show` | `[project] [canvas]` | `--board=<file>`, `--open` | without both arguments: the overview; with them: the canvas by section (board, version, status, open threads, warnings; `(board changed since status)` / `(assets changed since status)` when the board file or what it pulls in — an asset file, a design system file — changed after the status was set); `--board`: one board with its threads, each thread root marked `(board changed since)` and / or `(assets or theme changed since)` (what the board pulls in, or the current style of the thread's theme, differs from the thread's state); `--open`: only boards with open threads |
+| `app:design-studio:show` | `[project] [canvas]` | `--board=<file>`, `--open` | without both arguments: the overview; with them: the canvas by section (board, version, status, open threads, warnings — also the component problems of the boards; `(board changed since status)` / `(assets changed since status)` when the board file or what it pulls in — an asset file, a design system file — changed after the status was set); `--board`: one board with its threads, each thread root marked `(board changed since)` and / or `(assets or theme changed since)` (what the board pulls in, or the current style of the thread's theme, differs from the thread's state); `--open`: only boards with open threads |
 | `app:design-studio:comments` | `project canvas` | list: `--open`, `--board=<file>`, `--sinceId=<id>`; new thread: `--new=<text> --board=<file> [--x --y] [--viewport=<w>x<h> [--device=<key>]] [--decision] [--theme=<reference>]` (the theme the thread is written in, as the create route: default the canvas' reference theme, also a theme file of its design system; an unknown theme counts as none); actions: `--reply=<id> --text=<text>`, `--resolve=<id> [--text=<text>]`, `--reopen=<id>`, `--keep=<id>`, `--delete=<id>`; `--as=<name>` (default `Agent`) | lists threads grouped by board (a thread root with a stored theme shows `theme <reference>`), or performs one action. Comments are written with author kind `AGENT` |
 | `app:design-studio:comments-poll` | `project canvas` | `--sinceId=<id>` (default `0`), `--wait=<seconds>` (default `0`) | prints comments newer than the id, optionally waiting for one (looks every 5 seconds), then `sinceId=<newest id>` to continue from |
 | `app:design-studio:decisions` | `project canvas` | — | the decisions log (decision threads with their replies) as Markdown |
 | `app:design-studio:status` | `project canvas board status` | `--as=<name>` (default `Agent`) | sets the review status of a board |
 | `app:design-studio:theme` | `[theme]` | `--search=<text>` | without argument: lists the themes of the provider; with a theme reference: prints its `<style>` element (theme files of design systems are not listed here) |
 | `app:design-studio:thumbnails` | `project canvas` | `--theme=<reference>`, `--render` | reports how many pictures (fixed boards and device frames of responsive boards) have a thumbnail in the look and the newest render request with its failed pictures; warns when the theme provider answers a different style on each call; `--render` files a request for the missing ones |
-| `app:design-studio:export` | `project canvas board` | `--format=svg\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=html` writes the delivered board as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused) |
+| `app:design-studio:export` | `project canvas board` | `--format=svg\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=html` writes the delivered board (components expanded) as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused) |
 | `app:design-studio:prune` | — | `--dryRun` | deletes expired threads (or reports them) and lists the ones expiring soon |
 
 Examples:
@@ -780,8 +1077,8 @@ php bin/console app:design-studio:export app onboarding welcome.html --format=ht
 ### Exporting a board as HTML
 
 `--format=html` writes the board as the studio delivers it, in one file that loads nothing: `<script>` elements removed
-(unless the canvas runs board scripts), asset files, the theme and the design system inlined (stylesheets inside
-`@layer design-system { … }`, fonts and images as `data:` URIs). It needs no renderer. `--theme` defaults to the
+(unless the canvas runs board scripts), components expanded, asset files, the theme and the design system inlined
+(stylesheets and component styles inside `@layer design-system { … }`, fonts and images as `data:` URIs). It needs no renderer. `--theme` defaults to the
 canvas' reference theme (also a theme file of its design system); the default file name is `<board>[-<theme>].html`.
 The command prints the file's size and the design system. On a canvas without board scripts the file starts its
 `<head>` with a `<meta http-equiv="Content-Security-Policy">` (`DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY`:
@@ -831,7 +1128,7 @@ that state:
 | Hash | What it covers | Where |
 |---|---|---|
 | board version (`contentHash`) | the board file (git blob hash) | every comment and status, the URL |
-| dependencies hash | what the delivered board pulls in: on a canvas without a design system exactly its asset files (`assetsHash`); with one `sha1("assets <assetsHash or ->\ndesignSystem <key> <designSystemHash>")` | `DesignStudioBoardView::$dependenciesHash`, a thread root, a status, the thumbnail key, the URL as `assetsHash` |
+| dependencies hash | what the delivered board pulls in: on a canvas without a design system exactly its asset files (`assetsHash`); with one `sha1("assets <assetsHash or ->\ndesignSystem <key> <designSystemHash>")`, for a board that uses components followed by one `"\ncomponent <path>:<blob hash or ->"` per component file and file it references, in path order | `DesignStudioBoardView::$dependenciesHash`, a thread root, a status, the thumbnail key, the URL as `assetsHash` |
 | design system hash | the design system files a board is delivered with: SHA-1 over the stylesheets in cascade order and the referenced fonts and images (path and blob hash) | the stylesheet URLs as `designSystemHash`, a kept manifest |
 | theme hash | the theme's `<style>` element (`DesignThemeProviderService::computeThemeHash()`); on a canvas with a design system, when the style references files of it, `sha256(<style> + "\n" + one "<path>:<blob hash or ->" line per referenced file, in path order)` (`DesignCanvasThemesService::computeThemeHashOfFiles()`); without such references exactly the style's hash | `DesignStudioCanvasView::$themeHash`, a thread root (with `themeReference`), the URL as `themeHash` |
 
@@ -937,7 +1234,9 @@ files a new one.
   expiry are quantised to half-hour windows (a token is valid for 30 to 60 minutes and is the same for every request of
   a window, so URLs stay stable and the browser cache works). The token's account is loaded and must still pass
   `canView()`. Every failure answers 404.
-- **Sandboxed delivery.** Board files are untrusted HTML. `<script>` elements are removed before delivery (a canvas
+- **Sandboxed delivery.** Board files are untrusted HTML. `<script>` elements are removed before delivery, repeatedly
+  until none is left (so `<scr<script></script>ipt>` does not join into one), and a `<script` start tag without an
+  end is dropped (a canvas
   with board scripts keeps them: `script-src 'unsafe-inline'` plus its own asset path, `sandbox allow-scripts`, see
   Board scripts), and the answer carries a Content Security Policy: `default-src 'none'`, `script-src 'none'`, `connect-src 'none'`,
   `form-action 'none'`, `base-uri 'none'`, `frame-ancestors 'self'`, `sandbox`, styles inline and from
@@ -977,8 +1276,8 @@ files a new one.
   of the answer depends on a cookie or a session; access comes from the content token in the URL alone. Images of a
   design system are answered as the asset route answers images (`Cross-Origin-Resource-Policy: cross-origin`, no
   `Access-Control-Allow-Origin`). Without a valid token the route answers 404 before any header of it is set, so a
-  refused request carries no CORS header. A runtime script of a later version will be a classic script (no CORS
-  fetch) and will get no `Access-Control-Allow-Origin`.
+  refused request carries no CORS header. Runtime files are classic scripts and stylesheets (no CORS fetch) and get
+  no `Access-Control-Allow-Origin`.
 - **Design system versions.** A requested `v` must be 40 hex characters and a kept copy is only
   delivered when it hashes to it; a `designSystemHash` must be 40 hex characters, a kept manifest must hash to its name
   and name the requested design system. The URL is immutable when it carries `v` (a stylesheet also needs a resolved
@@ -996,7 +1295,30 @@ files a new one.
   `</style` written as `<\/style`, so its text cannot end the element and add markup. A stylesheet can still end its
   own `@layer` block early (that changes the cascade only). References in stylesheets are rewritten only for files of
   the design system's state; every other `url()` stays as written and is limited by the board's CSP.
-- **Size limits.** `boardMaximumBytes`, `canvasJsonMaximumBytes` and `assetMaximumBytes` (see [Configuration reference](#configuration-reference)).
+- **Components.** Component files are application-authored like boards, but never run scripts: `<script>` elements,
+  `on…` attributes and `javascript:` / `vbscript:` URLs are removed from them on every canvas (with a warning), a
+  reference to a canvas' `assets/` becomes `about:invalid`. They are never served by a route: their markup is expanded
+  into the board, their styles go into the design system element with `</style` escaped. Component names, variants
+  and slot names from a board are escaped wherever they are written into HTML; a name becomes a path only through the
+  name rule (`components/<name>.html`). Boards are not parsed with a DOM parser: a tokenizer replaces the tags' bytes
+  only. Every limit (file size, depth, uses) ends in a marked box and a warning, never an exception or a partial page.
+- **Code components and the runtime.** **Whoever can write the runtime folder runs code in the browser of every
+  viewer** (and in the renderer). When an agent or an author may write the design folder, the runtime belongs outside
+  it: set `runtimeFolder` to a build folder only the application's build writes. What may run in a board with a code
+  component: the runtime's files from the configured folder and the loader by its hash, nothing else; the board's own
+  scripts are removed (unless its canvas runs board scripts) and handlers stay blocked. The runtime path comes from
+  the config only; manifest file names are resolved with `ContainedPath` inside it. The frame has no same-origin
+  access (`sandbox allow-scripts` without `allow-same-origin`) and no network (`connect-src 'none'`). The runtime
+  route gives no cross-origin read (no `Access-Control-Allow-Origin`) and checks the token before anything else.
+  `props` are JSON, parsed and never evaluated; names from boards are escaped wherever they are written. The renderer
+  never calls the application and stores uploaded files only under their verified hash.
+- **Known limits, not changed here.** The design system route (and the runtime route) check the token only, not
+  whether a canvas the viewer may see uses the system; kept copies of asset files and design system files share one
+  snapshot area by blob hash and are reachable through the other route with token and hash. On a canvas that runs
+  board scripts, the board's own scripts run before the loader and could read the renderer's ready nonce (such a
+  canvas runs its board's code anyway). The runtime-folder overlap check compares the configured paths and, when both
+  exist in the checkout, their real paths; a link created after the config was read is not seen until the next read.
+- **Size limits.** `boardMaximumBytes`, `canvasJsonMaximumBytes`, `assetMaximumBytes` and the component limits (see [Configuration reference](#configuration-reference)).
 
 ## Frontend
 
@@ -1024,7 +1346,12 @@ with the HTTP contract the module expects. Every release tag publishes it as
 ```bash
 composer install
 vendor/bin/phpunit
+( cd loader && node --test )
+( cd renderer && node --test "test/*.test.js" )
 ```
+
+`renderer/test/real-render.manual.js` renders a board with a fake runtime in a real Chromium (Playwright from
+`PLAYWRIGHT_MODULE`, the browser from `CHROMIUM_EXECUTABLE`); it is not part of the automatic tests.
 
 The suite runs without an application kernel and without a database (`tests/bootstrap.php` installs a minimal
 container and registers the module's config directory).

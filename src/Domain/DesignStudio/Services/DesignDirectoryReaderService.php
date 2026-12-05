@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace DDD\Domain\DesignStudio\Services;
 
+use DDD\Domain\DesignStudio\Entities\Components\DesignBoardComponentSummary;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemFile;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoards;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvas;
@@ -12,6 +14,7 @@ use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectorySection;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectorySections;
 use DDD\Infrastructure\Cache\Cache;
 use DDD\Infrastructure\Exceptions\BadRequestException;
+use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
@@ -364,19 +367,30 @@ class DesignDirectoryReaderService extends Service
             if (
                 is_array($cachedFileHash) && $cachedFileHash[0] === $modificationTime && $cachedFileHash[1] === $byteSize
                 && is_array($cachedFileHash[3] ?? null) && is_bool($cachedFileHash[4] ?? null)
+                && is_bool($cachedFileHash[6] ?? null) && is_array($cachedFileHash[7] ?? null)
             ) {
                 $contentHash = $cachedFileHash[2];
                 $assetPaths = $cachedFileHash[3];
                 $isMarkedResponsiveInFile = $cachedFileHash[4];
                 $routeInFile = $cachedFileHash[5] ?? null;
+                $usesComponents = $cachedFileHash[6];
+                $componentFilePaths = $cachedFileHash[7];
             } else {
                 $boardContent = (string)file_get_contents($boardPath);
                 $contentHash = static::computeContentHash($boardContent);
                 $assetPaths = DesignBoardAssetsService::findReferencedAssetPaths($boardContent);
                 $isMarkedResponsiveInFile = static::findMetaContent($boardContent, static::RESPONSIVE_META_NAME) !== null;
                 $routeInFile = static::normalizeRoute(static::findMetaContent($boardContent, static::ROUTE_META_NAME));
+                $usesComponents = DesignComponentsService::usesComponentTags($boardContent);
+                $componentFilePaths = $usesComponents ? DesignComponentsService::findComponentFilePathsOfMarkup($boardContent) : [];
             }
-            $fileHashes[$boardKey] = [$modificationTime, $byteSize, $contentHash, $assetPaths, $isMarkedResponsiveInFile, $routeInFile];
+            $fileHashes[$boardKey] = [
+                $modificationTime, $byteSize, $contentHash, $assetPaths, $isMarkedResponsiveInFile, $routeInFile, $usesComponents, $componentFilePaths,
+            ];
+            // the component summary of the canvas view stays while the file does (its key names the other versions)
+            if (isset($cachedFileHash[8]) && is_array($cachedFileHash[8]) && ($cachedFileHash[2] ?? null) === $contentHash) {
+                $fileHashes[$boardKey][8] = $cachedFileHash[8];
+            }
             $designDirectoryBoard = new DesignDirectoryBoard();
             $designDirectoryBoard->boardKey = $boardKey;
             $designDirectoryBoard->title = (string)($boardDescription['title'] ?? $boardKey);
@@ -387,6 +401,8 @@ class DesignDirectoryReaderService extends Service
             $designDirectoryBoard->contentHash = $contentHash;
             $designDirectoryBoard->byteSize = $byteSize;
             $designDirectoryBoard->runsScripts = $canvasDefinition->runsBoardScripts;
+            $designDirectoryBoard->usesComponents = $usesComponents;
+            $designDirectoryBoard->componentFilePaths = $componentFilePaths;
             $designDirectoryBoard->isResponsive = (bool)($boardDescription['responsive'] ?? $canvasDescription['responsive'] ?? false)
                 || $isMarkedResponsiveInFile;
             if ($designDirectoryBoard->isResponsive) {
@@ -431,12 +447,16 @@ class DesignDirectoryReaderService extends Service
 
     /**
      * Sets each board's dependencies hash: what the delivered board pulls in. On a canvas without a design system it is
-     * the assets hash (null for a board without asset files); on a canvas with one it covers the asset files and the
-     * design system files the board is delivered with (DesignSystemDeliveryService::computeDependenciesHash()).
+     * the assets hash (null for a board without asset files), and a board with a component tag gets a warning (the
+     * tags stay as written); on a canvas with one it covers the asset files and the design system files the board is
+     * delivered with and, for a board that uses components, the component files and the files they reference
+     * (DesignSystemDeliveryService::computeDependenciesHash(), DesignComponentsService::findComponentFilesOfBoard()).
      * @param DesignDirectoryBoards $designDirectoryBoards
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryCanvas $designDirectoryCanvas receives the warnings of the design system's folder
      * @return void
+     * @throws BadRequestException when the config is invalid
+     * @throws InternalErrorException when the store fails
      */
     protected function assignDependenciesHashes(
         DesignDirectoryBoards $designDirectoryBoards,
@@ -445,14 +465,40 @@ class DesignDirectoryReaderService extends Service
     ): void {
         /** @var DesignSystemDeliveryService $designSystemDeliveryService */
         $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
-        $designSystemState = $designSystemDeliveryService->readDesignSystemStateOfCanvas($canvasDefinition);
-        if ($designSystemState !== null) {
-            array_push($designDirectoryCanvas->warnings, ...$designSystemState->warnings);
+        $designSystemDefinition = $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition);
+        /** @var DesignSystemReaderService $designSystemReaderService */
+        $designSystemReaderService = DDDService::instance()->getService(DesignSystemReaderService::class);
+        $designSystemState = $designSystemDefinition === null ? null : $designSystemReaderService->readDesignSystemState($designSystemDefinition);
+        /** @var DesignComponentsService $designComponentsService */
+        $designComponentsService = DDDService::instance()->getService(DesignComponentsService::class);
+        if ($designSystemDefinition !== null && $designSystemState !== null) {
+            array_push(
+                $designDirectoryCanvas->warnings,
+                ...$designSystemState->warnings,
+                ...$designComponentsService->readComponentLibrary($designSystemDefinition)->warnings
+            );
         }
         foreach ($designDirectoryBoards->getElements() as $designDirectoryBoard) {
-            $designDirectoryBoard->dependenciesHash = $designSystemState === null
-                ? $designDirectoryBoard->assetsHash
-                : $designSystemDeliveryService->computeDependenciesHash($designDirectoryBoard->assetsHash, $designSystemState);
+            if ($designSystemDefinition === null || $designSystemState === null) {
+                $designDirectoryBoard->dependenciesHash = $designDirectoryBoard->assetsHash;
+                if ($designDirectoryBoard->usesComponents) {
+                    $designDirectoryCanvas->warnings[] = "Board {$designDirectoryBoard->boardKey} uses <design-component>, but its canvas names no design system: "
+                        . 'the tags are left as written';
+                }
+                continue;
+            }
+            $componentFiles = $designDirectoryBoard->componentFilePaths !== []
+                ? $designComponentsService->findComponentFilesOfBoard($designSystemDefinition, $designDirectoryBoard->componentFilePaths)
+                : null;
+            $designDirectoryBoard->dependenciesHash = $designSystemDeliveryService->computeDependenciesHash(
+                $designDirectoryBoard->assetsHash,
+                $designSystemState,
+                $componentFiles
+            );
+            $designDirectoryBoard->usesRuntime = $componentFiles !== null && array_filter(
+                $componentFiles->getElements(),
+                static fn(DesignSystemFile $designSystemFile): bool => DesignRuntimeService::getFileNameOfStatePath((string)$designSystemFile->filePath) !== null
+            ) !== [];
         }
     }
 
@@ -578,9 +624,64 @@ class DesignDirectoryReaderService extends Service
     }
 
     /**
+     * The component summary of a board (DesignComponentsService::findBoardComponentSummary()) as cached with the
+     * folder's file hashes.
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string $boardKey
+     * @param string $summaryKey the key the summary must have been stored for
+     * @return DesignBoardComponentSummary|null null when none is cached for that key
+     */
+    public function loadBoardComponentSummary(DesignCanvasDefinition $canvasDefinition, string $boardKey, string $summaryKey): ?DesignBoardComponentSummary
+    {
+        $folderPath = $this->getCanvasFolderPath($canvasDefinition);
+        $cachedSummary = $folderPath === null ? null : ($this->loadFileHashes($folderPath)[$boardKey][8] ?? null);
+        if (
+            !is_array($cachedSummary) || ($cachedSummary[0] ?? null) !== $summaryKey
+            || !is_array($cachedSummary[1] ?? null) || !is_array($cachedSummary[2] ?? null)
+        ) {
+            return null;
+        }
+        $designBoardComponentSummary = new DesignBoardComponentSummary();
+        $designBoardComponentSummary->summaryKey = $summaryKey;
+        $designBoardComponentSummary->problems = array_values(array_map('strval', $cachedSummary[1]));
+        $designBoardComponentSummary->componentNames = array_values(array_map('strval', $cachedSummary[2]));
+        return $designBoardComponentSummary;
+    }
+
+    /**
+     * Keeps the component summary of a board with the folder's file hashes, as long as the board is listed there (the
+     * next read of a changed board file drops it).
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string $boardKey
+     * @param DesignBoardComponentSummary $designBoardComponentSummary
+     * @return void
+     */
+    public function storeBoardComponentSummary(
+        DesignCanvasDefinition $canvasDefinition,
+        string $boardKey,
+        DesignBoardComponentSummary $designBoardComponentSummary
+    ): void {
+        $folderPath = $this->getCanvasFolderPath($canvasDefinition);
+        if ($folderPath === null) {
+            return;
+        }
+        $fileHashes = $this->loadFileHashes($folderPath);
+        if (!is_array($fileHashes[$boardKey] ?? null)) {
+            return;
+        }
+        $fileHashes[$boardKey][8] = [
+            (string)$designBoardComponentSummary->summaryKey,
+            $designBoardComponentSummary->problems,
+            $designBoardComponentSummary->componentNames,
+        ];
+        $this->storeFileHashes($folderPath, $fileHashes);
+    }
+
+    /**
      * @param string $folderPath
-     * @return array board key => [modification time, size, content hash, referenced asset paths] as stored by the last
-     *               read of the folder
+     * @return array board key => [modification time, size, content hash, referenced asset paths, responsive meta, route
+     *               meta, uses components, used component file paths, optionally the component summary of the canvas
+     *               view as [summary key, problems, component names]] as stored by the last read of the folder
      */
     protected function loadFileHashes(string $folderPath): array
     {

@@ -1,0 +1,151 @@
+'use strict';
+// The HTTP service on a random port, without Chromium (fake browser and renderers).
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createServer } = require('../app');
+const { RuntimeFileStore } = require('../runtime-files');
+
+const sha256Of = content => crypto.createHash('sha256').update(content).digest('hex');
+
+/** Starts a server; `renders` records the jobs that reached the renderer. */
+const start = async ({ env = {}, connected = true, maxFileBytes } = {}) => {
+  const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')), maxFileBytes });
+  const renders = [];
+  const renderers = {
+    renderBoardThemes: async (browser, job) => {
+      renders.push(job);
+      return job.themes.map(theme => ({ themeHash: theme.themeHash, full: Buffer.from('png'), width: job.width, height: job.height }));
+    },
+    renderBoardVector: async () => {
+      throw new Error('not used');
+    },
+  };
+  const { server } = createServer({ getBrowser: () => ({ isConnected: () => connected }), store, env, renderers, log: () => {} });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, store, renders, close: () => new Promise(resolve => server.close(resolve)) };
+};
+
+test('health keeps its fields and adds contract 2 and runtime, also under both prefixes', async t => {
+  const service = await start();
+  t.after(service.close);
+  for (const route of ['/healthz', '/designBoardRenderer/healthz', '/api/batch/designBoardRenderer/healthz']) {
+    const response = await fetch(service.base + route);
+    assert.strictEqual(response.status, 200, route);
+    assert.deepStrictEqual(await response.json(), { status: 'ok', contract: 2, runtime: true });
+  }
+  const starting = await start({ connected: false, env: { RENDER_TOKENS_PROD: 'secret' } });
+  t.after(starting.close);
+  const response = await fetch(starting.base + '/healthz');
+  assert.strictEqual(response.status, 503);
+  assert.deepStrictEqual(await response.json(), { status: 'starting', contract: 2, runtime: true });
+});
+
+test('PUT stores a file (201, then 200), HEAD answers 200 with its length or 404', async t => {
+  const service = await start();
+  t.after(service.close);
+  const content = Buffer.from('window.DesignStudioRuntime = { contract: 1 };');
+  const sha256 = sha256Of(content);
+  const missing = await fetch(`${service.base}/runtime-files/${sha256}`, { method: 'HEAD' });
+  assert.strictEqual(missing.status, 404);
+  const put = await fetch(`${service.base}/runtime-files/${sha256}`, { method: 'PUT', body: content });
+  assert.strictEqual(put.status, 201);
+  assert.deepStrictEqual(await put.json(), { status: 201, data: { sha256, size: content.length } });
+  const again = await fetch(`${service.base}/designBoardRenderer/runtime-files/${sha256}`, { method: 'PUT', body: content });
+  assert.strictEqual(again.status, 200);
+  for (const route of [`/runtime-files/${sha256}`, `/designBoardRenderer/runtime-files/${sha256}`, `/api/batch/designBoardRenderer/runtime-files/${sha256}`]) {
+    const head = await fetch(service.base + route, { method: 'HEAD' });
+    assert.strictEqual(head.status, 200, route);
+    assert.strictEqual(head.headers.get('content-length'), String(content.length));
+  }
+  assert.strictEqual((await fetch(`${service.base}/runtime-files/ABC`, { method: 'HEAD' })).status, 400);
+  assert.strictEqual((await fetch(`${service.base}/runtime-files/${sha256}`)).status, 405);
+});
+
+test('PUT with a hash mismatch is 422, beyond the limit 413; nothing is stored', async t => {
+  const service = await start({ maxFileBytes: 16 });
+  t.after(service.close);
+  const sha256 = sha256Of('expected');
+  const mismatch = await fetch(`${service.base}/runtime-files/${sha256}`, { method: 'PUT', body: 'other' });
+  assert.strictEqual(mismatch.status, 422);
+  assert.deepStrictEqual(await mismatch.json(), { status: 422, error: 'content does not match the sha256' });
+  const large = Buffer.alloc(32, 'x');
+  const tooLarge = await fetch(`${service.base}/runtime-files/${sha256Of(large)}`, { method: 'PUT', body: large });
+  assert.strictEqual(tooLarge.status, 413);
+  assert.deepStrictEqual(fs.readdirSync(service.store.directory), []);
+});
+
+test('with tokens set, HEAD and PUT need a known X-Render-Token', async t => {
+  const service = await start({ env: { RENDER_TOKENS_PROD: 'prod-token', RENDER_TOKENS_DEV: 'dev-token' } });
+  t.after(service.close);
+  const content = Buffer.from('a{}');
+  const url = `${service.base}/runtime-files/${sha256Of(content)}`;
+  assert.strictEqual((await fetch(url, { method: 'HEAD' })).status, 401);
+  assert.strictEqual((await fetch(url, { method: 'HEAD', headers: { 'X-Render-Token': 'wrong' } })).status, 401);
+  assert.strictEqual((await fetch(url, { method: 'PUT', body: content })).status, 401);
+  assert.strictEqual((await fetch(url, { method: 'PUT', body: content, headers: { 'X-Render-Token': 'dev-token' } })).status, 201);
+  assert.strictEqual((await fetch(url, { method: 'HEAD', headers: { 'X-Render-Token': 'prod-token' } })).status, 200);
+});
+
+test('a runtime job with a file not stored answers 409 with the missing list and does not render', async t => {
+  const service = await start();
+  t.after(service.close);
+  const stored = Buffer.from('.a{}');
+  await fetch(`${service.base}/runtime-files/${sha256Of(stored)}`, { method: 'PUT', body: stored });
+  const missingSha = 'c'.repeat(64);
+  const job = {
+    html: '<p>x</p>',
+    themes: [{ themeHash: 't', css: '' }],
+    runtime: { scripts: [{ sha256: missingSha, fileName: 'runtime.js' }], styles: [{ sha256: sha256Of(stored), fileName: 'runtime.css' }] },
+  };
+  const response = await fetch(`${service.base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify(job) });
+  assert.strictEqual(response.status, 409);
+  assert.deepStrictEqual(await response.json(), { status: 409, error: 'missing runtime files', missing: [missingSha] });
+  assert.strictEqual(service.renders.length, 0);
+  // after the upload the same job renders, with its runtime validated
+  const script = Buffer.from('window.DesignStudioRuntime={contract:1,mount:function(){return Promise.resolve()}};');
+  job.runtime.scripts[0].sha256 = sha256Of(script);
+  await fetch(`${service.base}/runtime-files/${sha256Of(script)}`, { method: 'PUT', body: script });
+  const retried = await fetch(`${service.base}/api/batch/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify(job) });
+  assert.strictEqual(retried.status, 200);
+  assert.strictEqual(service.renders.length, 1);
+  assert.strictEqual(service.renders[0].runtime.readyTimeoutMilliseconds, 10000);
+  assert.strictEqual(service.store.pins.size, 0);
+});
+
+test('an invalid runtime field is 400; a job without runtime reaches the renderer with runtime null', async t => {
+  const service = await start();
+  t.after(service.close);
+  const invalid = await fetch(`${service.base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', runtime: { scripts: 'r.js' } }) });
+  assert.strictEqual(invalid.status, 400);
+  const plain = await fetch(`${service.base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', themes: [] }) });
+  assert.strictEqual(plain.status, 200);
+  assert.strictEqual(service.renders[0].runtime, null);
+});
+
+test('a render failure of the board answers 503 with the reason', async t => {
+  const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')) });
+  const { RenderFailure } = require('../renderer');
+  const renderers = {
+    renderBoardThemes: async () => {
+      throw new RenderFailure('components failed: 2');
+    },
+    renderBoardVector: async () => {
+      throw new RenderFailure('runtime not ready after 10 s');
+    },
+  };
+  const { server } = createServer({ getBrowser: () => null, store, env: {}, renderers, log: () => {} });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const thumbnails = await fetch(`${base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', runtime: {} }) });
+  assert.strictEqual(thumbnails.status, 503);
+  assert.deepStrictEqual(await thumbnails.json(), { status: 503, error: 'components failed: 2' });
+  const vector = await fetch(`${base}/designBoardRenderer/vector`, { method: 'POST', body: JSON.stringify({ html: 'x', runtime: {} }) });
+  assert.strictEqual(vector.status, 503);
+  assert.deepStrictEqual(await vector.json(), { status: 503, error: 'runtime not ready after 10 s' });
+});

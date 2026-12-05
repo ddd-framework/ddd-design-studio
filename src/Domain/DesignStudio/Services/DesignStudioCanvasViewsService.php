@@ -148,12 +148,18 @@ class DesignStudioCanvasViewsService extends Service
         if (($canvasDefinition->designSystemKey ?? null) !== null) {
             /** @var DesignSystemDeliveryService $designSystemDeliveryService */
             $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+            /** @var DesignComponentsService $designComponentsService */
+            $designComponentsService = DDDService::instance()->getService(DesignComponentsService::class);
             array_push(
                 $designStudioCanvasView->warnings,
                 ...$designCanvasThemesService->findThemeIdCollisions($designSystemDeliveryService->readDesignSystemStateOfCanvas($canvasDefinition)),
                 // references of the shown theme to design system files that are refused or missing: once per file
-                ...$designCanvasThemesService->findThemeFileWarnings($canvasDefinition, $designAppliedTheme)
+                ...$designCanvasThemesService->findThemeFileWarnings($canvasDefinition, $designAppliedTheme),
+                // what the boards' components could not show as written: board, component, reason
+                ...$designComponentsService->findComponentWarningsOfCanvas($canvasDefinition, $designDirectoryCanvas)
             );
+            $designSystemDefinition = $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition);
+            $designStudioCanvasView->components = $designSystemDefinition === null ? null : $designComponentsService->describeComponents($designSystemDefinition);
         }
         $designStudioCanvasView->hasThemes = $designCanvasThemesService->hasThemes($canvasDefinition);
         $designStudioCanvasView->statuses = $statuses;
@@ -188,6 +194,7 @@ class DesignStudioCanvasViewsService extends Service
             $designStudioBoardView->openThreadCount = $openThreadCounts[$boardKey] ?? 0;
             $designStudioBoardView->route = $designDirectoryBoard->route;
             $designStudioBoardView->runsScripts = $designDirectoryBoard->runsScripts;
+            $designStudioBoardView->usesRuntime = $designDirectoryBoard->usesRuntime;
             if ($designDirectoryBoard->isResponsive && $designDirectoryBoard->contentHash !== null) {
                 $this->addFrameViews(
                     $designStudioBoardView,

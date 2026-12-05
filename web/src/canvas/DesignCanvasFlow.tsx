@@ -385,8 +385,8 @@ const FlowCanvas = ({
     );
   });
   const boardRects = useMemo<BoardRect[]>(
-    () => [...layout.boards].map(([id, rect]) => ({ id, ...rect })),
-    [layout]
+    () => [...layout.boards].map(([id, rect]) => ({ id, ...rect, usesRuntime: boardsByNodeId.get(id)?.usesRuntime === true })),
+    [layout, boardsByNodeId]
   );
 
   // Live boards are recomputed when a pan / zoom ends, never during it: panning stays thumbnail-only. A trackpad pan

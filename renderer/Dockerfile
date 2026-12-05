@@ -17,10 +17,11 @@ RUN apt-get update \
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
-COPY renderer.js server.js ./
+COPY server.js app.js jobs.js renderer.js runtime-files.js ./
 COPY fonts ./fonts
 
-# non-root; works with readOnlyRootFilesystem as long as /tmp is a writable emptyDir (Chromium profile, crash dumps)
+# non-root; works with readOnlyRootFilesystem as long as /tmp is a writable emptyDir (Chromium profile, crash dumps,
+# the runtime file store's default directory /tmp/design-board-runtime-files)
 USER pwuser
 EXPOSE 8080
 CMD ["node", "server.js"]

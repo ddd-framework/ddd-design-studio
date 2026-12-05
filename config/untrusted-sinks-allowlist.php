@@ -7,4 +7,9 @@ declare(strict_types=1);
  * Checked by tests/UntrustedSinkScanTest.php.
  */
 return [
+    [
+        'file' => 'src/Domain/DesignStudio/Services/DesignRendererRuntimeClientService.php',
+        'sink' => 'http-client',
+        'reason' => 'the configured thumbnail renderer (DesignStudio.renderer endpoint or its env URL), never a URL from a board, manifest or request',
+    ],
 ];

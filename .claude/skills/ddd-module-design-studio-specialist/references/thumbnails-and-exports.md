@@ -1,0 +1,105 @@
+# Thumbnails and exports
+
+Part of the skill `ddd-module-design-studio-specialist`. Complete reference: the module README.
+
+## Thumbnails (optional)
+
+Off by default (`DesignStudio.renderer.enabled` = `false`): the canvas view then carries no thumbnail URLs.
+
+1. Application `config/app/DesignStudio/renderer.php`: copy the module file, set `enabled` to `true`, keep every key.
+   `endpoint` is `POST:<path>` (relative to the Argus base URL) or `POST:<absolute URL>`; the environment variable named
+   in `endpointEnv` replaces it; the one named in `tokenEnv` is sent as `X-Render-Token`.
+2. `services.yaml` (both handlers; the second only until the next minor release):
+
+   ```yaml
+   DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailHandler:     # one picture
+       tags:
+           - { name: messenger.message_handler, from_transport: render_design_studio_thumbnails }
+       bind:
+           Psr\Log\LoggerInterface $messengerLogger: '@monolog.logger.messenger'
+   DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailsHandler:    # deprecated: converts 0.8 shard messages
+       tags:
+           - { name: messenger.message_handler, from_transport: render_design_studio_thumbnails }
+       bind:
+           Psr\Log\LoggerInterface $messengerLogger: '@monolog.logger.messenger'
+   ```
+
+3. `messenger.yaml`:
+
+   ```yaml
+   framework:
+       messenger:
+           transports:
+               render_design_studio_thumbnails: '%env(MESSENGER_TRANSPORT_DSN_RABBITMQ)%/render_design_studio_thumbnails'
+           routing:
+               'DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailMessage': render_design_studio_thumbnails
+               'DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailsMessage': render_design_studio_thumbnails   # deprecated
+   ```
+
+4. Rebuild the container, then run consumers: `php bin/console messenger:consume render_design_studio_thumbnails`.
+   One message per picture: **pictures rendered at once = consumer processes** (no setting). Run as many as the
+   renderer renders at once (2 for the example renderer on one small machine). One picture holds a consumer for at
+   most `DesignStudio.renderer.timeoutSeconds` (60) plus the thumbnail store's timeouts. Worker setup and the
+   stale-container trap: `ddd-message-handler-specialist`.
+5. Check and request:
+
+   ```bash
+   php bin/console app:design-studio:thumbnails app onboarding                    # "N of M pictures have a thumbnail" + newest request: done / failed / skipped / queued; per queued / failed picture its try, next try time and reason; "k waiting for a retry until <time>"; re-dispatches pictures no consumer took
+   php bin/console app:design-studio:thumbnails app onboarding --render           # files a request: one message per missing picture (after a failure: only those)
+   php bin/console app:design-studio:thumbnails app onboarding --theme=brand:1:dark --render
+   ```
+
+Renderer: the example service of `renderer/` is published per release as
+`ghcr.io/ddd-framework/ddd-design-board-renderer:<package version>` (linux/amd64; pin it by digest), or built from
+`renderer/` (`renderer/README.md`).
+
+Request statuses: `QUEUED`, `RUNNING`, `WAITING_FOR_RENDERER` (the renderer was busy or unreachable for a picture; its
+retry is scheduled, the others go on), `DONE` (stored a picture, or nothing went wrong), `FAILED` (ended with an error
+and stored none, or replaced after 5 minutes without a sign of life). The pictures are rows of
+`DesignStudioThumbnailRenderPictures` (`QUEUED` → `DONE` / `FAILED` / `SKIPPED`, exactly once); the request closes when
+they add up. A failed try (renderer busy / unreachable / no answer, a render or store that throws or times out, no
+image) is dispatched again after 30 / 60 / 120 / 240 s, at most 5 tries; then, or at once for a renderer 400, the
+picture is `FAILED` with its reason (row, request `failedBoards`, `lastError` `k picture(s) failed: …`). The row keeps
+`attempts`, `lastError` and `nextAttemptAt` (0.9.1, nullable DATETIME: when the delayed retry is due). Every check of a
+picture (board lookup, thumbnail row, object-store existence check, upload, copies — all in the thumbnail store) is
+part of its try. A picture `QUEUED` with no try 120 s after it was written is dispatched again once (console status,
+canvas look). The canvas
+shows progress, then "n of m, k failed" with the reason per picture; its retry and `--render` dispatch only the
+pictures still missing. A board changed since filing is rendered in its current version; a board that is gone is
+skipped. A theme provider that answers another style on each call is named by the canvas, the console (warning) and
+the request (`FAILED`, "the theme returns different styles on each call"); fix the provider. Thumbnail store with a
+short timeout: `DesignStudio.storage.thumbnailStore` naming a store on the same bucket with `timeoutSeconds: 5`,
+`maxRetries: 3` (`mgamadeus/ddd` 3.35.2; 3.35.3 adds an optional `httpVersion` per store for uploads that stall). A
+thumbnail key is derived from content hash, theme hash, `rendererVersion` and, when the board pulls in files, its
+dependencies hash (asset files, design system files): changing `rendererVersion` makes every thumbnail render anew.
+
+## Export a board as SVG (renderer 1.2.0)
+
+```bash
+php bin/console app:design-studio:export app onboarding "APP ONB-W2" --theme=brand:1:dark --out=welcome.svg
+php bin/console app:design-studio:export app onboarding home.html --device=iphone-16 --region=0,560,393,200 \
+    --raster-out=home.webp --comparison-out=home-comparison.png
+```
+
+- Needs the renderer config (as thumbnails) and renderer 1.2.0 (job `vector`; an older one answers 404). The board is
+  the file of this checkout, asset files inlined; `--theme` defaults to the canvas' reference theme.
+- The SVG shows in an `<img>` without anything else: text as outlines, pictures embedded. Glass (`backdrop-filter`),
+  some blend modes and filters are lost, edges can sit 1–2 px apart: the command prints the share of differing pixels;
+  `--comparison-out` shows where.
+- It prints the SVG's size (and gzip size) next to the same picture as WebP and PNG: boards with photos or maps are
+  usually smaller as WebP. The SVG carries no element ids of the board.
+- In the studio: the "SVG" button of the focus view (shown when the renderer is configured) exports the board in the
+  canvas' look, the marked region when one is marked, and offers the download with the same numbers and comparison.
+
+Export the delivered board as one self-contained HTML file (no renderer needed; design system, assets and theme inlined):
+
+```bash
+php bin/console app:design-studio:export app onboarding welcome.html --format=html --theme=ocean
+```
+
+- `--theme` defaults to the canvas' reference theme (a theme file of its design system too); default file
+  `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused.
+- `<script>` elements are removed unless the canvas runs board scripts. Without board scripts the file starts its
+  `<head>` with a `<meta>` CSP (`DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY`: inline styles,
+  `data:` images, fonts and media only), so handlers and `javascript:` URLs left in the markup never run from disk. A
+  canvas that runs board scripts exports them without it: treat that file as untrusted HTML.

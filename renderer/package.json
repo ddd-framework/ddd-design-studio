@@ -1,12 +1,13 @@
 {
   "name": "design-board-renderer",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "private": true,
   "description": "Example thumbnail renderer of ddd-design-studio: board HTML + themes in, PNGs out; a board as SVG (Playwright / Chromium + pdftocairo, no network).",
   "main": "server.js",
   "license": "MIT",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
   },
   "engines": {
     "node": ">=22"

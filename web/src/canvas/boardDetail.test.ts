@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   type BoardRect,
   MAX_LIVE_BOARDS,
+  MAX_LIVE_RUNTIME_BOARDS,
   selectLiveBoardIds,
   thumbnailUrlForVariant,
   thumbnailVariantForZoom,
@@ -43,6 +44,17 @@ describe('selectLiveBoardIds', () => {
   it('takes only boards inside the viewport', () => {
     const boards = [board('inside', 0), board('far', 40)];
     assert.deepEqual([...selectLiveBoardIds(boards, { x: 0, y: 0, zoom: 1 }, screen)], ['inside']);
+  });
+
+  it('lets at most MAX_LIVE_RUNTIME_BOARDS boards with a runtime go live; nearer plain boards fill the places', () => {
+    const boards = Array.from({ length: 8 }, (_, index) => ({
+      ...board(`b${index}`, index % 4, Math.floor(index / 4)),
+      usesRuntime: index < 5,
+    }));
+    const liveIds = selectLiveBoardIds(boards, { x: 0, y: 0, zoom: 0.6 }, { width: 2000, height: 1300 });
+    const runtimeLiveIds = [...liveIds].filter(id => Number(id.slice(1)) < 5);
+    assert.equal(runtimeLiveIds.length, MAX_LIVE_RUNTIME_BOARDS);
+    assert.equal(liveIds.size, MAX_LIVE_RUNTIME_BOARDS + 3);
   });
 
   it('caps the live boards and prefers the ones nearest the centre', () => {

@@ -86,6 +86,17 @@ The canvas screen asks `useThemesQuery` for the shown canvas and shows the theme
 `hasThemes` (the provider's) or the canvas view's `hasThemes` (`DesignStudioCanvasView.hasThemes`) (also true for theme files of the canvas' design system)
 is true (`hasCanvasThemes()` in `canvas/designTheme.ts`).
 
+The canvas view carries `components` (`DesignComponents` of `DesignComponent`: `componentName`, `label`,
+`kind` `'drawn' | 'code'`, `variants`, `slots`, `hasProposal`, and for a code component `examples` and
+`sourceReference`; null on a canvas without a design system) for screens of a later version; no screen of the package
+shows it yet. Component problems arrive in `warnings` like every other problem of the canvas.
+
+A board view with `usesRuntime` (a board with a code component: it runs its design system's runtime and the studio's
+loader) gets `sandbox="allow-scripts"` (never `allow-same-origin`, `boardSandbox()` in `canvas/BoardNode.tsx`), also in
+the focus view and the frames of a responsive board. Of the live iframes (`MAX_LIVE_BOARDS`, 6) at most
+`MAX_LIVE_RUNTIME_BOARDS` (3, in `canvas/boardDetail.ts`; a first value, to be measured) may be boards with a runtime;
+a further one keeps its thumbnail and a nearer board without a runtime takes the place.
+
 | Hook | Request (below `apiPrefix`) |
 |---|---|
 | `useOverviewQuery` | `GET /overview` |

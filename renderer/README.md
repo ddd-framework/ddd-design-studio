@@ -4,7 +4,8 @@ The design studio shows thumbnails on a zoomed-out canvas when a renderer is con
 (`config/app/DesignStudio/renderer.php`, `enabled`). The renderer is any HTTP service that implements the contract
 below; this folder is a working example: a stateless Node + Playwright/Chromium service with no database and no
 secrets besides the caller tokens. It needs **no network access** — every request a page makes is aborted, so boards
-must be self-contained (fonts are bundled, see `renderer.js`).
+must be self-contained (fonts are bundled, see `renderer.js`). The only files it keeps are the runtime files of code
+components that the studio uploads (contract 2, below).
 
 The module calls it through `ArgusDesignBoardRenderedThumbnails` from the Messenger handler
 `RenderDesignStudioThumbnailsHandler`. Without a renderer the canvas shows frames with titles when zoomed out and the
@@ -15,11 +16,13 @@ live boards when zoomed in.
 | | |
 |---|---|
 | Port | `8080` |
-| `GET /healthz` | `200 {"status":"ok"}` once Chromium is running, `503` before; no auth (readiness + liveness) |
+| Contract | `2`: runtime files, the theme marker and the ready wait of boards with code components |
+| `GET /healthz` | `200 {"status":"ok","contract":2,"runtime":true}` once Chromium is running, `503 {"status":"starting","contract":2,"runtime":true}` before; no auth (readiness + liveness); also answered under `/designBoardRenderer/healthz` and `/api/batch/designBoardRenderer/healthz` |
 | `POST /designBoardRenderer/<job>` | jobs `thumbnails` and `vector` (renderer 1.2.0); also accepted under `/api/batch/designBoardRenderer/<job>` (for a reverse-proxy route of the app) |
+| `HEAD` / `PUT /runtime-files/<sha256>` | runtime files of code components (contract 2); also under both prefixes (`/designBoardRenderer/runtime-files/<sha256>`, `/api/batch/designBoardRenderer/runtime-files/<sha256>`) |
 | Auth | header `X-Render-Token`; compared in constant time against `RENDER_TOKENS_PROD` / `RENDER_TOKENS_DEV`; unknown or missing → `401`. With neither variable set auth is **off** (local runs only) |
-| Concurrency | per caller class: `RENDER_MAX_PAGES_PROD` (default 2) / `RENDER_MAX_PAGES_DEV` (default 1) renders at once; `RENDER_QUEUE_MAX` (default 20) waiting per class, beyond → `429` + `Retry-After: 30` |
-| Limits | body ≤ 32 MB (`413`), 120 s per request incl. queueing (`504`), ≤ 50 themes per request, board ≤ 4000 × 20000 px |
+| Concurrency | per caller class: `RENDER_MAX_PAGES_PROD` (default 2) / `RENDER_MAX_PAGES_DEV` (default 1) renders (and runtime file uploads) at once; `RENDER_QUEUE_MAX` (default 20) waiting per class, beyond → `429` + `Retry-After: 30` |
+| Limits | body ≤ 32 MB (`413`), 120 s per request incl. queueing (`504`), ≤ 50 themes per request, board ≤ 4000 × 20000 px; a runtime file ≤ `RENDER_RUNTIME_FILE_MAX_BYTES`, ≤ 64 runtime files per job |
 | Logs | JSON lines on stdout (`time`, `level`, `message`, fields) |
 
 The two caller classes let one instance serve a production application and development environments without the
@@ -64,7 +67,7 @@ Response (Argus batch envelope):
 ```
 
 Errors: `{ "status": <code>, "error": "<message>" }` with the same HTTP status (400 invalid body, 401, 404 unknown job,
-413, 429, 500, 504). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
+409 missing runtime files, 413, 429, 500, 503 runtime not ready / components failed, 504). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
 stay as they are). The reduced thumbnail is derived by the studio from `full`.
 
 ### `POST /designBoardRenderer/vector`
@@ -98,6 +101,115 @@ than 48 (sum over R, G, B) between the raster picture and the SVG; the compariso
 gradients stay raster inside the SVG: such a board's SVG is larger than its PNG or WebP. The SVG carries no element ids
 of the board (the PDF path loses the document structure).
 
+## Contract 2: boards with code components
+
+A board that uses a code component carries the studio's loader (an inline script) and references the files of the
+application's runtime (classic scripts and stylesheets). These files can be tens of megabytes, so they never travel in
+a render request: the renderer keeps them on disk by content hash, and a job only names them. A job **without**
+`runtime` renders exactly as before contract 2 (same network blocking, scripts removed unless `scripts`, theme first
+in `<head>`, no wait).
+
+### Health
+
+`GET /healthz` keeps `status` and its status codes and adds `"contract": 2` and `"runtime": true` (also on the `503`
+"starting" answer). The studio reads it (cached for a short time) before it sends a board with a runtime; a renderer
+that does not report it gets no such board: the picture fails with "renderer too old for boards with a runtime" and is
+not stored.
+
+### Runtime files: `HEAD` / `PUT /runtime-files/<sha256>`
+
+`<sha256>` is the SHA-256 of the file content, 64 lower-case hex digits (else `400`). Same authentication as the jobs
+(`X-Render-Token`, caller classes) and same lanes: a `PUT` takes a slot of the caller's lane (and may answer `429`),
+a `HEAD` answers without a slot.
+
+- `HEAD` → `200` with `Content-Length` when the file is stored, `404` when not.
+- `PUT` → the body is streamed to a temporary file in the store directory while it is hashed (never held in memory
+  whole). Larger than `RENDER_RUNTIME_FILE_MAX_BYTES` → `413` (a declared `Content-Length` beyond it is refused before
+  reading); content whose hash is not `<sha256>` → `422`; the temporary file is removed in both cases. Success → `201`
+  (`200` when the file was already stored): `{ "status": 201, "data": { "sha256": "…", "size": 1234 } }`.
+
+Files are only ever stored under their verified hash; the renderer never calls the application (it only answers
+it), and a page reaches a stored file only when its job lists it. The store (`RENDER_RUNTIME_FILES_DIR`) has a total size cap
+(`RENDER_RUNTIME_FILES_MAX_BYTES`): after each new file the least recently used files are removed until the store fits
+(a render or a repeated upload counts as use); never the file just written and never a file a running render uses. A
+removed file is simply uploaded again on the next `409`.
+
+### The `runtime` field of a job
+
+Both `thumbnails` and `vector` accept:
+
+```json
+"runtime": {
+  "scripts": [ { "sha256": "<64 hex>", "fileName": "runtime.js" } ],
+  "styles":  [ { "sha256": "<64 hex>", "fileName": "runtime.css" } ],
+  "readyTimeoutMilliseconds": 10000
+}
+```
+
+`fileName` matches `^[A-Za-z0-9._-]+$` and ends with `.js` (scripts) or `.css` (styles); at most 64 files together;
+`readyTimeoutMilliseconds` defaults to 10000 and is clamped to 1000 … 120000. Anything else → `400`.
+
+The board's document references the files under the fixed internal URL
+`https://design-studio-runtime.invalid/runtime-files/<sha256>/<fileName>`: `<link rel="stylesheet">` in `<head>`,
+`<script src>` after the inline loader at the end of `<body>`. The page's request interception answers exactly the
+files the job lists (by hash and name, from the store, `text/javascript; charset=utf-8` / `text/css; charset=utf-8`);
+every other request stays aborted. Without `scripts` (a canvas without board scripts) the renderer keeps exactly the
+last `<script data-design-runtime-loader data-design-ready-timeout="…">` and the `<script src>` elements of the job's
+own runtime scripts and removes every other script (the studio already removed the board's own; this keeps it so).
+Script removal repeats until nothing changes and drops a `<script` start tag without an end, for every job.
+
+**`409` and the retry.** Before the job takes a render slot the renderer checks that every listed file is stored. If
+one is not, it answers
+
+```json
+{ "status": 409, "error": "missing runtime files", "missing": ["<sha256>", "…"] }
+```
+
+and renders nothing. The caller uploads each missing file with `PUT /runtime-files/<sha256>` and sends the same job
+once more (within the same try).
+
+### Theme position
+
+When the document contains an element with the attribute `data-design-theme-position` (the studio writes
+`<meta data-design-theme-position>` after the runtime's stylesheets), each theme is inserted right **after** that
+element (the previous theme element removed first) — for `thumbnails` at every theme swap, for `vector` in the document.
+Without the marker the theme goes first in `<head>`, as before.
+
+### Ready wait and the two failures
+
+For a job with `runtime`, the renderer gives the page a fresh nonce per job before any of it runs
+(`window.__designStudioReadyNonce`, through an init script); the loader takes it, deletes the global and writes it back
+as `data-design-ready-nonce` together with its mark. After the load the renderer waits until `<html>` carries
+`data-design-board-ready` **with that nonce** (a mark the board wrote itself counts as no mark), at most
+`readyTimeoutMilliseconds` from the load; after each theme swap it checks again that the board still carries the
+loader's `ready`. Then:
+
+- `ready` → the picture is taken;
+- `failed` → the job fails with `components failed: <data-design-failed-mounts>`;
+- no mark in time → the job fails with `runtime not ready after <N> s`.
+
+Both failures answer `503 { "status": 503, "error": "<reason>" }` and return no image. The studio treats `503` as a
+failed try that may be repeated and never stores a picture from it.
+
+A runtime that blocks the page's main thread (an endless loop in a script) does not end as "runtime not ready": the
+page never reaches `load`, so the job fails with the page-load error of `setContent` (its 60 s limit) or the request's
+own time limit (`504`), whichever comes first.
+
+### An application with its own renderer copy
+
+An application that runs its own copy of this folder instead of the published image must, to render boards with code
+components:
+
+1. take over `app.js`, `jobs.js`, `runtime-files.js`, the changed `renderer.js` and `server.js` (the entry point is
+   still `node server.js` with the same flags) and the `COPY` line of the `Dockerfile`;
+2. report `"contract": 2, "runtime": true` on `/healthz` — the studio sends no board with a runtime otherwise;
+3. give the store directory a writable place (default below the system's temporary directory, i.e. `/tmp` in the
+   image, which must be a writable `emptyDir` with a read-only root filesystem) and size it for
+   `RENDER_RUNTIME_FILES_MAX_BYTES`;
+4. bump `rendererVersion` in the studio's `renderer.php` so thumbnails are rendered anew.
+
+A copy that stays on contract 1 keeps working for boards without code components.
+
 ## Environment
 
 | Variable | Default | |
@@ -107,6 +219,9 @@ of the board (the PDF path loses the document structure).
 | `RENDER_MAX_PAGES_PROD` | 2 | parallel renders for production callers |
 | `RENDER_MAX_PAGES_DEV` | 1 | parallel renders for development callers |
 | `RENDER_QUEUE_MAX` | 20 | waiting requests per class before 429 |
+| `RENDER_RUNTIME_FILES_DIR` | `<os.tmpdir()>/design-board-runtime-files` | directory of the runtime file store (created at start) |
+| `RENDER_RUNTIME_FILES_MAX_BYTES` | 1073741824 (1 GiB) | total size of the store; least recently used files are removed beyond it |
+| `RENDER_RUNTIME_FILE_MAX_BYTES` | 67108864 (64 MiB) | largest runtime file a `PUT` accepts (`413` beyond) |
 
 Nothing else; no secrets in the image.
 
@@ -126,7 +241,10 @@ curl -s localhost:8080/healthz
   `package.json` must match the image tag (bump both together, and change `rendererVersion` in the studio's
   `renderer.php` so every thumbnail is rendered anew).
 - Runs as `pwuser` (non-root); works with a read-only root filesystem when `/tmp` is writable (Chromium profile and
-  crash files; `HOME` / `XDG_*` point there).
+  crash files; `HOME` / `XDG_*` point there; the runtime file store's default directory
+  `/tmp/design-board-runtime-files`). Size the `/tmp` volume for `RENDER_RUNTIME_FILES_MAX_BYTES`, or point
+  `RENDER_RUNTIME_FILES_DIR` at a volume of its own. The image needs nothing else new; its `COPY` line lists the
+  service's modules (`server.js`, `app.js`, `jobs.js`, `renderer.js`, `runtime-files.js`).
 - Resources: about 1–2 CPU and a 2–3 GB memory limit for three parallel pages; `/dev/shm` is not needed
   (`--disable-dev-shm-usage`).
 - Egress: none. Ingress: only the application (its workers call the endpoint).
@@ -136,6 +254,13 @@ Without Docker (Playwright installed, e.g. `npm install` in this folder and an i
 
 ```bash
 node server.js --port=18080 --channel=chrome   # auth off without RENDER_TOKENS_*
+```
+
+Tests (`node:test`, no Chromium needed): `npm test` (= `node --test "test/*.test.js"`). A real render of a tiny fake
+runtime through `renderer.js` (needs an installed Playwright and Chromium):
+
+```bash
+PLAYWRIGHT_MODULE=<path of playwright> [CHROMIUM_EXECUTABLE=<browser binary>] node test/real-render.manual.js <out.png>
 ```
 
 ## Wiring in the application

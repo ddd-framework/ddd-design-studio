@@ -12,6 +12,7 @@ use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardVectorExport;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardSvgExportView;
 use DDD\Domain\DesignStudio\Repo\Argus\Exports\ArgusDesignBoardVectorExport;
 use DDD\Infrastructure\Exceptions\BadRequestException;
+use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
@@ -69,6 +70,7 @@ class DesignStudioBoardExportsService extends Service
      * @param string|null $frameDeviceKey the device frame of a responsive board; null = its first frame
      * @return DesignBoardVectorExport the SVG, raster picture and comparison, or the failure (failureReason)
      * @throws BadRequestException the renderer is not configured, the board cannot be read, an unknown device frame
+     * @throws InternalErrorException when the store fails
      */
     public function exportBoardAsSvg(
         DesignCanvasDefinition $canvasDefinition,
@@ -94,12 +96,16 @@ class DesignStudioBoardExportsService extends Service
         $renderTarget = $this->findRenderTarget($designDirectoryBoard, $frameDeviceKey);
         /** @var DesignSystemDeliveryService $designSystemDeliveryService */
         $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
-        $argusDesignBoardVectorExport = $this->createVectorExport();
-        // the renderer loads nothing from the network: the asset files (and the design system's files) travel inside the board
-        $argusDesignBoardVectorExport->html = $designSystemDeliveryService->applyDesignSystemToDocument(
+        // the renderer loads nothing from the network: the asset files (and the design system's files) travel inside
+        // the board; a runtime is named by hash and uploaded when the renderer lacks it (contract 2)
+        $designRuntimeDocument = $designSystemDeliveryService->buildDocument(
             $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition),
-            $canvasDefinition
+            $canvasDefinition,
+            null,
+            DesignRuntimeService::DELIVERY_RENDERER
         );
+        $argusDesignBoardVectorExport = $designRuntimeDocument->usesRuntime() ? new DesignBoardVectorExport() : $this->createVectorExport();
+        $argusDesignBoardVectorExport->html = $designRuntimeDocument->html;
         $argusDesignBoardVectorExport->width = max(1, $renderTarget->width);
         $argusDesignBoardVectorExport->height = max(1, $renderTarget->height);
         $argusDesignBoardVectorExport->fullPage = $renderTarget->frameDeviceKey !== null;
@@ -109,20 +115,32 @@ class DesignStudioBoardExportsService extends Service
         $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
         $argusDesignBoardVectorExport->themeHash = $designCanvasThemesService->computeThemeHashForCanvas($canvasDefinition, $themeStyle);
         $argusDesignBoardVectorExport->region = $region;
-        $argusDesignBoardVectorExport->export();
-        return $argusDesignBoardVectorExport;
+        if ($argusDesignBoardVectorExport instanceof ArgusDesignBoardVectorExport) {
+            $argusDesignBoardVectorExport->export();
+            return $argusDesignBoardVectorExport;
+        }
+        /** @var DesignRendererRuntimeClientService $designRendererRuntimeClientService */
+        $designRendererRuntimeClientService = DDDService::instance()->getService(DesignRendererRuntimeClientService::class);
+        return $designRendererRuntimeClientService->exportVector(
+            $argusDesignBoardVectorExport,
+            $designRuntimeDocument->runtime,
+            $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition)
+        );
     }
 
     /**
      * A board of this checkout as the studio delivers it, as one self-contained HTML file that needs nothing outside
      * itself: without its scripts (unless its canvas runs board scripts), its asset files and the files of the canvas'
-     * design system as `data:` URIs, the theme first in `<head>`, the design system element after it. No renderer is
-     * needed.
+     * design system as `data:` URIs, the theme first in `<head>`, the design system element after it. A board with a
+     * code component carries its runtime's stylesheets after the design system element, then the theme, and the loader
+     * and the runtime's scripts inlined at the end of `<body>`. No renderer is needed.
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard
      * @param string|null $themeReference `<themeId>[:<mode>]`; null = the board as authored
      * @return string the HTML document
-     * @throws BadRequestException the board cannot be read or the theme is unknown
+     * @throws BadRequestException the board cannot be read, the theme is unknown, or the runtime of a board with a code
+     *         component is larger than the export inlines (DesignStudio.content.htmlExportRuntimeMaximumBytes)
+     * @throws InternalErrorException when the store fails
      */
     public function exportBoardAsHtml(
         DesignCanvasDefinition $canvasDefinition,
@@ -142,20 +160,45 @@ class DesignStudioBoardExportsService extends Service
         $themeStyle = $designSystemDeliveryService->inlineThemeStyleForDocument($this->findThemeStyle($canvasDefinition, $themeReference), $canvasDefinition);
         $html = $canvasDefinition->runsBoardScripts ? $boardContent : DesignBoardContentService::removeScripts($boardContent);
         $html = DesignBoardContentService::applyTheme($designBoardAssetsService->inlineAssetReferences($html, $canvasDefinition), $themeStyle);
-        $html = $designSystemDeliveryService->applyDesignSystemToDocument($html, $canvasDefinition, $themeStyle);
-        return $canvasDefinition->runsBoardScripts ? $html : static::addExportContentSecurityPolicy($html);
+        // a board with a code component: the runtime and the loader inlined (refused above the export limit)
+        $designRuntimeDocument = $designSystemDeliveryService->buildDocument($html, $canvasDefinition, $themeStyle, DesignRuntimeService::DELIVERY_INLINE);
+        $html = $canvasDefinition->runsBoardScripts
+            ? $designRuntimeDocument->html
+            : static::addExportContentSecurityPolicy($designRuntimeDocument->html, $designRuntimeDocument->scriptHashSources);
+        // inlined scripts are allowed by the hash of their UTF-8 text: the file says how it is to be decoded
+        return $designRuntimeDocument->usesRuntime() ? static::insertFirstInHead($html, '<meta charset="utf-8">') : $html;
+    }
+
+    /**
+     * @param string $html
+     * @param string $element
+     * @return string the HTML with the element first in `<head>` (in front of the document without one)
+     */
+    protected static function insertFirstInHead(string $html, string $element): string
+    {
+        if (preg_match('/<head\b[^>]*>/i', $html, $matches, PREG_OFFSET_CAPTURE)) {
+            return substr_replace($html, $element, $matches[0][1] + strlen($matches[0][0]), 0);
+        }
+        return $element . $html;
     }
 
     /**
      * The exported file is opened outside the studio (from disk, without the board route's CSP header and sandbox):
      * a `<meta>` CSP as the first element of `<head>` keeps inline handlers, `javascript:` URLs and every load from
-     * outside the file blocked, as the board route does. Not added on a canvas that runs board scripts.
+     * outside the file blocked, as the board route does. Not added on a canvas that runs board scripts. A board with a
+     * code component: `script-src` holds exactly the hashes of the loader and of the inlined runtime scripts (and
+     * `img-src` allows `blob:` pictures a runtime makes); handlers and every other script stay blocked.
      * @param string $html
+     * @param string[] $scriptHashSources CSP sources (`'sha256-…'`) of the inline scripts that may run; empty = none
+     *        (the released policy, unchanged)
      * @return string
      */
-    public static function addExportContentSecurityPolicy(string $html): string
+    public static function addExportContentSecurityPolicy(string $html, array $scriptHashSources = []): string
     {
-        $metaElement = '<meta http-equiv="Content-Security-Policy" content="' . static::EXPORT_CONTENT_SECURITY_POLICY . '">';
+        $policy = $scriptHashSources === []
+            ? static::EXPORT_CONTENT_SECURITY_POLICY
+            : str_replace('img-src data:', 'img-src data: blob:', static::EXPORT_CONTENT_SECURITY_POLICY) . '; script-src ' . implode(' ', $scriptHashSources);
+        $metaElement = '<meta http-equiv="Content-Security-Policy" content="' . $policy . '">';
         if (preg_match('/<head\b[^>]*>/i', $html, $matches, PREG_OFFSET_CAPTURE)) {
             return substr_replace($html, $metaElement, $matches[0][1] + strlen($matches[0][0]), 0);
         }

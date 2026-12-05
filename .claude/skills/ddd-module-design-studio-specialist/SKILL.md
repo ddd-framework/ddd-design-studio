@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio, a review studio for HTML design boards. Covers canvas.json, boards and versions, assets-folder images, design systems (shared styles, fonts, theme files), board scripts, responsive boards, the site view, config files, controller traits, the token-guarded content route, commented states, object storage, the renderer and worker, access policy and theme provider, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, putting photos into boards, running board JavaScript, marking a board responsive, the site view, linking to a board, answering comments as an agent, setting a board status, requesting thumbnails, exporting a board as SVG or HTML, sharing styles and fonts via a design system, or debugging an empty canvas, a missing board or image, a changed theme not shown, No handler for message, missing thumbnails or a 404 on board content."
+description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards). Covers canvas.json, board versions, assets images, design systems (shared styles, fonts, theme files, drawn and code components, the runtime), board scripts, responsive boards, the site view, config files, controller traits, content routes, commented states, object storage, renderer and worker, access policy, themes, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, adding photos to boards, running board JavaScript, marking a board responsive, the site view, answering comments as an agent, setting a status, requesting thumbnails, exporting as SVG or HTML, composing boards from components, showing app components in boards, sharing styles via a design system, or debugging an empty canvas, a missing board or image, a stale theme, No handler for message, missing thumbnails or a 404 on board content."
 metadata:
   author: mgamadeus
   version: "0.11.0"
@@ -24,6 +24,7 @@ configuration, route and command reference is the module's `README.md`.
 - Switching thumbnails on (renderer, Messenger handler, worker)
 - Restricting who may use the studio, or offering themes
 - Sharing stylesheets, fonts, images and theme files between canvases (design systems)
+- Showing the application's real components in boards (code components, the runtime)
 - Exporting a board as SVG (renderer) or as one self-contained HTML file
 - Debugging: empty canvas, missing board, "No handler for message", thumbnails that never appear, 404 on board content
 
@@ -234,40 +235,15 @@ base64 (every board would carry every photo, and each regeneration adds megabyte
   commented version shows its old images, also when only an image changed and the board file did not.
 - The `assets/` folder must be deployed with the canvas folder (web and worker image).
 
-## Design systems: shared styles, fonts and theme files
+## Design systems, components and code components
 
-Declare a folder in `config/app/DesignStudio/designSystems.php` and name it on a project or canvas:
-
-```php
-// designSystems.php
-return [['key' => 'app', 'label' => 'App', 'folder' => 'design/_systems/app']];
-// projects.php: 'designSystem' => 'app' on the project; a canvas may name another one or null (= none)
-```
-
-```
-design/_systems/app/
-  design-system.json   {"styles": ["tokens.css", "base.css"]}   (cascade order; else every styles/*.css by name)
-  styles/*.css         fonts/* (woff2, woff, ttf, otf)   images/* (no js)
-  themes/<name>.css    themes/<name>.dark.css
-```
-
-- Reference fonts and images from stylesheets as `url(../fonts/…)` / `url(../images/…)`. Stylesheets cannot `@import`
-  each other: list them in `design-system.json`.
-- A theme (provider theme or theme file) refers to the files it needs the same way, subfolders allowed
-  (`url(../fonts/brand-a/Inter-Regular.woff2)`); no stylesheet has to name them. The browser loads them from the
-  design system route, the renderer and the exports get them embedded as `data:` URIs; only the files the shown theme
-  references are read. A changed font changes that theme's hash (new thumbnails for it only), never the dependencies
-  hash. Missing or refused files stay as written and show as a canvas warning. File names with a space are refused.
-- The board gets `<style data-design-system>` right after the theme: `@layer design-tokens, design-system;` plus one
-  `@import … layer(design-system)` per stylesheet. The board's own CSS is unlayered and wins.
-- Theme files appear in the switcher after the application's themes; an id the provider already has loses (warning).
-- Changing a stylesheet, a referenced file or the order changes every board's dependencies hash: open pages reload,
-  thumbnails render anew, threads show "Assets or theme changed since" and keep the old files.
-- A canvas without a design system is delivered exactly as before. A canvas folder may not lie inside a design system
-  folder. `components/`, `runtime/`, `tokens/` are ignored (later versions); other entries give a warning.
-- Deploy the design system folder with the canvas folders (web and worker image).
-- Renderer documents get everything inlined (base64, about 4/3 of the files' size): a renderer of the application's
-  own must accept the body (bundled one: 32 MB) and find the theme by `style[data-design-theme]`.
+A design system (`designSystems.php`: `key`, `folder`, optional `runtimeFolder`; a project or canvas names it with
+`'designSystem'`) shares stylesheets, fonts, images and theme files between canvases, holds drawn components
+(`components/<name>.html`, used in a board as `<design-component name="…" variant="…">` with slots) and the runtime of
+**code components** (the application's real components, mounted by its runtime; `runtime.json` names them). Whoever
+can write the runtime folder runs code in every viewer's browser: keep it outside folders agents or authors write.
+Folder layout, cascade, components, the runtime contract, hashes and debugging:
+[references/design-systems-components-runtime.md](references/design-systems-components-runtime.md).
 
 ## Operate through the console commands
 
@@ -350,107 +326,14 @@ php bin/console app:design-studio:prune --dryRun                    # expired th
   unless `decisionIdleDays` is set. Reply, resolve, reopen and `--keep` count as activity. Opening a canvas runs the
   deletion at most once a day; `prune` runs it on demand.
 
-## Thumbnails (optional)
+## Thumbnails and exports (optional)
 
-Off by default (`DesignStudio.renderer.enabled` = `false`): the canvas view then carries no thumbnail URLs.
-
-1. Application `config/app/DesignStudio/renderer.php`: copy the module file, set `enabled` to `true`, keep every key.
-   `endpoint` is `POST:<path>` (relative to the Argus base URL) or `POST:<absolute URL>`; the environment variable named
-   in `endpointEnv` replaces it; the one named in `tokenEnv` is sent as `X-Render-Token`.
-2. `services.yaml` (both handlers; the second only until the next minor release):
-
-   ```yaml
-   DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailHandler:     # one picture
-       tags:
-           - { name: messenger.message_handler, from_transport: render_design_studio_thumbnails }
-       bind:
-           Psr\Log\LoggerInterface $messengerLogger: '@monolog.logger.messenger'
-   DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailsHandler:    # deprecated: converts 0.8 shard messages
-       tags:
-           - { name: messenger.message_handler, from_transport: render_design_studio_thumbnails }
-       bind:
-           Psr\Log\LoggerInterface $messengerLogger: '@monolog.logger.messenger'
-   ```
-
-3. `messenger.yaml`:
-
-   ```yaml
-   framework:
-       messenger:
-           transports:
-               render_design_studio_thumbnails: '%env(MESSENGER_TRANSPORT_DSN_RABBITMQ)%/render_design_studio_thumbnails'
-           routing:
-               'DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailMessage': render_design_studio_thumbnails
-               'DDD\Domain\DesignStudio\MessageHandlers\RenderDesignStudioThumbnailsMessage': render_design_studio_thumbnails   # deprecated
-   ```
-
-4. Rebuild the container, then run consumers: `php bin/console messenger:consume render_design_studio_thumbnails`.
-   One message per picture: **pictures rendered at once = consumer processes** (no setting). Run as many as the
-   renderer renders at once (2 for the example renderer on one small machine). One picture holds a consumer for at
-   most `DesignStudio.renderer.timeoutSeconds` (60) plus the thumbnail store's timeouts. Worker setup and the
-   stale-container trap: `ddd-message-handler-specialist`.
-5. Check and request:
-
-   ```bash
-   php bin/console app:design-studio:thumbnails app onboarding                    # "N of M pictures have a thumbnail" + newest request: done / failed / skipped / queued; per queued / failed picture its try, next try time and reason; "k waiting for a retry until <time>"; re-dispatches pictures no consumer took
-   php bin/console app:design-studio:thumbnails app onboarding --render           # files a request: one message per missing picture (after a failure: only those)
-   php bin/console app:design-studio:thumbnails app onboarding --theme=brand:1:dark --render
-   ```
-
-Renderer: the example service of `renderer/` is published per release as
-`ghcr.io/ddd-framework/ddd-design-board-renderer:<package version>` (linux/amd64; pin it by digest), or built from
-`renderer/` (`renderer/README.md`).
-
-Request statuses: `QUEUED`, `RUNNING`, `WAITING_FOR_RENDERER` (the renderer was busy or unreachable for a picture; its
-retry is scheduled, the others go on), `DONE` (stored a picture, or nothing went wrong), `FAILED` (ended with an error
-and stored none, or replaced after 5 minutes without a sign of life). The pictures are rows of
-`DesignStudioThumbnailRenderPictures` (`QUEUED` → `DONE` / `FAILED` / `SKIPPED`, exactly once); the request closes when
-they add up. A failed try (renderer busy / unreachable / no answer, a render or store that throws or times out, no
-image) is dispatched again after 30 / 60 / 120 / 240 s, at most 5 tries; then, or at once for a renderer 400, the
-picture is `FAILED` with its reason (row, request `failedBoards`, `lastError` `k picture(s) failed: …`). The row keeps
-`attempts`, `lastError` and `nextAttemptAt` (0.9.1, nullable DATETIME: when the delayed retry is due). Every check of a
-picture (board lookup, thumbnail row, object-store existence check, upload, copies — all in the thumbnail store) is
-part of its try. A picture `QUEUED` with no try 120 s after it was written is dispatched again once (console status,
-canvas look). The canvas
-shows progress, then "n of m, k failed" with the reason per picture; its retry and `--render` dispatch only the
-pictures still missing. A board changed since filing is rendered in its current version; a board that is gone is
-skipped. A theme provider that answers another style on each call is named by the canvas, the console (warning) and
-the request (`FAILED`, "the theme returns different styles on each call"); fix the provider. Thumbnail store with a
-short timeout: `DesignStudio.storage.thumbnailStore` naming a store on the same bucket with `timeoutSeconds: 5`,
-`maxRetries: 3` (`mgamadeus/ddd` 3.35.2; 3.35.3 adds an optional `httpVersion` per store for uploads that stall). A
-thumbnail key is derived from content hash, theme hash, `rendererVersion` and, when the board pulls in files, its
-dependencies hash (asset files, design system files): changing `rendererVersion` makes every thumbnail render anew.
-
-## Export a board as SVG (renderer 1.2.0)
-
-```bash
-php bin/console app:design-studio:export app onboarding "APP ONB-W2" --theme=brand:1:dark --out=welcome.svg
-php bin/console app:design-studio:export app onboarding home.html --device=iphone-16 --region=0,560,393,200 \
-    --raster-out=home.webp --comparison-out=home-comparison.png
-```
-
-- Needs the renderer config (as thumbnails) and renderer 1.2.0 (job `vector`; an older one answers 404). The board is
-  the file of this checkout, asset files inlined; `--theme` defaults to the canvas' reference theme.
-- The SVG shows in an `<img>` without anything else: text as outlines, pictures embedded. Glass (`backdrop-filter`),
-  some blend modes and filters are lost, edges can sit 1–2 px apart: the command prints the share of differing pixels;
-  `--comparison-out` shows where.
-- It prints the SVG's size (and gzip size) next to the same picture as WebP and PNG: boards with photos or maps are
-  usually smaller as WebP. The SVG carries no element ids of the board.
-- In the studio: the "SVG" button of the focus view (shown when the renderer is configured) exports the board in the
-  canvas' look, the marked region when one is marked, and offers the download with the same numbers and comparison.
-
-Export the delivered board as one self-contained HTML file (no renderer needed; design system, assets and theme inlined):
-
-```bash
-php bin/console app:design-studio:export app onboarding welcome.html --format=html --theme=ocean
-```
-
-- `--theme` defaults to the canvas' reference theme (a theme file of its design system too); default file
-  `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused.
-- `<script>` elements are removed unless the canvas runs board scripts. Without board scripts the file starts its
-  `<head>` with a `<meta>` CSP (`DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY`: inline styles,
-  `data:` images, fonts and media only), so handlers and `javascript:` URLs left in the markup never run from disk. A
-  canvas that runs board scripts exports them without it: treat that file as untrusted HTML.
+Thumbnails are off by default (`DesignStudio.renderer.enabled`). Switching them on: renderer config, the Messenger
+handler and transport, consumers (one picture per message; pictures at once = consumer processes), then
+`app:design-studio:thumbnails <project> <canvas> [--theme=…] --render`. `app:design-studio:export` writes a board as
+SVG (renderer job `vector`) or with `--format=html` as one self-contained file (no renderer). Boards with a code
+component need renderer contract 2. Steps, request statuses, retries, thumbnail keys and the export options:
+[references/thumbnails-and-exports.md](references/thumbnails-and-exports.md).
 
 ## Bind the access policy and themes
 
@@ -534,6 +417,9 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Render runs hang on one board | The thumbnail upload hangs: give the thumbnails a store with `timeoutSeconds: 5`, `maxRetries: 3` (`DesignStudio.storage.thumbnailStore`) |
 | `Design studio config: unknown design system '…'` or `… lies in the folder of design system '…'` | The project / canvas names a key missing from `designSystems.php`, or a canvas folder is inside a design system folder |
 | Fonts of a design system missing in the board, warning `… is missing or cannot be delivered` | The referenced file is absent, larger than `assetMaximumBytes`, a symbolic link out of the folder, or not referenced as `url(../fonts/…)` |
+| A red dashed box in a board, warning `Board …: Component "…": …` | The reason is in the warning and in `data-design-component-problem`: no `components/<name>.html`, no such variant, no proposal file, an unquoted attribute or missing end tag, a cycle or a limit (`componentMaximumBytes`, `componentMaximumDepth`, `componentMaximumUses`) |
+| `<design-component>` shows as plain text / nothing happens | The canvas names no design system (warning `… names no design system`), or the tag sits inside a `<template>`, `<script>`, `<style>`, `<textarea>` or comment of the board |
+| A component's image or font is missing | It is referenced as `assets/…` (refused in components) or not as `../images/…` / `../fonts/…`, or the file is missing or outside the allow-list |
 | `app:design-studio:export` fails with `unknown job "vector"` / status 404 | The renderer is older than 1.2.0, or the endpoint does not end in `/thumbnails` (the export replaces that segment by `/vector`) |
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
 | Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |
@@ -551,6 +437,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 - [ ] With thumbnails: renderer config, handler tag, transport, routing, consumers, container rebuilt
 - [ ] Optional bindings registered under the module's service ids
 - [ ] With design systems: `designSystems.php` declares them, the folders are in the image (web and worker)
+- [ ] With code components: `runtimeFolder` outside writable design folders, built into the image; renderer on contract 2
 
 ## Cross-Reference
 
