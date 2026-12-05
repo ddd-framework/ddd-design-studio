@@ -3,7 +3,7 @@ name: ddd-module-design-studio-specialist
 description: "Installs, wires and operates ddd-design-studio, a review studio for HTML design boards. Covers canvas.json, boards and versions, assets-folder images, design systems (shared styles, fonts, theme files), board scripts, responsive boards, the site view, config files, controller traits, the token-guarded content route, commented states, object storage, the renderer and worker, access policy and theme provider, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, putting photos into boards, running board JavaScript, marking a board responsive, the site view, linking to a board, answering comments as an agent, setting a board status, requesting thumbnails, exporting a board as SVG or HTML, sharing styles and fonts via a design system, or debugging an empty canvas, a missing board or image, a changed theme not shown, No handler for message, missing thumbnails or a 404 on board content."
 metadata:
   author: mgamadeus
-  version: "0.10.0"
+  version: "0.11.0"
   module: mgamadeus/ddd-design-studio
 ---
 
@@ -23,6 +23,8 @@ configuration, route and command reference is the module's `README.md`.
 - Working as an agent with review feedback: read threads, reply, resolve, record decisions, set statuses
 - Switching thumbnails on (renderer, Messenger handler, worker)
 - Restricting who may use the studio, or offering themes
+- Sharing stylesheets, fonts, images and theme files between canvases (design systems)
+- Exporting a board as SVG (renderer) or as one self-contained HTML file
 - Debugging: empty canvas, missing board, "No handler for message", thumbnails that never appear, 404 on board content
 
 ## Mental model (read first)
@@ -84,10 +86,12 @@ The directory says what exists; the database stores only what people said.
    The content controller's full path must equal `DesignStudio.api.contentBasePath` (default
    `/api/admin/designStudio/content`); otherwise override `config/app/DesignStudio/api.php`.
    An application that overrides the board action `getBoardHtml()` of `DesignStudioContentControllerTrait` takes the
-   theme style from `DesignBoardContentService::getThemeStyleForBoardState($requestDto->theme, $requestDto->themeHash)`
-   (it delivers the style a thread kept) and passes `$requestDto->assetsHash` to
+   theme style from `DesignBoardContentService::getThemeStyleForBoardState($requestDto->theme, $requestDto->themeHash,
+   $canvasDefinition)` (it delivers the style a thread kept) and passes `$requestDto->assetsHash` to
    `DesignBoardAssetsService::findAssetReferencesForBoardVersion()`; since 0.10 the action no longer takes
-   `DesignThemeProviderService`. An application that only uses the trait changes nothing.
+   `DesignThemeProviderService`. On a canvas with a design system (0.11) `assetsHash` is the dependencies hash: the
+   override also inserts the design system element and widens the CSP, in the order of the trait's `getBoardHtml()`
+   (README › "Overriding the board action"). An application that only uses the trait changes nothing.
 6. Open the content path in `security.yaml`, above the admin rule:
 
    ```yaml
@@ -128,6 +132,7 @@ return [
                 'referenceTheme' => null,          // e.g. 'brand:1' or 'brand:1:dark'
                 'code' => 'ONB',                   // optional: board codes `APP ONB-W2`
                 'scripts' => false,                // true: the boards' own scripts run (Board scripts)
+                // 'designSystem' => 'app',        // optional; the project may name one too (Design systems)
             ],
         ],
     ],
@@ -261,6 +266,8 @@ design/_systems/app/
 - A canvas without a design system is delivered exactly as before. A canvas folder may not lie inside a design system
   folder. `components/`, `runtime/`, `tokens/` are ignored (later versions); other entries give a warning.
 - Deploy the design system folder with the canvas folders (web and worker image).
+- Renderer documents get everything inlined (base64, about 4/3 of the files' size): a renderer of the application's
+  own must accept the body (bundled one: 32 MB) and find the theme by `style[data-design-theme]`.
 
 ## Operate through the console commands
 
@@ -305,7 +312,7 @@ php bin/console app:design-studio:comments app onboarding --delete=42
   `dependenciesHash`). Commit or sync the board first if the comment should refer to the version other people see. A
   thread stores the look it was written in and keeps that style: in the studio the theme it was shown in, at the
   console `--theme=<reference>` (default the canvas' reference theme, also a theme file of the design system; an
-  unknown theme counts as none).
+  unknown theme counts as none). Thread lines of `comments` show the stored theme as `theme <reference>`.
 - `show … --board=<file>` marks each thread `(board changed since)` (another board file) and `(assets or theme changed
   since)` (an asset file, a design system file or the thread's theme changed), and the status `(board changed since
   status)` / `(assets changed since status)`. The canvas listing shows the status marks as well.
@@ -411,8 +418,8 @@ skipped. A theme provider that answers another style on each call is named by th
 the request (`FAILED`, "the theme returns different styles on each call"); fix the provider. Thumbnail store with a
 short timeout: `DesignStudio.storage.thumbnailStore` naming a store on the same bucket with `timeoutSeconds: 5`,
 `maxRetries: 3` (`mgamadeus/ddd` 3.35.2; 3.35.3 adds an optional `httpVersion` per store for uploads that stall). A
-thumbnail key is derived from content hash, theme hash and `rendererVersion`: changing `rendererVersion` makes every
-thumbnail render anew.
+thumbnail key is derived from content hash, theme hash, `rendererVersion` and, when the board pulls in files, its
+dependencies hash (asset files, design system files): changing `rendererVersion` makes every thumbnail render anew.
 
 ## Export a board as SVG (renderer 1.2.0)
 
@@ -437,6 +444,13 @@ Export the delivered board as one self-contained HTML file (no renderer needed; 
 ```bash
 php bin/console app:design-studio:export app onboarding welcome.html --format=html --theme=ocean
 ```
+
+- `--theme` defaults to the canvas' reference theme (a theme file of its design system too); default file
+  `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused.
+- `<script>` elements are removed unless the canvas runs board scripts. Without board scripts the file starts its
+  `<head>` with a `<meta>` CSP (`DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY`: inline styles,
+  `data:` images, fonts and media only), so handlers and `javascript:` URLs left in the markup never run from disk. A
+  canvas that runs board scripts exports them without it: treat that file as untrusted HTML.
 
 ## Bind the access policy and themes
 
@@ -536,6 +550,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 - [ ] `app:design-studio:show` lists projects and board counts
 - [ ] With thumbnails: renderer config, handler tag, transport, routing, consumers, container rebuilt
 - [ ] Optional bindings registered under the module's service ids
+- [ ] With design systems: `designSystems.php` declares them, the folders are in the image (web and worker)
 
 ## Cross-Reference
 

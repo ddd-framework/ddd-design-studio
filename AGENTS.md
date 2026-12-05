@@ -60,7 +60,8 @@ src/
 +-- Presentation/Api/Admin/DesignStudio/
 |   +-- Traits/              [DesignStudioCanvasesControllerTrait, DesignStudioCommentsControllerTrait,
 |   |                         DesignStudioContentControllerTrait, DesignStudioViewerTrait]
-|   +-- Dtos/                [request and response DTOs of the traits]
+|   +-- Dtos/                [request and response DTOs of the traits; DesignStudioDesignSystemFileContentGetRequestDto
+|   |                         = the design system file route of the content trait]
 +-- Symfony/Commands/DesignStudio/ [DesignStudioCommand (base) + app:design-studio:* commands]
 +-- Modules/DesignStudio/DesignStudioModule.php
 config/app/DesignStudio/     [api, content, designSystems, devices, projects, renderer, retention, statuses, storage]
@@ -85,9 +86,9 @@ application.
 | `DesignDirectoryCanvas`, `DesignDirectoryBoard`, `DesignDirectorySection` | ValueObject | no (file system) | a canvas as read from its folder, with warnings |
 | `DesignStudioOverview`, `DesignStudioCanvasView`, `DesignStudioBoardView`, summaries | ValueObject | no | what the API answers: directory joined with review state and delivery URLs |
 | `DesignTheme` | ValueObject | no | a look offered by the theme provider or a theme file of a design system (`themeId`, `label`, `supportsDark`) |
-| `DesignSystemDefinition` | ValueObject | no (config) | a declared design system: `designSystemKey`, `label`, `folder` |
+| `DesignSystemDefinition`, `DesignSystemDefinitions` | ValueObject, ObjectSet | no (config) | a declared design system: `designSystemKey`, `label`, `folder`; the set of `DesignStudio.designSystems` |
 | `DesignSystemState` | ValueObject | no (file system; a kept manifest) | what a canvas' boards are delivered with: `stylesheets` (cascade order), `referencedFiles` (fonts, images), `themeFiles`, `warnings`; `computeDesignSystemHash()` |
-| `DesignSystemFile`, `DesignSystemThemeFile`, `DesignSystemFileContent` | ValueObject | no | one file of a state (path, blob hash); one theme file (light, dark); one file's bytes with its media type |
+| `DesignSystemFile`, `DesignSystemFiles`, `DesignSystemThemeFile`, `DesignSystemThemeFiles`, `DesignSystemFileContent` | ValueObject, ObjectSet | no | one file of a state (path, blob hash) and the set of them (`getByFilePath()`, `describeVersions()`; a state's stylesheets and referenced files, a theme's files); one theme file (light, dark) and the set of them (`getByThemeId()`); one file's bytes with its media type |
 | `DesignSystemStateReference` | ValueObject | no (a kept JSON object) | dependencies hash → design system state of a thread: `designSystemKey`, `designSystemHash`, `assetsHash`; `computeDependenciesHash()` |
 | `DesignAppliedTheme` | ValueObject | no | the theme a page shows, resolved: `themeReference`, `themeStyle`, `themeHash` (`DesignStudioCanvasViewsService::resolveAppliedTheme()`) |
 | `DesignStudioComment` | Entity | `DesignStudioComments` | thread root or reply; pin `x` / `y`, `isResolved`, `isDecision`, `authorKind`, `snapshotObjectKey`, `lastActivityAt`; the root's state: `contentHash`, `dependenciesHash`, `themeReference`, `themeHash` (`hasBoardChangedSince()`, `hasDependenciesOrThemeChangedSince()`) |
