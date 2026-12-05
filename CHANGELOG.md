@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.5
 
 **A render that runs out of time says where the time went (renderer 1.3.3).**
 
