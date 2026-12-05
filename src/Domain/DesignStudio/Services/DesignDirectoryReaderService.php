@@ -588,6 +588,17 @@ class DesignDirectoryReaderService extends Service
 
     /**
      * @param DesignCanvasDefinition $canvasDefinition
+     * @return bool the canvas folder with its canvas.json is in this checkout (readCanvas() answers an empty canvas
+     *              with a warning otherwise)
+     */
+    public function isCanvasInCheckout(DesignCanvasDefinition $canvasDefinition): bool
+    {
+        $folderPath = $this->getCanvasFolderPath($canvasDefinition);
+        return $folderPath !== null && is_file($folderPath . '/' . static::CANVAS_FILE_NAME);
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
      * @return string|null absolute path of the canvas folder; null when it does not exist in this checkout or resolves
      *                     to a place outside the project root (a symbolic link pointing elsewhere)
      */

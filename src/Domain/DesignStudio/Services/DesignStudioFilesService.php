@@ -11,6 +11,7 @@ use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemFiles;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemState;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemStateReference;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemThemeFiles;
+use DDD\Infrastructure\Base\DateTime\DateTime;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\ObjectStorage\BasicObjectStorage;
@@ -527,7 +528,7 @@ class DesignStudioFilesService extends Service
         if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey)) {
             return null;
         }
-        $objectKey = $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '.png';
+        $objectKey = $this->getThumbnailObjectKey($thumbnailKey);
         // a second attempt (the row could not be written after the upload) does not upload the same picture again
         if (!$objectStorage->objectExists($objectKey)) {
             $objectStorage->putObject($objectKey, $png, 'image/png');
@@ -570,7 +571,7 @@ class DesignStudioFilesService extends Service
         RasterImageDecoder::setOutputFormat($imagick, RasterImageDecoder::FORMAT_PNG);
         $smallPng = $imagick->getImageBlob();
         $imagick->clear();
-        $objectKey = $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-w' . static::SMALL_THUMBNAIL_WIDTH . '.png';
+        $objectKey = $this->getSmallThumbnailObjectKey($thumbnailKey);
         $objectStorage->putObject($objectKey, $smallPng, 'image/png');
         return $objectKey;
     }
@@ -638,6 +639,82 @@ class DesignStudioFilesService extends Service
     public function getPreviewThumbnailObjectKey(string $thumbnailKey, string $extension): string
     {
         return $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-w' . static::PREVIEW_THUMBNAIL_WIDTH . '.' . $extension;
+    }
+
+    /**
+     * @param string $thumbnailKey
+     * @return string `<prefix>/thumbnails/<thumbnailKey>.png`: the full picture
+     */
+    public function getThumbnailObjectKey(string $thumbnailKey): string
+    {
+        return $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '.png';
+    }
+
+    /**
+     * @param string $thumbnailKey
+     * @return string `<prefix>/thumbnails/<thumbnailKey>-w120.png`: the small copy
+     */
+    public function getSmallThumbnailObjectKey(string $thumbnailKey): string
+    {
+        return $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-w' . static::SMALL_THUMBNAIL_WIDTH . '.png';
+    }
+
+    /**
+     * @return bool a thumbnail store is configured
+     * @throws InternalErrorException
+     */
+    public function hasThumbnailStore(): bool
+    {
+        return $this->getThumbnailObjectStorage() !== null;
+    }
+
+    /**
+     * Deletes the pictures of one thumbnail: both possible preview copies (WebP, JPEG), the small copy, then the full
+     * picture. A missing object is no error. The stored keys must be exactly this thumbnail's keys, or nothing is
+     * deleted: a row never removes another thumbnail's picture or a foreign object of a shared store.
+     * @param string $thumbnailKey
+     * @param string $objectKey the row's objectKey (the full picture)
+     * @param string|null $smallObjectKey the row's smallObjectKey (null when the small copy was never recorded; the
+     *                                    small copy's key is deleted anyway)
+     * @return bool false when no store is configured or a stored key is not this thumbnail's (nothing deleted)
+     * @throws InternalErrorException when the store fails; the objects before the failing one are deleted
+     */
+    public function deleteThumbnailObjects(string $thumbnailKey, string $objectKey, ?string $smallObjectKey): bool
+    {
+        $objectStorage = $this->getThumbnailObjectStorage();
+        if (
+            $objectStorage === null
+            || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey)
+            || $objectKey !== $this->getThumbnailObjectKey($thumbnailKey)
+            || ($smallObjectKey !== null && $smallObjectKey !== $this->getSmallThumbnailObjectKey($thumbnailKey))
+        ) {
+            return false;
+        }
+        foreach ([
+            $this->getPreviewThumbnailObjectKey($thumbnailKey, 'webp'),
+            $this->getPreviewThumbnailObjectKey($thumbnailKey, 'jpg'),
+            $this->getSmallThumbnailObjectKey($thumbnailKey),
+            $objectKey,
+        ] as $thumbnailObjectKey) {
+            $objectStorage->deleteObject($thumbnailObjectKey);
+        }
+        return true;
+    }
+
+    /**
+     * When a thumbnail's full picture was stored, as far as the store can tell: only a store with the full
+     * ObjectStorage contract answers a head request; a narrow BasicObjectStorage cannot.
+     * @param string $objectKey a key returned by storeThumbnail()
+     * @return DateTime|null null for a narrow store, a missing object or a key outside the thumbnail area
+     * @throws InternalErrorException when the store fails
+     */
+    public function findThumbnailLastModified(string $objectKey): ?DateTime
+    {
+        $objectStorage = $this->getThumbnailObjectStorage();
+        if (!$objectStorage instanceof ObjectStorage || !preg_match('#^' . preg_quote($this->getKeyPrefix(), '#') . '/thumbnails/[0-9a-f]{64}\.png$#', $objectKey)) {
+            return null;
+        }
+        return $objectStorage->headObject($objectKey)?->lastModified;
     }
 
     /**

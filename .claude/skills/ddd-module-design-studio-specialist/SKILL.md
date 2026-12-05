@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards). Covers canvas.json, board versions, assets images, design systems (shared styles, fonts, theme files, drawn and code components, the runtime), board scripts, responsive boards, the site view, config files, controller traits, content routes, commented states, object storage, renderer and worker, access policy, themes, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, adding photos, running board JavaScript, marking a board responsive, the site view, answering comments as an agent, setting a status, requesting thumbnails, exporting as SVG or HTML, composing boards of components, showing app components, sharing styles (design system), or debugging an empty canvas, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed, a 504 or a 404 on board content."
+description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards). Covers canvas.json, board versions, assets images, design systems (shared styles, fonts, theme files, drawn and code components, the runtime), board scripts, responsive boards, the site view, config files, controller traits, content routes, commented states, object storage, renderer and worker, access policy, themes, board codes, and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding a canvas or photos, running board JavaScript, marking a board responsive, answering comments, setting a status, requesting or pruning thumbnails, exporting SVG or HTML, composing components, showing app components, sharing styles (design system), or debugging old thumbnails piling up, an empty canvas, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed, a 504 or a 404 on board content."
 metadata:
   author: mgamadeus
   version: "0.12.3"
@@ -336,6 +336,12 @@ SVG (renderer job `vector`) or with `--format=html` as one self-contained file (
 component need renderer contract 2. Steps, request statuses, retries, thumbnail keys and the export options:
 [references/thumbnails-and-exports.md](references/thumbnails-and-exports.md).
 
+Old thumbnails are never invalidated; `app:design-studio:prune-thumbnails` (report only; `--delete`, `--graceDays`
+default 7, `--project`, `-v` for the keys) deletes the ones no current board of any canvas shows in any offered theme.
+Run it in the checkout the studio serves: a picture of another checkout on the same database counts as dead here. The
+rule, the grace period (a narrow store cannot tell an object's age: "age unknown", left alone unless `--graceDays=0`)
+and the delete order are in the same reference.
+
 ## Bind the access policy and themes
 
 Subclass, register the subclasses as public services **and** alias the module's service ids to them:
@@ -426,6 +432,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Thumbnails of boards with a code component fail "renderer too old for boards with a runtime" | The renderer does not report contract 2 on `/healthz`: deploy the module's renderer image of this version (or update an own copy, `renderer/README.md`) |
 | A component's image or font is missing | It is referenced as `assets/…` (refused in components) or not as `../images/…` / `../fonts/…`, or the file is missing or outside the allow-list |
 | `app:design-studio:export` fails with `unknown job "vector"` / status 404 | The renderer is older than 1.2.0, or the endpoint does not end in `/thumbnails` (the export replaces that segment by `/vector`) |
+| Thumbnail store keeps growing; `prune-thumbnails` reports only "age unknown" | The thumbnail store has the narrow contract (no head request, so no age): run `--graceDays=0` when no other checkout renders into the same database. A stop with `no <folder>/canvas.json in this checkout`: run it where every configured canvas is deployed |
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
 | Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |
 | `Comment #<id> is not on this canvas` | Wrong project / canvas arguments for that comment id, or the comment was deleted |

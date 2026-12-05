@@ -1110,6 +1110,7 @@ account must pass the access policy. Boards are the files of the checkout the co
 | `app:design-studio:thumbnails` | `project canvas` | `--theme=<reference>`, `--render` | reports how many pictures (fixed boards and device frames of responsive boards) have a thumbnail in the look and the newest render request with its failed pictures; warns when the theme provider answers a different style on each call; `--render` files a request for the missing ones |
 | `app:design-studio:export` | `project canvas board` | `--format=svg\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=html` writes the delivered board (components expanded) as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused) |
 | `app:design-studio:prune` | — | `--dryRun` | deletes expired threads (or reports them) and lists the ones expiring soon |
+| `app:design-studio:prune-thumbnails` | — | `--delete`, `--graceDays=<days>` (default `7`), `--project=<key>`, `-v` | reports the thumbnails nothing shows any more (kept / prunable by reason with the bytes of their full pictures / skipped by the grace period); `--delete` deletes their pictures and rows; `-v` lists each key with its reason and status. Exit code 1 when a delete failed. See "Pruning thumbnails" |
 
 Examples:
 
@@ -1228,6 +1229,59 @@ prune runs without account rights.
 **Thumbnails.** A thumbnail belongs to a board version in a look: its key is the SHA-256 of content hash, theme hash and
 renderer version. A changed board, changed theme CSS or a new renderer version simply has no thumbnail yet; nothing is
 invalidated. Thumbnail rows can be deleted at any time and are rendered again on demand.
+
+### Pruning thumbnails
+
+Nothing invalidates a thumbnail, so every new board version, runtime build, changed asset or design system file,
+changed theme style and new `rendererVersion` leaves the old pictures behind: three objects
+(`thumbnails/<key>.png`, `-w120.png`, `-w640.webp` or `.jpg`) and a row of `DesignStudioThumbnails`.
+`app:design-studio:prune-thumbnails` finds and deletes them (`DesignStudioThumbnailPruneService::pruneThumbnails()`).
+
+```bash
+php bin/console app:design-studio:prune-thumbnails                    # report only (default)
+php bin/console app:design-studio:prune-thumbnails -v                 # … with every key, its reason and status
+php bin/console app:design-studio:prune-thumbnails --delete           # delete pictures and rows past the grace period
+php bin/console app:design-studio:prune-thumbnails --delete --graceDays=0 --project=app
+```
+
+**The rule.** A row is kept when one current picture of any configured canvas of this checkout — a fixed board, a
+responsive board at its own size or one of its device frames — together with the row's own theme hash gives exactly the
+row's key (`DesignStudioThumbnailsService::computeThumbnailKey()`, the function every lookup of the studio uses), and
+that theme hash is one the studio offers: no theme, every theme the provider lists and every theme file of a design
+system, each in light and dark, and every canvas' reference theme. Every other row is prunable, with a reason:
+another renderer version, a board version no canvas has any more, a theme not offered, or a current board version whose
+dependencies (asset files, design system files, components, runtime), device frame or scripts setting changed. The
+theme list is the union over all canvases, so the rule may keep a row too many, never delete a picture a current board
+shows. The comparison costs one hash per row and board version (`DesignStudioThumbnailLiveState`,
+`DesignStudioThumbnailKeySource`); no board document is built and no theme rendered. A provider whose `findThemes()`
+lists only part of its themes without a search text makes the unlisted themes' pictures prunable: they are rendered
+again on demand.
+
+**Guards.**
+
+- **Run it in the checkout the studio serves.** The boards are this checkout's files: a picture another checkout shows
+  (another branch, a deployment behind or ahead) on the same database is not live here. A configured canvas whose
+  `canvas.json` is not in this checkout stops the prune before a row is read (`DesignDirectoryReaderService::isCanvasInCheckout()`).
+- **Grace period** (`--graceDays`, default `DesignStudioThumbnailPruneService::DEFAULT_GRACE_DAYS` = 7): a prunable
+  row whose full picture was stored less than that many days ago is left alone. The age comes from the thumbnail store
+  (`DesignStudioFilesService::findThumbnailLastModified()`, a head request); a store with the narrow
+  `BasicObjectStorage` contract cannot tell it, so its prunable rows are "age unknown" and left alone unless
+  `--graceDays=0`. The row itself has no creation time.
+- Rows stored after the prune started (ids above the highest id at its start) are not looked at.
+- **`--project`**: only rows whose board version is a current board of that project are candidates; whether a row is
+  live is still decided against every project (the same board file may be shown elsewhere). Rows of board versions no
+  current board has are not attributed to any project and are left for a run without `--project`.
+- No renderer configured: the command compares nothing.
+
+**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the preview copies, the small copy, the
+full picture (`DesignStudioFilesService::deleteThumbnailObjects()`, which deletes only the keys of that very thumbnail),
+then the row. A failed object delete keeps the row and is reported with its key; the next run deletes what is left.
+The exit code is then 1. Rows are read and deleted without account rights, as the thread prune does.
+
+**Out of scope.** Objects without a row (an upload whose row was never written) are not found: the studio's store may
+have no listing. Kept board snapshots, asset files, theme styles, design system states and runtime files of commented
+versions (`snapshots/…`) are review state and stay. Render requests and their pictures name boards, not thumbnail
+keys: a pending picture renders its board's current version and needs no handling.
 
 **Render requests: one message per picture.** At most one open request per canvas and theme hash. Filing a request
 lists its pictures — every fixed board and every device frame of a responsive board without a thumbnail, the boards on

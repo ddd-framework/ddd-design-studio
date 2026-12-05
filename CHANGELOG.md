@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+**Pruning thumbnails: `app:design-studio:prune-thumbnails`.**
+
+- **Added: the console command `app:design-studio:prune-thumbnails`** (report only by default; `--delete`,
+  `--graceDays=<days>` default 7, `--project=<key>`, `-v` lists the keys). It removes the thumbnails nothing shows any
+  more: every new board version, runtime build, changed dependency, theme style or `rendererVersion` left its old
+  pictures (three objects and a row) behind, and nothing deleted them. Exit code 1 when a delete failed.
+- **The rule:** a row is kept when one current picture of any configured canvas (board, responsive board, device frame)
+  with the row's own theme hash gives exactly its key (`DesignStudioThumbnailsService::computeThumbnailKey()`), and the
+  theme hash is one the studio offers (no theme, every listed provider theme and design system theme file in light and
+  dark, every canvas' reference theme, as a union over all canvases). Everything else is prunable with a reason
+  (renderer version, board version gone, theme not offered, dependencies / frame / scripts changed). Keys are compared,
+  no document is built. A canvas whose `canvas.json` is missing from the checkout stops the prune; rows stored after it
+  started are not looked at; `--project` limits the candidates, never the liveness check.
+- **Grace period:** a prunable row whose full picture is younger than `--graceDays` is left alone. The age comes from a
+  head request of the thumbnail store; a store with the narrow `BasicObjectStorage` contract cannot answer it, so its
+  rows count as "age unknown" and are left alone unless `--graceDays=0`.
+- **Deleting:** previews, small copy, full picture (only the keys of that thumbnail), then the row; a failed object
+  delete keeps the row and is reported, the next run deletes the rest.
+- **New:** `DesignStudioThumbnailPruneService` (`pruneThumbnails()`, `findPruneReason()`, `buildLiveState()`),
+  value objects `DesignStudioThumbnailLiveState`, `DesignStudioThumbnailKeySource(s)`,
+  `DesignStudioThumbnailPruneCandidate(s)`, `DesignStudioThumbnailPruneReport` (`Entities/Thumbnails/Pruning/`);
+  `DesignStudioThumbnailsService::findMaximumThumbnailId()`, `findThumbnailsAfterId()`,
+  `deleteThumbnailWithPictures()` (protected seam `deleteThumbnailRow()`); `DesignStudioFilesService::getThumbnailObjectKey()`,
+  `getSmallThumbnailObjectKey()`, `hasThumbnailStore()`, `deleteThumbnailObjects()`, `findThumbnailLastModified()`;
+  `DesignDirectoryReaderService::isCanvasInCheckout()`. `storeThumbnail()` and `storeSmallThumbnail()` build their keys
+  through the two new getters (same keys as before).
+- **No schema change, no new dependency, no config key.** Nothing changes for an application that does not run the
+  command.
+
+
 ## 0.12.3
 
 **Renderer 1.3.2: a job that runs out of time says what it waited for.**

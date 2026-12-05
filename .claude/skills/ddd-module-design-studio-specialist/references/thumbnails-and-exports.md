@@ -94,6 +94,26 @@ renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invali
 such a board) and overrides `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` to change the document
 (`readBoardContentForRender()` / `applyDesignSystemForRender()` no longer do).
 
+## Prune old thumbnails
+
+```bash
+php bin/console app:design-studio:prune-thumbnails -v                         # report: kept, prunable by reason (bytes), skipped by the grace period
+php bin/console app:design-studio:prune-thumbnails --delete                   # pictures (previews, small, full), then the row
+php bin/console app:design-studio:prune-thumbnails --delete --graceDays=0 --project=app
+```
+
+- **Kept:** a row whose key one current picture (board, responsive board, device frame) of any configured canvas
+  reproduces with the row's own theme hash (`DesignStudioThumbnailsService::computeThumbnailKey()`), when that theme
+  hash is offered (no theme, every listed provider theme and design system theme file in light and dark, every
+  canvas' reference theme; union over all canvases). Everything else is prunable: other renderer version, board version
+  gone, theme not offered, dependencies / frame / scripts changed (a new runtime build). Only keys are compared.
+- **Guards:** a configured canvas missing from the checkout stops the prune; rows stored after it started are not read;
+  `--graceDays` (default 7) leaves young pictures alone, and pictures of unknown age (a store with the narrow
+  contract of put, get, delete and exists cannot answer a head request); `--project` limits the candidates, not the liveness
+  check. Run it in the checkout the studio serves.
+- **Deleting:** a failed object delete keeps the row (reported, exit code 1); the next run deletes the rest. Objects
+  without a row and the `snapshots/` of commented versions are out of scope.
+
 ## Export a board as SVG (renderer 1.2.0)
 
 ```bash

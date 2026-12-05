@@ -56,6 +56,8 @@ src/
 |   |   +-- Comments/        [DesignStudioComment(s) -- Entity]
 |   |   +-- BoardStatuses/   [DesignStudioBoardStatus(es) -- Entity]
 |   |   +-- Thumbnails/      [DesignStudioThumbnail(s) -- Entity; DesignBoardRenderedThumbnails -- Argus-loaded ValueObject]
+|   |       +-- Pruning/     [DesignStudioThumbnailLiveState, DesignStudioThumbnailKeySource(s), DesignStudioThumbnailPruneCandidate(s),
+|   |       |                 DesignStudioThumbnailPruneReport -- ValueObject, ObjectSet]
 |   |       +-- RenderRequests/ [DesignStudioThumbnailRenderRequest(s) -- Entity]
 |   +-- Repo/
 |   |   +-- DB/              [DB* repos + DB*Model per entity; DesignStudioRightsTrait]
@@ -111,6 +113,8 @@ application.
 | `DesignStudioThumbnailRenderRequest` | Entity | `DesignStudioThumbnailRenderRequests` | order to render the missing thumbnails of a canvas in a look; `STATUS_*`, `attempts`, `lastError`, `renderedThumbnailCount`, `failedBoards` (`getFailedBoards()`) |
 | `DesignStudioThumbnailRenderPicture` | Entity | `DesignStudioThumbnailRenderPictures` | one picture of a request (board or device frame): `renderTargetKey`, `position`, `status` QUEUED → DONE / FAILED / SKIPPED (exactly once), `attempts`, `lastError`; unique on request and render target |
 | `DesignStudioThumbnailRenderFailure(s)` | ValueObject | no (lines of `failedBoards`) | a picture a request could not produce: render target key, board version, error |
+| `DesignStudioThumbnailLiveState`, `DesignStudioThumbnailKeySource(s)` | ValueObject, ObjectSet | no | what the studio can show now: the key parts of every current picture (board version, dependencies hash, frame width, scripts) by board version, and every offered theme hash (the prune's comparison) |
+| `DesignStudioThumbnailPruneCandidate(s)`, `DesignStudioThumbnailPruneReport` | ValueObject, ObjectSet | no | a row no current picture resolves to (`REASON_*`, `STATUS_*`, bytes, age, error) and the outcome of one prune |
 | `DesignBoardRenderedThumbnails` | ValueObject | no (Argus, uncached) | one render call: HTML and theme in, PNG or failure out; `isFinalFailure` (a renderer without contract 2 for a board with a runtime: never retried, never stored) |
 
 `DesignStudioComment`, `DesignStudioBoardStatus` and `DesignStudioThumbnailRenderRequest` use `ChangeHistoryTrait`;
@@ -131,14 +135,15 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 | `DesignRendererRuntimeClientService` | renderer contract 2 for boards with a runtime only: `findRuntimeSupportProblem()` (health, cached), `renderThumbnail()`, `exportVector()`; 409 → streamed `PUT /runtime-files/<sha256>` → one retry; no redirects followed. Its protected seams `sendRuntimeJob()` and `sendRequest()` return a `DesignRendererAnswer`. Plain boards keep the Argus classes |
 | `DesignCanvasThemesService` | themes of a canvas: provider themes, then the design system's theme files (`findThemesForCanvas()`, `hasThemes()`, `getThemeStyleForCanvas()`, `isThemeStyleStable()`, `findThemeIdCollisions()`); the theme state of a canvas (`resolveThemeForCanvas()`, `computeThemeHashForCanvas()`, static `computeThemeHashOfFiles()`, `findThemeFilesForCanvas()`, `findThemeFileWarnings()`); a canvas without a design system answers the provider's |
 | `DesignBoardCodesService` | board codes (`APP ONB-W2`): `deriveBoardPart()`, `assignCodes()` (called by the reader), `findBoardByCode()`, static `normalizeCode()` / `codeMatches()` |
-| `DesignDirectoryReaderService` | reads a canvas folder: `readCanvas()`, `readBoardContent()`, `isBoardKeyOfCanvas()`, static `computeContentHash()`; per-folder hash cache validated by mtime and size |
+| `DesignDirectoryReaderService` | reads a canvas folder: `readCanvas()`, `isCanvasInCheckout()`, `readBoardContent()`, `isBoardKeyOfCanvas()`, static `computeContentHash()`; per-folder hash cache validated by mtime and size |
 | `DesignStudioCanvasViewsService` | joins directory and review state: `getOverview()`, `getCanvasView()`, `getRevision()`, `resolveAppliedTheme()`, `getCanvasDefinition()` / `getDirectoryBoard()` (both throw `NotFoundException`), `getContentBasePath()` |
 | `DesignStudioCommentsService` (EntitiesService) | threads: `findForCanvas()`, `createThread()`, `reply()`, `changeComment()`, `resolveThread()`, `reopenThread()`, `keepThread()`, `deleteComment()`, `getCanvasFingerprint()`; retention: `findExpiringThreads()`, `pruneExpiredThreads()`, `pruneExpiredThreadsIfDue()` |
 | `DesignStudioBoardStatusesService` (EntitiesService) | `getStatuses()`, `findForCanvas()`, `findForBoard()`, `setStatus()` |
-| `DesignStudioThumbnailsService` (EntitiesService) | `isRendererEnabled()`, `getRendererVersion()`, `computeThumbnailKey()`, `findForBoards()`, `findBoardsWithoutThumbnail()`, `storeThumbnail()`, `getThumbnailContent()` |
+| `DesignStudioThumbnailsService` (EntitiesService) | `isRendererEnabled()`, `getRendererVersion()`, `computeThumbnailKey()`, `findForBoards()`, `findBoardsWithoutThumbnail()`, `storeThumbnail()`, `getThumbnailContent()`; for the prune `findMaximumThumbnailId()`, `findThumbnailsAfterId()`, `deleteThumbnailWithPictures()` |
+| `DesignStudioThumbnailPruneService` | `pruneThumbnails()` (`app:design-studio:prune-thumbnails`): `buildLiveState()` from every configured canvas and every offered theme, `findPruneReason()` per row, grace period from the store's object age, deletion through `DesignStudioThumbnailsService::deleteThumbnailWithPictures()` |
 | `DesignStudioThumbnailRenderRequestsService` (EntitiesService) | `requestRendering()` (lists the pictures, one message each), `findLatestRequest()`, `processPicture()` (the Messenger job; `startRender()` answers `?DesignBoardRenderedThumbnails`, builds the document through `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` and sends a board with a runtime through `DesignRendererRuntimeClientService`), `convertShardRunToPictureMessages()` (deprecated 0.8 messages), retry delays (`computeRetryDelaySeconds()`), closing (`closeRequest()`), stall detection |
 | `DesignStudioThumbnailRenderPicturesService` (EntitiesService) | `createPictures()`, `findPicture()`, `findQueuedPictures()`, `finishPicture()` (compare-and-set), `recordFailedTry()`, `findPictureCounts()` |
-| `DesignStudioFilesService` | object storage: snapshots (`storeSnapshot()`, `readSnapshot()`, `deleteSnapshot()`, `getSnapshotObjectKey()`), asset files and manifests per version or state (`storeAssetSnapshot()`, `storeAssetManifest()` / `readAssetManifest()` / `deleteAssetManifest()` with an optional dependencies hash), theme styles (`storeThemeSnapshot()`, `readThemeSnapshot()`), runtime files (`storeRuntimeSnapshotFromFile()`, `saveRuntimeSnapshotToFile()`, `getRuntimeSnapshotObjectKey()`: `snapshots/runtime/<sha256>`) and thumbnails (`storeThumbnail()`, `storeSmallThumbnail()`, `readThumbnail()`); answers `null` without a configured store |
+| `DesignStudioFilesService` | object storage: snapshots (`storeSnapshot()`, `readSnapshot()`, `deleteSnapshot()`, `getSnapshotObjectKey()`), asset files and manifests per version or state (`storeAssetSnapshot()`, `storeAssetManifest()` / `readAssetManifest()` / `deleteAssetManifest()` with an optional dependencies hash), theme styles (`storeThemeSnapshot()`, `readThemeSnapshot()`), runtime files (`storeRuntimeSnapshotFromFile()`, `saveRuntimeSnapshotToFile()`, `getRuntimeSnapshotObjectKey()`: `snapshots/runtime/<sha256>`) and thumbnails (`storeThumbnail()`, `storeSmallThumbnail()`, `readThumbnail()`; for the prune `getThumbnailObjectKey()`, `getSmallThumbnailObjectKey()`, `hasThumbnailStore()`, `deleteThumbnailObjects()`, `findThumbnailLastModified()`); answers `null` without a configured store |
 | `DesignBoardContentService` | delivery: `createContentToken()`, `authenticateContentToken()`, `getBoardHtml()`, `getBoardHtmlForSandbox()`, `getThemeStyleForBoardState()`, static `removeScripts()` / `applyTheme()` |
 | `DesignAccessPolicyService` | extension point: `canView()`, `canComment()`, `canSetStatus()`, `canDecide()`, `getAccountDisplayName()` |
 | `DesignThemeProviderService` | extension point: `findThemes()`, `getTheme()`, `getThemeStyle()`; fixed helpers `getThemeStyleForReference()`, static `computeThemeHash()`; a reference is parsed by `DesignThemeReference::fromString()` |
@@ -228,6 +233,11 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
   `DesignSystemResolvedStateTest`).
 - **Thumbnail key:** `sha256(contentHash:themeHash:rendererVersion[:dependenciesHash][:frame-<width>:full-page][:scripts])`. Nothing is invalidated; a changed input has no
   thumbnail yet.
+- **Thumbnail prune:** a row is live only when a current picture of any configured canvas with the row's own theme
+  hash reproduces its key through `computeThumbnailKey()` and the theme hash is offered (union over all canvases). Any
+  new input of the thumbnail key must reach `DesignStudioThumbnailKeySource` and `buildLiveState()` in the same change,
+  or the prune deletes live pictures. A canvas missing from the checkout stops the prune; objects are deleted before
+  the row, and only the thumbnail's own keys (`DesignStudioFilesService::deleteThumbnailObjects()`).
 - **Render request:** `requestRendering()` writes one `DesignStudioThumbnailRenderPicture` per missing picture (boards
   on screen first) and dispatches one `RenderDesignStudioThumbnailMessage` each; parallelism = consumer processes.
   `processPicture()` re-reads the directory, renders the picture's current version, and never throws for the picture:

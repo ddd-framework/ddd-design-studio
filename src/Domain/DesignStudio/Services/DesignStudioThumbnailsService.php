@@ -17,6 +17,8 @@ use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Untrusted\RasterImageDecoder;
 use Doctrine\ORM\Exception\ORMException;
+use Doctrine\ORM\NonUniqueResultException;
+use Doctrine\ORM\NoResultException;
 use Doctrine\ORM\OptimisticLockException;
 use ImagickException;
 use Psr\Cache\InvalidArgumentException;
@@ -27,7 +29,9 @@ use Throwable;
  * Rendered pictures of boards. Only used when the renderer is switched on (config `DesignStudio.renderer.enabled`);
  * without it the studio shows no thumbnails and nothing here is called. A thumbnail belongs to a board version in a
  * look, not to a board: its key is derived from the board's content hash, the theme hash and the renderer version, so
- * nothing has to be invalidated — a changed board simply has no thumbnail yet.
+ * nothing has to be invalidated — a changed board simply has no thumbnail yet. The rows of old versions stay until
+ * DesignStudioThumbnailPruneService removes them (findMaximumThumbnailId(), findThumbnailsAfterId(),
+ * deleteThumbnailWithPictures()).
  *
  * @method DesignStudioThumbnail find(int|string|null $entityId, bool $useEntityRegistrCache = true)
  * @method DesignStudioThumbnails findAll(?int $offset = null, $limit = null, bool $useEntityRegistrCache = true)
@@ -149,6 +153,97 @@ class DesignStudioThumbnailsService extends EntitiesService
         $alias = $repoClass::getBaseModelAlias();
         $queryBuilder->andWhere("$alias.thumbnailKey = :thumbnailKey")->setParameter('thumbnailKey', $thumbnailKey);
         return $repoClass->find($queryBuilder, false);
+    }
+
+    /**
+     * @return int the highest id of a thumbnail row, 0 without rows
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws NoResultException
+     * @throws NonUniqueResultException
+     * @throws ReflectionException
+     */
+    public function findMaximumThumbnailId(): int
+    {
+        $repoClass = $this->getEntitySetRepoClassInstance();
+        $queryBuilder = $repoClass::createQueryBuilder(true);
+        $alias = $repoClass::getBaseModelAlias();
+        $queryBuilder->select("MAX($alias.id)");
+        return (int)$queryBuilder->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * One page of thumbnail rows in id order, for a pass over all of them.
+     * @param int $afterId rows with a higher id
+     * @param int $maximumId rows up to this id (rows stored after a pass started are left out)
+     * @param int $limit
+     * @return DesignStudioThumbnails
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws ReflectionException
+     */
+    public function findThumbnailsAfterId(int $afterId, int $maximumId, int $limit): DesignStudioThumbnails
+    {
+        $repoClass = $this->getEntitySetRepoClassInstance();
+        $queryBuilder = $repoClass::createQueryBuilder(true);
+        $alias = $repoClass::getBaseModelAlias();
+        $queryBuilder->andWhere("$alias.id > :afterId")
+            ->andWhere("$alias.id <= :maximumId")
+            ->setParameter('afterId', $afterId)
+            ->setParameter('maximumId', $maximumId)
+            ->addOrderBy("$alias.id", 'ASC')
+            ->setMaxResults($limit);
+        return $repoClass->find($queryBuilder, false) ?? new DesignStudioThumbnails();
+    }
+
+    /**
+     * Deletes a thumbnail: its pictures first (DesignStudioFilesService::deleteThumbnailObjects(): previews, small copy,
+     * full picture), then its row. When a picture cannot be deleted the row stays, so a later run finds it again; the
+     * exception says which state is left.
+     * @param DesignStudioThumbnail $designStudioThumbnail
+     * @return void
+     * @throws InternalErrorException a picture or the row could not be deleted, or no picture was deleted (no store, or
+     *                                a stored key that is not this thumbnail's)
+     */
+    public function deleteThumbnailWithPictures(DesignStudioThumbnail $designStudioThumbnail): void
+    {
+        /** @var DesignStudioFilesService $designStudioFilesService */
+        $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
+        $thumbnailKey = (string)($designStudioThumbnail->thumbnailKey ?? '');
+        try {
+            $isDeleted = $designStudioFilesService->deleteThumbnailObjects(
+                $thumbnailKey,
+                (string)($designStudioThumbnail->objectKey ?? ''),
+                $designStudioThumbnail->smallObjectKey ?? null
+            );
+        } catch (Throwable $throwable) {
+            throw new InternalErrorException("Thumbnail $thumbnailKey: its pictures were not all deleted, the row is kept (a later run deletes the rest): " . $throwable->getMessage());
+        }
+        if (!$isDeleted) {
+            throw new InternalErrorException("Thumbnail $thumbnailKey: nothing deleted, no thumbnail store is configured or the row's object keys are not this thumbnail's");
+        }
+        try {
+            $this->deleteThumbnailRow($designStudioThumbnail);
+        } catch (Throwable $throwable) {
+            throw new InternalErrorException("Thumbnail $thumbnailKey: its pictures are deleted, the row is not (a later run deletes it): " . $throwable->getMessage());
+        }
+    }
+
+    /**
+     * @param DesignStudioThumbnail $designStudioThumbnail
+     * @return void
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws ORMException
+     * @throws OptimisticLockException
+     * @throws ReflectionException
+     */
+    protected function deleteThumbnailRow(DesignStudioThumbnail $designStudioThumbnail): void
+    {
+        $this->delete($designStudioThumbnail);
     }
 
     /**
