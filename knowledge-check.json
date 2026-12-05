@@ -1,5 +1,8 @@
 {
     "consistencyExceptions": [
+        {"pattern": "WebSocket", "reason": "a browser API a runtime cannot reach in the board frame, named in the runtime section; not a symbol of the package"},
+        {"pattern": "EventSource", "reason": "a browser API a runtime cannot reach in the board frame, named in the runtime section; not a symbol of the package"},
+        {"pattern": "DocumentFragment", "reason": "the DOM type of the slot content the loader passes to mount(), named in the runtime contract; not a symbol of the package"},
         {"pattern": "IntersectionObserver", "reason": "a browser API a board script may use, named in the board scripts section; not a symbol of the package"},
         {"pattern": "Card*", "reason": "UI slot keys of DesignStudioComponents (web/src/provider/types.ts) the application fills with its own primitives; properties, not declared symbols"},
         {"pattern": "Dialog*", "reason": "UI slot keys of DesignStudioComponents the application fills with its own primitives"},

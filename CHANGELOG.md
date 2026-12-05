@@ -14,7 +14,7 @@
   `components/<name>.proposal.html` is a proposed new design, used only with `version="proposal"`. Names follow the
   theme file rule. Every other entry of `components/` (also `<name>.json`) is a warning of the design system.
   `components` is no longer one of the ignored later-version names (`DesignSystemReaderService::LATER_VERSION_NAMES`
-  is `runtime`, `tokens`).
+  is `runtime`, `tokens` here; with the runtime folder below it is `tokens` only).
 - **The tag.** `<design-component name="…" variant="…" version="proposal">`: children fill the default slot, a child
   element with a quoted `slot="…"` (read like the tag's attributes) fills that slot (the attribute is removed); `example` and `props` are ignored with a warning
   on a drawn component; self-closing tags are empty elements. Nothing is evaluated. Components nest; a cycle is

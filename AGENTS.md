@@ -3,9 +3,9 @@
 Design review studio for the `mgamadeus/ddd` framework -- shows the design boards of a checkout on a canvas, with
 comment threads, review statuses, decisions and optional thumbnails.
 
-**Package:** `mgamadeus/ddd-design-studio` (v0.2.x); frontend: npm `@mgamadeus/ddd-design-studio` in `web/` (same version)
+**Package:** `mgamadeus/ddd-design-studio` (v0.x); frontend: npm `@mgamadeus/ddd-design-studio` in `web/` (same version)
 **Namespace:** `DDD\`
-**Depends on:** `mgamadeus/ddd` (^3.15.3), `mgamadeus/ddd-argus` (^1.3.3)
+**Depends on:** `mgamadeus/ddd` (^3.40.1), `mgamadeus/ddd-argus` (^1.7.0)
 
 > **This module follows all DDD Core conventions.**
 > For base patterns, see vendor/mgamadeus/ddd/AGENTS.md and skills in vendor/mgamadeus/ddd.
@@ -49,8 +49,10 @@ src/
 |   |   +-- DesignSystems/   [DesignSystemDefinition(s), DesignSystemFile(s), DesignSystemThemeFile(s),
 |   |   |                     DesignSystemFileContent, DesignSystemState, DesignSystemStateReference -- ValueObject]
 |   |   +-- Components/      [DesignComponent(s), DesignComponentLibrary, DesignComponentDefinition, DesignComponentTag(s),
-|   |   |                     DesignComponentExpansion, DesignComponentProblem(s), DesignBoardComponentSummary -- ValueObject]
-|   |   +-- Runtime/         [DesignRuntime, DesignRuntimeFile(s), DesignRuntimeDocument, DesignRuntimeDocumentParts -- ValueObject]
+|   |   |                     DesignComponentExpansion, DesignComponentProblem(s), DesignBoardComponentSummary,
+|   |   |                     DesignMarkupRange, DesignMarkupAttribute(s), DesignSlotFilling -- ValueObject]
+|   |   +-- Runtime/         [DesignRuntime, DesignRuntimeFile(s), DesignRuntimeDocument, DesignRuntimeDocumentParts,
+|   |   |                     DesignRendererAnswer -- ValueObject]
 |   |   +-- Comments/        [DesignStudioComment(s) -- Entity]
 |   |   +-- BoardStatuses/   [DesignStudioBoardStatus(es) -- Entity]
 |   |   +-- Thumbnails/      [DesignStudioThumbnail(s) -- Entity; DesignBoardRenderedThumbnails -- Argus-loaded ValueObject]
@@ -64,7 +66,8 @@ src/
 |   +-- Traits/              [DesignStudioCanvasesControllerTrait, DesignStudioCommentsControllerTrait,
 |   |                         DesignStudioContentControllerTrait, DesignStudioViewerTrait]
 |   +-- Dtos/                [request and response DTOs of the traits; DesignStudioDesignSystemFileContentGetRequestDto
-|   |                         = the design system file route of the content trait]
+|   |                         = the design system file route of the content trait; DesignStudioRuntimeFileContentGetRequestDto
+|   |                         and DesignStudioRuntimeFileResponseDto = its runtime route (getRuntimeFile())]
 +-- Symfony/Commands/DesignStudio/ [DesignStudioCommand (base) + app:design-studio:* commands]
 +-- Modules/DesignStudio/DesignStudioModule.php
 config/app/DesignStudio/     [api, content, designSystems, devices, projects, renderer, retention, statuses, storage]
@@ -93,11 +96,13 @@ application.
 | `DesignSystemState` | ValueObject | no (file system; a kept manifest) | what a canvas' boards are delivered with: `stylesheets` (cascade order), `referencedFiles` (fonts, images), `themeFiles`, `warnings`; `computeDesignSystemHash()` |
 | `DesignSystemFile`, `DesignSystemFiles`, `DesignSystemThemeFile`, `DesignSystemThemeFiles`, `DesignSystemFileContent` | ValueObject, ObjectSet | no | one file of a state (path, blob hash) and the set of them (`getByFilePath()`, `describeVersions()`; a state's stylesheets and referenced files, a theme's files); one theme file (light, dark) and the set of them (`getByThemeId()`); one file's bytes with its media type |
 | `DesignSystemStateReference` | ValueObject | no (a kept JSON object) | dependencies hash → design system state of a thread: `designSystemKey`, `designSystemHash`, `assetsHash`, `componentFiles` (a board that uses components); `computeDependenciesHash()` |
-| `DesignComponent(s)`, `DesignComponentLibrary` | ValueObject | no (file system) | the drawn components of a design system (`components/<name>.html`, `.proposal.html`): name, label, kind, variants, slots, proposal; the folder's warnings; `DesignStudioCanvasView::$components` |
+| `DesignComponent`, `DesignComponents`, `DesignComponentLibrary` | ValueObject, ObjectSet | no (file system) | the components of a design system (`components/<name>.html`, `.proposal.html`, and the code components of the manifest): name, label, kind, variants, slots, proposal, examples, source reference; the set (`getByComponentName()`, `getComponentNames()`); the folder's warnings; `DesignStudioCanvasView::$components` |
 | `DesignComponentDefinition` | ValueObject | no | one version of a component file, parsed and made safe (templates per variant, style, slots, used components, referenced files, warnings) |
-| `DesignComponentTag(s)` | ValueObject | no | one tag found by the tokenizer: byte offsets and strict attributes |
-| `DesignComponentExpansion`, `DesignComponentProblem(s)` | ValueObject | no | one expansion of a board (input, expanded HTML, component styles, problems, `usesRuntime`, the runtime used); a problem: board, component, reason key, message |
-| `DesignRuntime`, `DesignRuntimeFile(s)` | ValueObject | no (file system; kept copies by sha256) | the runtime of a design system's code components: availability, contract, manifest hash, files (script/style, sha256, size), code components, warnings; `getStateFiles()` = the `runtime/…` entries of the dependencies hash |
+| `DesignComponentTag`, `DesignComponentTags` | ValueObject, ObjectSet | no | one tag found by the tokenizer: byte offsets and strict attributes; the tags of a markup in order |
+| `DesignMarkupRange`, `DesignMarkupAttribute`, `DesignMarkupAttributes`, `DesignSlotFilling` | ValueObject, ObjectSet | no (tokenizer internals) | a byte range of a markup (`fromOffsets()`, e.g. a matching end tag); one strict attribute with its offset and length; the attributes of a tag in order (`getFirstByAttributeName()`, `readLength`); a template's markup with slot placeholders and the content each stands for |
+| `DesignComponentExpansion`, `DesignComponentProblem`, `DesignComponentProblems` | ValueObject, ObjectSet | no | one expansion of a board (input, expanded HTML, component styles, problems, `usesRuntime`, the runtime used); a problem: board, component, reason key, message; the set (`describeMessages()`) |
+| `DesignRuntime`, `DesignRuntimeFile`, `DesignRuntimeFiles` | ValueObject, ObjectSet | no (file system; kept copies by sha256) | the runtime of a design system's code components: availability, contract, manifest hash, `files` (script/style, sha256, size), `codeComponents` (a `DesignComponents` set, `getCodeComponents()` answers an empty one without a runtime), warnings; `getStateFiles()` = the `runtime/…` entries of the dependencies hash; the file set: `getByFileName()`, `getFilesOfKind()` (a `DesignRuntimeFiles` of scripts or styles in manifest order), `computeTotalBytes()` |
+| `DesignRendererAnswer` | ValueObject | no | one answer of the renderer to the runtime client: status code, body, decoded JSON `data`, `failureReason` (`fromResponse()`, `fromFailure()`); what the protected seams `sendRequest()` / `sendRuntimeJob()` of `DesignRendererRuntimeClientService` return |
 | `DesignRuntimeDocument`, `DesignRuntimeDocumentParts` | ValueObject | no | a document built for a delivery mode (browser, renderer, inline) with its runtime and the CSP hashes of its inline scripts |
 | `DesignAppliedTheme` | ValueObject | no | the theme a page shows, resolved: `themeReference`, `themeStyle`, `themeHash` (`DesignStudioCanvasViewsService::resolveAppliedTheme()`) |
 | `DesignStudioComment` | Entity | `DesignStudioComments` | thread root or reply; pin `x` / `y`, `isResolved`, `isDecision`, `authorKind`, `snapshotObjectKey`, `lastActivityAt`; the root's state: `contentHash`, `dependenciesHash`, `themeReference`, `themeHash` (`hasBoardChangedSince()`, `hasDependenciesOrThemeChangedSince()`) |
@@ -106,7 +111,7 @@ application.
 | `DesignStudioThumbnailRenderRequest` | Entity | `DesignStudioThumbnailRenderRequests` | order to render the missing thumbnails of a canvas in a look; `STATUS_*`, `attempts`, `lastError`, `renderedThumbnailCount`, `failedBoards` (`getFailedBoards()`) |
 | `DesignStudioThumbnailRenderPicture` | Entity | `DesignStudioThumbnailRenderPictures` | one picture of a request (board or device frame): `renderTargetKey`, `position`, `status` QUEUED → DONE / FAILED / SKIPPED (exactly once), `attempts`, `lastError`; unique on request and render target |
 | `DesignStudioThumbnailRenderFailure(s)` | ValueObject | no (lines of `failedBoards`) | a picture a request could not produce: render target key, board version, error |
-| `DesignBoardRenderedThumbnails` | ValueObject | no (Argus, uncached) | one render call: HTML and theme in, PNG or failure out |
+| `DesignBoardRenderedThumbnails` | ValueObject | no (Argus, uncached) | one render call: HTML and theme in, PNG or failure out; `isFinalFailure` (a renderer without contract 2 for a board with a runtime: never retried, never stored) |
 
 `DesignStudioComment`, `DesignStudioBoardStatus` and `DesignStudioThumbnailRenderRequest` use `ChangeHistoryTrait`;
 `DesignStudioThumbnail` does not.
@@ -119,11 +124,11 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 |---------|----------------|
 | `DesignProjectDefinitionsService` | reads and validates `DesignStudio.projects` (`KEY_PATTERN`, folder rules, project / canvas `code` by `CODE_PATTERN`, unique code prefixes); `getProjectDefinitions()`, `getProjectDefinition()`, `getCanvasDefinition()` |
 | `DesignSystemDefinitionsService` | reads and validates `DesignStudio.designSystems` (`getDesignSystemDefinitions()`, `getDesignSystemDefinition()`; key and folder rules of canvases) |
-| `DesignSystemReaderService` | reads a design system folder: `readDesignSystemState()`, `readFileContent()` (checkout, else a kept blob by hash), `getThemeFileStyle()`; static path rules (`isValidDesignSystemFilePath()`, `getMediaTypeOfFile()`), `findReferencedFilePaths()`, `replaceFileReferences()`, `escapeForStyleElement()` |
+| `DesignSystemReaderService` | reads a design system folder (`LATER_VERSION_NAMES`: entries ignored without a warning, now only `tokens`): `readDesignSystemState()`, `readFileContent()` (checkout, else a kept blob by hash), `getThemeFileStyle()`; static path rules (`isValidDesignSystemFilePath()`, `getMediaTypeOfFile()`), `findReferencedFilePaths()`, `replaceFileReferences()`, `escapeForStyleElement()` |
 | `DesignSystemDeliveryService` | delivers a canvas' design system: `readDesignSystemStateOfCanvas()`, `computeDependenciesHash()` (with a board's component files), the element for the browser (`buildDesignSystemStyleForBrowser()`) and for documents (`buildDesignSystemStyleForDocument()`, `applyDesignSystemToDocument()`, `inlineThemeStyleForDocument()`), `rewriteFileReferencesToContentRoute()`; a theme's files (`readThemeFiles()`, `rewriteThemeFileReferencesToContentRoute()`, `storeThemeFileSnapshots()`), kept states (`storeDesignSystemSnapshot()`, `readKeptDesignSystemState()`, `findDesignSystemStateByHash()`, `findDesignSystemStateForBoardState()`, `findComponentFilesForBoardState()`) |
-| `DesignComponentsService` | drawn components: the tokenizer (`findTags()`, `findComponentFilePathsOfMarkup()`, `usesComponentTags()`), the folder (`readComponentLibrary()`, `describeComponents()`), the expansion (`expandBoardHtml()`; marked boxes `buildProblemBox()`), the state (`findComponentFilesOfBoard()`, `storeComponentFileSnapshots()`, `readComponentFileContent()`), canvas warnings (`findComponentWarningsOfCanvas()`), limits (`getMaximumBytes()` / `Depth()` / `Uses()`); code components: `findCodeComponents()` (the manifest's) and `expandCodeComponentTag()` (the mount point, checked against the manifest) |
+| `DesignComponentsService` | drawn components: the tokenizer (`findTags()`, `findComponentFilePathsOfMarkup()`, `usesComponentTags()`), the folder (`readComponentLibrary()`, `describeComponents()`), the expansion (`expandBoardHtml()`; marked boxes `buildProblemBox()`), the state (`findComponentFilesOfBoard()`, `storeComponentFileSnapshots()`, `readComponentFileContent()`), canvas warnings (`findComponentWarningsOfCanvas()`), limits (`getMaximumBytes()`, `getMaximumDepth()`, `getMaximumUses()`, `getMaximumOutputBytes()`); the cached canvas summary of a board (`findBoardComponentSummary()`); `findCommentEnd()`; code components: `findCodeComponents()` (the manifest's) and `expandCodeComponentTag()` (the mount point, checked against the manifest) |
 | `DesignRuntimeService` | the runtime of code components: `readRuntime()` (manifest, ContainedPath, limits, one warning per problem; cached by the folder's file stats), `readRuntimeForState()` (kept versions), `storeRuntimeSnapshots()`, `findDeliverableFile()`, `buildDocumentParts()` / `insertDocumentParts()` (browser, renderer, inline), `buildRenderJobRuntime()`, the loader (`getLoaderScript()`, `computeScriptHashSource()`) and the limit getters |
-| `DesignRendererRuntimeClientService` | renderer contract 2 for boards with a runtime only: `findRuntimeSupportProblem()` (health, cached), `renderThumbnail()`, `exportVector()`; 409 → streamed `PUT /runtime-files/<sha256>` → one retry. Plain boards keep the Argus classes |
+| `DesignRendererRuntimeClientService` | renderer contract 2 for boards with a runtime only: `findRuntimeSupportProblem()` (health, cached), `renderThumbnail()`, `exportVector()`; 409 → streamed `PUT /runtime-files/<sha256>` → one retry; no redirects followed. Its protected seams `sendRuntimeJob()` and `sendRequest()` return a `DesignRendererAnswer`. Plain boards keep the Argus classes |
 | `DesignCanvasThemesService` | themes of a canvas: provider themes, then the design system's theme files (`findThemesForCanvas()`, `hasThemes()`, `getThemeStyleForCanvas()`, `isThemeStyleStable()`, `findThemeIdCollisions()`); the theme state of a canvas (`resolveThemeForCanvas()`, `computeThemeHashForCanvas()`, static `computeThemeHashOfFiles()`, `findThemeFilesForCanvas()`, `findThemeFileWarnings()`); a canvas without a design system answers the provider's |
 | `DesignBoardCodesService` | board codes (`APP ONB-W2`): `deriveBoardPart()`, `assignCodes()` (called by the reader), `findBoardByCode()`, static `normalizeCode()` / `codeMatches()` |
 | `DesignDirectoryReaderService` | reads a canvas folder: `readCanvas()`, `readBoardContent()`, `isBoardKeyOfCanvas()`, static `computeContentHash()`; per-folder hash cache validated by mtime and size |
@@ -131,9 +136,9 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 | `DesignStudioCommentsService` (EntitiesService) | threads: `findForCanvas()`, `createThread()`, `reply()`, `changeComment()`, `resolveThread()`, `reopenThread()`, `keepThread()`, `deleteComment()`, `getCanvasFingerprint()`; retention: `findExpiringThreads()`, `pruneExpiredThreads()`, `pruneExpiredThreadsIfDue()` |
 | `DesignStudioBoardStatusesService` (EntitiesService) | `getStatuses()`, `findForCanvas()`, `findForBoard()`, `setStatus()` |
 | `DesignStudioThumbnailsService` (EntitiesService) | `isRendererEnabled()`, `getRendererVersion()`, `computeThumbnailKey()`, `findForBoards()`, `findBoardsWithoutThumbnail()`, `storeThumbnail()`, `getThumbnailContent()` |
-| `DesignStudioThumbnailRenderRequestsService` (EntitiesService) | `requestRendering()` (lists the pictures, one message each), `findLatestRequest()`, `processPicture()` (the Messenger job), `convertShardRunToPictureMessages()` (deprecated 0.8 messages), retry delays (`computeRetryDelaySeconds()`), closing (`closeRequest()`), stall detection |
+| `DesignStudioThumbnailRenderRequestsService` (EntitiesService) | `requestRendering()` (lists the pictures, one message each), `findLatestRequest()`, `processPicture()` (the Messenger job; `startRender()` answers `?DesignBoardRenderedThumbnails`, builds the document through `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` and sends a board with a runtime through `DesignRendererRuntimeClientService`), `convertShardRunToPictureMessages()` (deprecated 0.8 messages), retry delays (`computeRetryDelaySeconds()`), closing (`closeRequest()`), stall detection |
 | `DesignStudioThumbnailRenderPicturesService` (EntitiesService) | `createPictures()`, `findPicture()`, `findQueuedPictures()`, `finishPicture()` (compare-and-set), `recordFailedTry()`, `findPictureCounts()` |
-| `DesignStudioFilesService` | object storage: snapshots (`storeSnapshot()`, `readSnapshot()`, `deleteSnapshot()`, `getSnapshotObjectKey()`), asset files and manifests per version or state (`storeAssetSnapshot()`, `storeAssetManifest()` / `readAssetManifest()` / `deleteAssetManifest()` with an optional dependencies hash), theme styles (`storeThemeSnapshot()`, `readThemeSnapshot()`) and thumbnails (`storeThumbnail()`, `storeSmallThumbnail()`, `readThumbnail()`); answers `null` without a configured store |
+| `DesignStudioFilesService` | object storage: snapshots (`storeSnapshot()`, `readSnapshot()`, `deleteSnapshot()`, `getSnapshotObjectKey()`), asset files and manifests per version or state (`storeAssetSnapshot()`, `storeAssetManifest()` / `readAssetManifest()` / `deleteAssetManifest()` with an optional dependencies hash), theme styles (`storeThemeSnapshot()`, `readThemeSnapshot()`), runtime files (`storeRuntimeSnapshotFromFile()`, `saveRuntimeSnapshotToFile()`, `getRuntimeSnapshotObjectKey()`: `snapshots/runtime/<sha256>`) and thumbnails (`storeThumbnail()`, `storeSmallThumbnail()`, `readThumbnail()`); answers `null` without a configured store |
 | `DesignBoardContentService` | delivery: `createContentToken()`, `authenticateContentToken()`, `getBoardHtml()`, `getBoardHtmlForSandbox()`, `getThemeStyleForBoardState()`, static `removeScripts()` / `applyTheme()` |
 | `DesignAccessPolicyService` | extension point: `canView()`, `canComment()`, `canSetStatus()`, `canDecide()`, `getAccountDisplayName()` |
 | `DesignThemeProviderService` | extension point: `findThemes()`, `getTheme()`, `getThemeStyle()`; fixed helpers `getThemeStyleForReference()`, static `computeThemeHash()`; a reference is parsed by `DesignThemeReference::fromString()` |
@@ -217,7 +222,8 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 - **Design system delivery:** the board route inserts `<style data-design-system>` (`@import … layer(design-system)`
   per stylesheet) after the theme element and widens the CSP by the design system path; the design system route
   rewrites stylesheet references for the state `designSystemHash` names. The renderer, the SVG and the HTML export get
-  the same element with everything inlined (`applyDesignSystemToDocument()`); the renderer itself is unchanged. A
+  the same element with everything inlined (`applyDesignSystemToDocument()`); for these the renderer's contract is unchanged (contract 2 matters only for
+  boards with a code component). A
   canvas without a design system must stay byte-identical on every path (tests in `DesignSystemDeliveryTest`,
   `DesignSystemResolvedStateTest`).
 - **Thumbnail key:** `sha256(contentHash:themeHash:rendererVersion[:dependenciesHash][:frame-<width>:full-page][:scripts])`. Nothing is invalidated; a changed input has no
@@ -297,7 +303,8 @@ vendor/bin/phpunit
 ( cd renderer && node --test "test/*.test.js" ) # the renderer, contract 2 included
 ```
 
-The renderer client is tested with a stubbed `DesignRendererRuntimeClientService::sendRequest()` (no network); a real
+The renderer client is tested with a stubbed `DesignRendererRuntimeClientService::sendRequest()` (no network; the stub
+returns a `DesignRendererAnswer`); a real
 render of a board with a fake runtime is `renderer/test/real-render.manual.js` (manual, needs a Chromium).
 
 The suite runs without an application kernel and without a database. `tests/bootstrap.php` defines `APP_ROOT_DIR`,

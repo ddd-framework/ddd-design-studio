@@ -73,6 +73,17 @@ short timeout: `DesignStudio.storage.thumbnailStore` naming a store on the same 
 thumbnail key is derived from content hash, theme hash, `rendererVersion` and, when the board pulls in files, its
 dependencies hash (asset files, design system files): changing `rendererVersion` makes every thumbnail render anew.
 
+Boards with a code component (the runtime): the module default `rendererVersion` is `design-board-renderer-1.3.0`
+since 0.12.0 (every thumbnail renders once more unless the application sets its own). Such a board goes through
+`DesignRendererRuntimeClientService` and needs renderer contract 2 (`/healthz` reports `"contract": 2, "runtime": true`,
+checked and cached for `DesignStudio.renderer.healthCacheSeconds`); the runtime files are uploaded on a `409` and the
+job is sent once more. An older renderer fails the picture at once ("renderer too old for boards with a runtime",
+`DesignBoardRenderedThumbnails::$isFinalFailure`: never retried, never stored); "components failed: N" and "runtime not
+ready after N s" (`runtimeReadyTimeoutSeconds`) are ordinary failed tries. An application that overrides
+`DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for
+such a board) and overrides `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` to change the document
+(`readBoardContentForRender()` / `applyDesignSystemForRender()` no longer do).
+
 ## Export a board as SVG (renderer 1.2.0)
 
 ```bash
@@ -81,7 +92,8 @@ php bin/console app:design-studio:export app onboarding home.html --device=iphon
     --raster-out=home.webp --comparison-out=home-comparison.png
 ```
 
-- Needs the renderer config (as thumbnails) and renderer 1.2.0 (job `vector`; an older one answers 404). The board is
+- Needs the renderer config (as thumbnails) and renderer 1.2.0 (job `vector`; an older one answers 404); a board with
+  a code component needs renderer contract 2. The board is
   the file of this checkout, asset files inlined; `--theme` defaults to the canvas' reference theme.
 - The SVG shows in an `<img>` without anything else: text as outlines, pictures embedded. Glass (`backdrop-filter`),
   some blend modes and filters are lost, edges can sit 1–2 px apart: the command prints the share of differing pixels;

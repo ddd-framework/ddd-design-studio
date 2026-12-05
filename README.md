@@ -638,6 +638,7 @@ design/_systems/app/
   images/*                  the image types of asset files (never js); subfolders allowed
   themes/<name>.css         a theme file; themes/<name>.dark.css its dark look (optional)
   components/<name>.html    a drawn component (see Components); <name>.proposal.html a proposed new design
+  runtime/                  the default runtime folder of code components (runtime.json; see The runtime of code components)
 ```
 
 - **Order.** `design-system.json` `styles` names the stylesheets in cascade order (names relative to `styles/`).
@@ -664,9 +665,10 @@ design/_systems/app/
 - **Paths.** The rule of asset files: plain segments of letters, digits, `.`, `_` and `-` (a file name with a space is
   refused), no dotfile, no `..`, no symbolic link out of the folder, at most `assetMaximumBytes`; subfolders below
   `fonts/` and `images/` are allowed. `design-system.json` is limited by `canvasJsonMaximumBytes`.
-- **Later versions.** The entries `runtime` and `tokens` are ignored without a warning; any other unknown entry of the
-  folder is ignored with a warning. Dotfiles are ignored silently. `components` holds drawn components (see
-  [Components](#components)).
+- **Later versions.** The entry `tokens` is ignored without a warning (`DesignSystemReaderService::LATER_VERSION_NAMES`);
+  any other unknown entry of the folder is ignored with a warning. Dotfiles are ignored silently. `components` holds
+  drawn components (see [Components](#components)), `runtime` is the default runtime folder (see
+  [The runtime of code components](#the-runtime-of-code-components)).
 - **Warnings** of the folder appear with the warnings of every canvas that uses it.
 
 **Delivery to the browser.** The board gets one element right after the theme element (which stays first in `<head>`),
@@ -686,7 +688,8 @@ system route with the file's version. The CSP of a board on a canvas with a desi
 **Delivery to the renderer and exports.** Thumbnails, the SVG export and the HTML export get one self-contained
 document: each stylesheet inlined as `@layer design-system { … }` inside the same `<style data-design-system>`, fonts
 and images the stylesheets reference as `data:` URIs, and the theme the renderer receives with the files it references
-as `data:` URIs. The renderer is unchanged and loads nothing. Such a document can be large (fonts and images as base64,
+as `data:` URIs. The renderer loads nothing for it (a board with a code component also gets its runtime files by hash,
+renderer contract 2: [The runtime of code components](#the-runtime-of-code-components)). Such a document can be large (fonts and images as base64,
 about 4/3 of their size): a renderer of the application's own must accept the request body (the bundled one takes up
 to 32 MB, [renderer/README.md](renderer/README.md)) and, when it looks for the theme element, keep finding it by
 `style[data-design-theme]` (the design system element follows it).
@@ -1043,7 +1046,11 @@ for such an override only). With components, the override also expands the board
 passes those component files to `findDesignSystemStateForBoardState()`, `findAssetsHashForBoardState()` and
 `computeDependenciesHash()` (new optional last parameters), puts the expansion's styles into
 `buildDesignSystemStyleForBrowser()` (new optional last parameter) and reads the asset references from the board before
-expansion; an override that does not is unchanged for boards without components.
+expansion; an override that does not is unchanged for boards without components. A board with a code component also
+needs its runtime: the trait's action inserts it (`DesignRuntimeService::buildDocumentParts()` with `DELIVERY_BROWSER`, then
+`insertDocumentParts()`) and
+widens the CSP by the runtime route and the loader's hash (`getBoardHtmlContentSecurityPolicyDirectives()`); an override
+that skips this delivers empty mount points, so follow the trait's action.
 
 ## Console commands
 
