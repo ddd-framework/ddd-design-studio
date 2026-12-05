@@ -271,16 +271,52 @@ const readPendingMountsInPage = maximumEntries => {
   return pending.slice(0, maximumEntries).map(element => `Component "${element.getAttribute('data-design-component') || ''}"`);
 };
 
+/**
+ * The phases of a runtime job, for the diagnostics of a job that runs out of time. `enter(name)` ends the phase before
+ * (its seconds are kept) and starts `name`; `markBoardReady()` notes when the loader marked the board ready (seconds
+ * since the job started). `describe()` lists the phase the job is in first — `<phase> for N s, board ready after N s`
+ * (or `, board not ready`) — then each finished phase as `<phase> N s`, at most DIAGNOSTICS_MAXIMUM_ENTRIES entries.
+ */
+const createPhaseLog = (now = Date.now) => {
+  const startedAt = now();
+  const finished = [];
+  let current = null;
+  let boardReadyAfterMilliseconds = null;
+  return {
+    enter(name) {
+      const enteredAt = now();
+      if (current) finished.push(`${current.name} ${formatSeconds(enteredAt - current.startedAt)} s`);
+      current = { name, startedAt: enteredAt };
+    },
+    markBoardReady() {
+      boardReadyAfterMilliseconds = now() - startedAt;
+    },
+    describe() {
+      const phases = [];
+      if (current) {
+        const readiness = boardReadyAfterMilliseconds === null ? 'board not ready' : `board ready after ${formatSeconds(boardReadyAfterMilliseconds)} s`;
+        addDiagnosticsEntry(phases, `${current.name} for ${formatSeconds(now() - current.startedAt)} s, ${readiness}`);
+      }
+      for (const entry of finished) addDiagnosticsEntry(phases, entry);
+      return phases;
+    },
+  };
+};
+
 /** Longest time the diagnostics of a timed-out job may take (a page whose main thread is busy may never answer). */
 const TIMED_OUT_DIAGNOSTICS_MILLISECONDS = 2_000;
 
 /**
  * The diagnostics of a runtime job that ran out of time (the request's limit, HTTP 504): those of a failed job and the
  * mount points still pending (`pendingMounts`, readPendingMountsInPage). A page that does not answer within
- * TIMED_OUT_DIAGNOSTICS_MILLISECONDS gives `pendingMounts: ['page did not answer']` and no boxes.
- * @returns {Promise<{mountErrors: string[], pageErrors: string[], failedRequests: string[], pendingMounts: string[]}>}
+ * TIMED_OUT_DIAGNOSTICS_MILLISECONDS gives `pendingMounts: ['page did not answer']` and no boxes. With a phase log
+ * (createPhaseLog) the answer carries `phases`: where the job stood when the limit hit and how long each finished
+ * phase took.
+ * @returns {Promise<{mountErrors: string[], pageErrors: string[], failedRequests: string[], pendingMounts: string[], phases?: string[]}>}
  */
-const collectTimedOutDiagnostics = async (page, observed) => {
+const collectTimedOutDiagnostics = async (page, observed, phaseLog = null) => {
+  const phases = phaseLog ? phaseLog.describe() : null;
+  const withPhases = diagnostics => (phases ? { ...diagnostics, phases } : diagnostics);
   let timer = null;
   const unanswered = Symbol('unanswered');
   const limit = new Promise(resolve => {
@@ -293,12 +329,12 @@ const collectTimedOutDiagnostics = async (page, observed) => {
     ]);
     const answer = await Promise.race([read, limit]);
     if (answer === unanswered) {
-      return { mountErrors: [], pageErrors: [...observed.pageErrors], failedRequests: [...observed.failedRequests], pendingMounts: ['page did not answer'] };
+      return withPhases({ mountErrors: [], pageErrors: [...observed.pageErrors], failedRequests: [...observed.failedRequests], pendingMounts: ['page did not answer'] });
     }
     const [diagnostics, pendingMountTexts] = answer;
     const pendingMounts = [];
     for (const text of Array.isArray(pendingMountTexts) ? pendingMountTexts : []) addDiagnosticsEntry(pendingMounts, text);
-    return { ...diagnostics, pendingMounts };
+    return withPhases({ ...diagnostics, pendingMounts });
   } finally {
     clearTimeout(timer);
   }
@@ -312,8 +348,8 @@ const collectTimedOutDiagnostics = async (page, observed) => {
 const watchAbort = (signal, context, getPageAndObserved) => {
   let diagnosticsPromise = null;
   const listener = () => {
-    const { page, observed } = getPageAndObserved();
-    diagnosticsPromise = page && observed ? collectTimedOutDiagnostics(page, observed).catch(() => null) : Promise.resolve(null);
+    const { page, observed, phaseLog } = getPageAndObserved();
+    diagnosticsPromise = page && observed ? collectTimedOutDiagnostics(page, observed, phaseLog).catch(() => null) : Promise.resolve(null);
     diagnosticsPromise.finally(() => context.close().catch(() => {}));
   };
   signal?.addEventListener('abort', listener, { once: true });
@@ -477,7 +513,8 @@ const renderBoardThemes = async (browser, job, options = {}) => {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   let page = null;
   let observed = null;
-  const abortWatch = watchAbort(options.signal, context, () => ({ page, observed }));
+  const phaseLog = createPhaseLog();
+  const abortWatch = watchAbort(options.signal, context, () => ({ page, observed, phaseLog }));
   try {
     const prepared = prepareHtml(job.html, job.scripts === true, job.runtime || null);
     // no network at all: the board document is answered at BOARD_DOCUMENT_URL, everything else that is not inline /
@@ -488,11 +525,18 @@ const renderBoardThemes = async (browser, job, options = {}) => {
     if (job.runtime) observed = listenForDiagnostics(page);
     // each theme is inserted where the delivery endpoint puts it: after the theme position marker, else first in <head>
     const themes = job.themes.length ? job.themes : [{ themeHash: '', css: '' }];
+    phaseLog.enter('loading the document');
     await loadBoardDocument(page);
-    if (job.runtime) await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
+    if (job.runtime) {
+      phaseLog.enter('waiting for the ready mark');
+      await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
+      phaseLog.markBoardReady();
+    }
     const images = [];
-    for (const theme of themes) {
+    for (const [themeIndex, theme] of themes.entries()) {
       if (options.signal?.aborted) throw new Error('aborted');
+      const themeLabel = `theme ${themeIndex + 1} of ${themes.length}`;
+      phaseLog.enter(`fonts and images (${themeLabel})`);
       await page.evaluate(applyThemeInPage, [THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR, theme.css ? toThemeStyleElement(theme.css) : '']);
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -501,6 +545,7 @@ const renderBoardThemes = async (browser, job, options = {}) => {
       });
       if (job.scripts === true) await page.waitForTimeout(SCRIPT_SETTLE_MILLISECONDS);
       if (job.runtime) await assertBoardStillReady(page, nonce);
+      phaseLog.enter(`taking the picture (${themeLabel})`);
       let pictureHeight = height;
       if (job.fullPage) {
         const pageHeight = await page.evaluate(() =>
@@ -830,7 +875,8 @@ const renderBoardVector = async (browser, job, options = {}) => {
   const workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'design-board-vector-'));
   let page = null;
   let observed = null;
-  const abortWatch = watchAbort(options.signal, context, () => ({ page, observed }));
+  const phaseLog = createPhaseLog();
+  const abortWatch = watchAbort(options.signal, context, () => ({ page, observed, phaseLog }));
   try {
     const themeStyle = job.theme && job.theme.css ? toThemeStyleElement(job.theme.css) : '';
     const prepared = insertThemeIntoHtml(prepareHtml(job.html, job.scripts === true, job.runtime || null), themeStyle);
@@ -838,14 +884,21 @@ const renderBoardVector = async (browser, job, options = {}) => {
     const nonce = job.runtime ? await installReadyNonce(context) : undefined;
     page = await context.newPage();
     if (job.runtime) observed = listenForDiagnostics(page);
+    phaseLog.enter('loading the document');
     await loadBoardDocument(page);
-    if (job.runtime) await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
+    if (job.runtime) {
+      phaseLog.enter('waiting for the ready mark');
+      await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
+      phaseLog.markBoardReady();
+    }
+    phaseLog.enter('fonts and images');
     await page.evaluate(async () => {
       await document.fonts.ready;
       await Promise.all([...document.images].map(image => (image.complete ? null : image.decode().catch(() => null))));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     if (job.scripts === true) await page.waitForTimeout(SCRIPT_SETTLE_MILLISECONDS);
+    phaseLog.enter('taking the picture');
     let pictureHeight = height;
     if (job.fullPage) {
       const pageHeight = await page.evaluate(() =>
@@ -856,6 +909,7 @@ const renderBoardVector = async (browser, job, options = {}) => {
     const region = clampRegion(job.region, width, pictureHeight);
     if (options.signal?.aborted) throw new Error('aborted');
     const png = await page.screenshot({ clip: region, fullPage: job.fullPage === true, type: 'png' });
+    phaseLog.enter('preparing the print');
     await page.emulateMedia({ media: 'screen' });
     // the colour the board shows at its edge: the background of the element at the bottom-right corner, else of its
     // nearest ancestor with one, else the root's, else white (the print can leave a hairline uncovered there)
@@ -877,6 +931,7 @@ const renderBoardVector = async (browser, job, options = {}) => {
       });
     }
     // the page exactly as large as the board: without it Chromium rounds the paper size up to a hundredth of an inch
+    phaseLog.enter('printing the PDF');
     await page.addStyleTag({ content: `@page{size:${width}px ${pictureHeight}px;margin:0}` });
     const pdf = await page.pdf({
       preferCSSPageSize: true,
@@ -890,8 +945,10 @@ const renderBoardVector = async (browser, job, options = {}) => {
     const svgPath = path.join(workDirectory, 'board.svg');
     await fs.promises.writeFile(pdfPath, pdf);
     if (options.signal?.aborted) throw new Error('aborted');
+    phaseLog.enter('converting the PDF to SVG');
     await runPdfToSvg(pdfPath, svgPath);
     const svg = sizeSvgToRegion(compactSvgNumbers(await fs.promises.readFile(svgPath, 'utf8')), region, pageBackgroundColor);
+    phaseLog.enter('comparing the SVG with the picture');
     const { differingPixelRatio, comparison } = await compareSvgWithRaster(context, png, svg, region.width, region.height);
     return { svg, png, comparison, differingPixelRatio, width: region.width, height: region.height };
   } catch (error) {
@@ -942,6 +999,7 @@ module.exports = {
   listenForDiagnostics,
   collectDiagnostics,
   collectTimedOutDiagnostics,
+  createPhaseLog,
   readPendingMountsInPage,
   TIMED_OUT_DIAGNOSTICS_MILLISECONDS,
   stripUrlForDiagnostics,

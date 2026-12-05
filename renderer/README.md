@@ -240,10 +240,26 @@ its context closes:
 - `page did not answer` when the page did not answer within 2 s (a busy main thread); the lists then hold what the
   page reported up to then and no boxes.
 
+From 1.3.3 `diagnostics` also holds `phases`: where the time went. The first entry is the phase the job was in when the
+limit hit and whether the board had reached the loader's ready mark, then each finished phase with its seconds:
+
+```json
+"phases": ["taking the picture (theme 1 of 2) for 108.3 s, board ready after 9.1 s",
+           "loading the document 0.4 s", "waiting for the ready mark 8.7 s", "fonts and images (theme 1 of 2) 2.1 s"]
+```
+
+Phases of a picture: `loading the document`, `waiting for the ready mark`, `fonts and images (theme i of n)` (theme
+applied, fonts, images, two frames, the script settle time), `taking the picture (theme i of n)` (measuring the page
+and the PNG capture with its encoding). A vector job: `loading the document`, `waiting for the ready mark`, `fonts and
+images`, `taking the picture`, `preparing the print`, `printing the PDF`, `converting the PDF to SVG`, `comparing the
+SVG with the picture`. Every mount settled, nothing failed and `taking the picture … board ready after N s` means the
+board was done and the capture took the time (a very tall full-page document, for instance); `waiting for the ready
+mark …, board not ready` means the board never finished.
+
 Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
-treats it as "try again later"; from the studio released with 1.3.2 the picture's `lastError` names `pending: …` first.
-The pictures are the same as 1.3.1's, so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no
-thumbnail is rendered anew for this update).
+treats it as "try again later"; the picture's `lastError` names `phase: …` (studio released with 1.3.3) and
+`pending: …` (1.3.2) first. The pictures of 1.3.2 and 1.3.3 are the same as 1.3.1's, so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no
+thumbnail is rendered anew for these updates).
 
 ### Page origin
 

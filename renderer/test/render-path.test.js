@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   waitForBoardReady, renderBoardThemes, renderBoardVector, prepareHtml, removeScripts, applyThemeInPage, RenderFailure, THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR,
-  BOARD_DOCUMENT_URL, collectTimedOutDiagnostics, TIMED_OUT_DIAGNOSTICS_MILLISECONDS, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
+  BOARD_DOCUMENT_URL, collectTimedOutDiagnostics, createPhaseLog, TIMED_OUT_DIAGNOSTICS_MILLISECONDS, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
 } = require('../renderer');
 const { RUNTIME_FILES_BASE_URL } = require('../runtime-files');
 
@@ -58,7 +58,7 @@ test('a mark without the job nonce is no mark: a board cannot fake readiness', a
  * the recorded route handler (as Chromium does); `pageEvents` ([event, payload]) are emitted when the board loaded,
  * `problemBoxes` is what the page's marked boxes read.
  */
-const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [], pendingMounts = [], pageAnswersAfterMilliseconds = null } = {}) => {
+const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [], pendingMounts = [], pageAnswersAfterMilliseconds = null, screenshotAfterMilliseconds = 0 } = {}) => {
   const record = { routes: [], contents: [], navigations: [], evaluations: [], routed: [], closed: 0, nonce: undefined, listeners: {} };
   /** sends a fake request through the recorded route handler */
   const request = async (url, method = 'GET', { isNavigation = false, isMainFrame = true } = {}) => {
@@ -107,7 +107,10 @@ const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files 
       return 0;
     },
     waitForTimeout: async () => {},
-    screenshot: async () => Buffer.from('png'),
+    screenshot: async () => {
+      if (screenshotAfterMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, screenshotAfterMilliseconds));
+      return Buffer.from('png');
+    },
     emulateMedia: async () => {},
   };
   const context = {
@@ -309,7 +312,9 @@ test('a runtime job that runs out of time carries its diagnostics with the mount
     pageErrors: [],
     failedRequests: ['https://example.com/data.json net::ERR_BLOCKED_BY_CLIENT'],
     pendingMounts: ['Component "chart"'],
+    phases: [failure.diagnostics.phases[0], 'loading the document 0 s'],
   });
+  assert.match(failure.diagnostics.phases[0], /^waiting for the ready mark for 0\.\d s, board not ready$/);
   assert.deepStrictEqual(record.evaluations.find(([kind]) => kind === 'pending mounts'), ['pending mounts', DIAGNOSTICS_MAXIMUM_ENTRIES]);
   assert.ok(record.closed >= 1, 'the context closes after the diagnostics');
 });
@@ -326,4 +331,38 @@ test('a timed-out page that does not answer gives what was observed and "page di
   const diagnostics = await collectTimedOutDiagnostics(page, observed);
   assert.ok(Date.now() - startedAt < TIMED_OUT_DIAGNOSTICS_MILLISECONDS + 500);
   assert.deepStrictEqual(diagnostics, { mountErrors: [], pageErrors: ['Error: stuck'], failedRequests: [], pendingMounts: ['page did not answer'] });
+});
+
+test('the phase log names the phase a job is in, whether the board was ready, and the seconds of each finished phase', () => {
+  let clock = 0;
+  const phaseLog = createPhaseLog(() => clock);
+  assert.deepStrictEqual(phaseLog.describe(), []);
+  phaseLog.enter('loading the document');
+  clock = 1_200;
+  phaseLog.enter('waiting for the ready mark');
+  clock = 3_400;
+  phaseLog.markBoardReady();
+  phaseLog.enter('taking the picture (theme 1 of 1)');
+  clock = 118_000;
+  assert.deepStrictEqual(phaseLog.describe(), [
+    'taking the picture (theme 1 of 1) for 114.6 s, board ready after 3.4 s',
+    'loading the document 1.2 s',
+    'waiting for the ready mark 2.2 s',
+  ]);
+});
+
+test('a runtime job that runs out of time while taking the picture says so, with the board ready', async () => {
+  const { browser, runtimeFiles } = fakeBrowser({ screenshotAfterMilliseconds: 5_000 });
+  const controller = new AbortController();
+  const job = { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: { ...RUNTIME_WITHOUT_FILES, readyTimeoutMilliseconds: 60_000 } };
+  setTimeout(() => controller.abort(), 150);
+  const failure = await renderBoardThemes(browser, job, { runtimeFiles, signal: controller.signal }).then(() => null, error => error);
+  assert.ok(failure);
+  assert.deepStrictEqual(failure.diagnostics.pendingMounts, []);
+  assert.match(failure.diagnostics.phases[0], new RegExp(`^taking the picture \\(theme 1 of ${THEMES.length}\\) for 0\\.\\d s, board ready after 0(\\.\\d)? s$`));
+  assert.deepStrictEqual(failure.diagnostics.phases.slice(1).map(entry => entry.replace(/ [\d.]+ s$/, '')), [
+    'loading the document',
+    'waiting for the ready mark',
+    `fonts and images (theme 1 of ${THEMES.length})`,
+  ]);
 });

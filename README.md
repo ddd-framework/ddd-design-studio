@@ -982,7 +982,11 @@ else), and reads or writes nothing else of `window.parent`.
   with `render did not finish within 120 s (<n> s of it queued)` and the same `diagnostics` plus `pendingMounts`: the
   mount points the loader started and that had not settled (`Component "<name>"`), or `loader not started: <count>
   mount points` when the runtime script had not run yet, or `page did not answer` when the page's main thread was
-  busy for 2 s; `lastError` names them first (`HTTP 504 render did not finish within 120 s (3 s of it queued) —
+  busy for 2 s. From renderer 1.3.3 `diagnostics` also carries `phases`: the phase the job was in when the limit hit,
+  whether the board had reached its ready mark, and the seconds of each finished phase (`taking the picture (theme 1
+  of 1) for 108.3 s, board ready after 9.1 s`, `loading the document 0.4 s`, …), so a 504 says whether the board or
+  the capture took the time. `lastError` names the phase first, then the pending mounts (`HTTP 504 render did not
+  finish within 120 s (3 s of it queued) — phase: waiting for the ready mark for 116.4 s, board not ready; …;
   pending: Component "chart"; …`). The loader marks a settled mount point `data-design-mounted="settled"` (a started
   one keeps `""`). The renderer serves the document at `https://design-board.invalid/board.html` (page
   origin `https://design-board.invalid`; an older renderer used `about:blank`, origin `"null"`). A board with components loses its own scripts before expansion (unless its canvas runs board

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**A render that runs out of time says where the time went (renderer 1.3.3).**
+
+- **Added: `phases` in the `diagnostics` of a `504`** (runtime jobs): first the phase the job was in when the 120 s
+  limit hit and whether the board had reached the loader's ready mark (`taking the picture (theme 1 of 2) for 108.3 s,
+  board ready after 9.1 s` or `waiting for the ready mark for 116.4 s, board not ready`), then each finished phase with
+  its seconds (`loading the document 0.4 s`, …). Phases: loading the document, waiting for the ready mark, fonts and
+  images, taking the picture (per theme); a vector job also preparing the print, printing the PDF, converting the PDF
+  to SVG, comparing the SVG with the picture. A 504 whose other lists are empty now tells the board from the capture.
+- **`lastError` names the phase first:** `DesignRendererAnswer::DIAGNOSTICS_LABELS` gains `phases` => `phase`, before
+  `pending`. A renderer before 1.3.3 sends no `phases`; the reason reads as before.
+- Renderer `1.3.3`; the pictures are unchanged, `rendererVersion` stays `design-board-renderer-1.3.1`.
+
 ## 0.12.4
 
 **Pruning thumbnails: `app:design-studio:prune-thumbnails`.**

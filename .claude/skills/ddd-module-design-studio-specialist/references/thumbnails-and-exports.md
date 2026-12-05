@@ -85,9 +85,12 @@ ready after N s" (`runtimeReadyTimeoutSeconds`) are ordinary failed tries. Rende
 picture's `lastError` then reads `HTTP 503 components failed: 3 — page error: …; mount: …; request: …`
 (`DesignRendererAnswer::describeFailedJob()`), shown by `app:design-studio:thumbnails`. Renderer 1.3.2 answers a job
 that hits its 120 s request limit `504` with `diagnostics` and `pendingMounts` (the mount points still running, or
-`loader not started: N mount points`, or `page did not answer`); `lastError` then reads `HTTP 504 render did not
-finish within 120 s (3 s of it queued) — pending: Component "chart"; …`. Its pictures equal 1.3.1's, so
-`rendererVersion` stays `design-board-renderer-1.3.1`. A runtime that builds URLs from
+`loader not started: N mount points`, or `page did not answer`); renderer 1.3.3 adds `phases` (the phase the job was
+in when the limit hit, `board ready after N s` or `board not ready`, then the seconds of each finished phase).
+`lastError` then reads `HTTP 504 render did not finish within 120 s (3 s of it queued) — phase: taking the picture
+(theme 1 of 1) for 108.3 s, board ready after 9.1 s; phase: loading the document 0.4 s; pending: …`. All lists empty
+except `phases` and the board ready: the capture took the time, not the board. Pictures of 1.3.2 and 1.3.3 equal
+1.3.1's, so `rendererVersion` stays `design-board-renderer-1.3.1`. A runtime that builds URLs from
 `location.origin` needs renderer 1.3.1: it serves the board from `https://design-board.invalid/board.html`, an older
 renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invalid base URL"). An application that overrides
 `DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for

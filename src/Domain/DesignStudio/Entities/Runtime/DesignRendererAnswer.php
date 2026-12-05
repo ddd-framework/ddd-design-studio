@@ -28,11 +28,12 @@ class DesignRendererAnswer extends ValueObject
 
     /**
      * @var string[] The lists of a failed job's `diagnostics` (renderer 1.3.1; `pendingMounts` of a timed-out job,
-     *      renderer 1.3.2) => their label in a failure reason, in the order they are named: the mount points still
-     *      pending name what a timed-out job waited for, the page's uncaught errors usually name the cause, the marked
-     *      boxes and the failed requests follow from it
+     *      renderer 1.3.2; `phases` of a timed-out job, renderer 1.3.3) => their label in a failure reason, in the
+     *      order they are named: the phase a timed-out job was in (and whether the board was ready) says where the
+     *      time went, the mount points still pending name what it waited for, the page's uncaught errors usually name
+     *      the cause, the marked boxes and the failed requests follow from it
      */
-    public const array DIAGNOSTICS_LABELS = ['pendingMounts' => 'pending', 'pageErrors' => 'page error', 'mountErrors' => 'mount', 'failedRequests' => 'request'];
+    public const array DIAGNOSTICS_LABELS = ['phases' => 'phase', 'pendingMounts' => 'pending', 'pageErrors' => 'page error', 'mountErrors' => 'mount', 'failedRequests' => 'request'];
 
     /** @var int|null HTTP status; null when there was no answer */
     public ?int $statusCode = null;
