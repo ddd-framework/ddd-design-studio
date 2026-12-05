@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 **Resolved state: a changed theme reaches an open board, and a comment keeps what its board pulled in.**
 
