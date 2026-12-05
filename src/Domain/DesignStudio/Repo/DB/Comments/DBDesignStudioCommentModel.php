@@ -78,6 +78,15 @@ class DBDesignStudioCommentModel extends DoctrineModel
 	#[ORM\Column(type: 'string')]
 	public ?string $snapshotObjectKey;
 
+	#[ORM\Column(type: 'string')]
+	public ?string $dependenciesHash;
+
+	#[ORM\Column(type: 'string')]
+	public ?string $themeReference;
+
+	#[ORM\Column(type: 'string')]
+	public ?string $themeHash;
+
 	#[ORM\Column(type: 'datetime')]
 	public ?DateTime $lastActivityAt;
 

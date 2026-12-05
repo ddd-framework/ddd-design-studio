@@ -115,7 +115,7 @@ trait DesignStudioCanvasesControllerTrait
 
     /**
      * A cheap fingerprint of the canvas — the page polls it while visible and reloads the canvas or the comments only
-     * when it changed.
+     * when it changed. `theme` is the look the page shows (as for the canvas): a changed style of that theme changes it.
      * @param DesignStudioCanvasGetRequestDto $requestDto
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
      * @return DesignStudioCanvasRevisionGetResponseDto
@@ -135,7 +135,7 @@ trait DesignStudioCanvasesControllerTrait
         $this->requireDesignStudioViewer();
         $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
         $responseDto = new DesignStudioCanvasRevisionGetResponseDto();
-        $responseDto->revision = $designStudioCanvasViewsService->getRevision($canvasDefinition);
+        $responseDto->revision = $designStudioCanvasViewsService->getRevision($canvasDefinition, $requestDto->theme);
         return $responseDto;
     }
 
@@ -181,8 +181,8 @@ trait DesignStudioCanvasesControllerTrait
     }
 
     /**
-     * Sets the review status of a board (one of the configured statuses) and remembers the board version it was set
-     * on.
+     * Sets the review status of a board (one of the configured statuses) and remembers the board version and the
+     * dependencies hash it was set on.
      * @param DesignStudioBoardRequestDto $requestDto
      * @param DesignStudioBoardStatusPatchRequestDto $statusDto
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService

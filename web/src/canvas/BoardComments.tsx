@@ -1,13 +1,14 @@
 'use client';
 
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
-import { Bot, CheckCircle2, ClipboardCopy, Flag, History, Hourglass, MapPin, RotateCcw, Trash2 } from 'lucide-react';
+import { Bot, CheckCircle2, ClipboardCopy, ExternalLink, Flag, History, Hourglass, Layers, MapPin, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import type { DesignStudioBoardView, DesignStudioComment } from '../api/types';
-import { useDesignStudio } from '../provider/DesignStudioProvider';
+import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { type DeviceViewport, viewportOfComment } from './deviceViewport';
+import { compareThreadState } from './threadState';
 
 /**
  * A pin position on a board: board pixels on a fixed board, page pixels at the viewport's width on a responsive one.
@@ -97,6 +98,10 @@ interface ThreadCardProps {
   writesAllowed: boolean;
   /** The board file is another version than the one the thread was written on. */
   hasBoardChangedSince: boolean;
+  /** What the board pulls in (asset files) or its theme changed since the thread was written. */
+  hasDependenciesOrThemeChangedSince: boolean;
+  /** Delivery path of the board in the state the thread was written on, null when not offered. */
+  commentedVersionUrl: string | null;
   /** The thread is deleted soon unless something happens in it ("Keep" postpones that). */
   isExpiring: boolean;
   /** A thread pinned in a viewport (responsive board): shows the board in that viewport. */
@@ -111,13 +116,16 @@ const ThreadCard = ({
   authAccountId,
   writesAllowed,
   hasBoardChangedSince,
+  hasDependenciesOrThemeChangedSince,
+  commentedVersionUrl,
   isExpiring,
   onSelectViewport,
 }: ThreadCardProps) => {
   const { root, replies, pinNumber } = thread;
   const rootViewport = viewportOfComment(root);
   const [replyText, setReplyText] = useState('');
-  const { api, components, notify } = useDesignStudio();
+  const { api, apiBaseUrl, components, notify } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const { Badge, Button, Textarea } = components;
   const [createReply, { isLoading: isReplying }] = api.useReplyToCommentMutation();
   const [resolveThread, { isLoading: isResolving }] = api.useResolveCommentMutation();
@@ -190,6 +198,15 @@ const ThreadCard = ({
             <History aria-hidden /> Board changed since
           </Badge>
         )}
+        {hasDependenciesOrThemeChangedSince && (
+          <Badge
+            variant="outline"
+            className="border-transparent bg-warning/15 text-warning"
+            title={texts.threadDependenciesChangedSinceTitle}
+          >
+            <Layers aria-hidden /> {texts.threadDependenciesChangedSince}
+          </Badge>
+        )}
         {isExpiring && (
           <Badge
             variant="outline"
@@ -200,6 +217,16 @@ const ThreadCard = ({
           </Badge>
         )}
       </div>
+      {commentedVersionUrl && (
+        <a
+          href={`${apiBaseUrl}${commentedVersionUrl}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs font-medium text-brand-emphasis hover:underline"
+        >
+          <ExternalLink className="size-3.5" aria-hidden /> {texts.showCommentedVersion}
+        </a>
+      )}
       <CommentLine comment={root} isOwn={authAccountId !== null && root.authorAccountId === authAccountId} writesAllowed={writesAllowed} />
       {replies.map(reply => (
         <div key={String(reply.id)} className="border-l-2 border-border pl-3">
@@ -315,6 +342,13 @@ export interface BoardCommentsProps {
   onCopyThreadReference: (thread: CommentThread) => void;
   /** A thread pinned in a viewport (responsive board): shows the board in that viewport. */
   onSelectViewport?: (viewport: DeviceViewport) => void;
+  /** Reference of the theme the board is shown in (`themeReference` of the canvas): a new thread is written in it. */
+  themeReference?: string | null;
+  /**
+   * Hash of that theme's style (`themeHash` of the canvas), null = no theme; omitted = unknown (a thread's theme is
+   * then not compared).
+   */
+  themeHash?: string | null;
 }
 
 /** Comments of one board: new thread (on the board or at a placed pin), threads with replies, resolve, decision. */
@@ -333,6 +367,8 @@ export const BoardComments = ({
   pinHint,
   onCopyThreadReference,
   onSelectViewport,
+  themeReference,
+  themeHash,
 }: BoardCommentsProps) => {
   const [text, setText] = useState('');
   const [isDecision, setIsDecision] = useState(false);
@@ -362,6 +398,7 @@ export const BoardComments = ({
           viewportHeight: pendingPin?.viewport?.height ?? null,
           deviceKey: pendingPin?.viewport?.deviceKey ?? null,
           isDecision,
+          ...(themeReference ? { theme: themeReference } : {}),
         },
       }).unwrap();
       setText('');
@@ -427,22 +464,25 @@ export const BoardComments = ({
         </div>
       )}
       {visibleThreads.length === 0 && <p className="text-sm text-muted-foreground">No open comments on this board.</p>}
-      {visibleThreads.map(thread => (
-        <ThreadCard
-          key={String(thread.root.id)}
-          thread={thread}
-          onCopyReference={onCopyThreadReference}
-          onSelectViewport={onSelectViewport}
-          isHighlighted={highlightedCommentId === Number(thread.root.id)}
-          onHighlight={() => onHighlightComment(Number(thread.root.id))}
-          authAccountId={authAccountId}
-          writesAllowed={writesAllowed}
-          hasBoardChangedSince={
-            Boolean(thread.root.contentHash && board.contentHash) && thread.root.contentHash !== board.contentHash
-          }
-          isExpiring={expiringCommentIds.has(Number(thread.root.id))}
-        />
-      ))}
+      {visibleThreads.map(thread => {
+        const threadState = compareThreadState(thread.root, board, themeHash);
+        return (
+          <ThreadCard
+            key={String(thread.root.id)}
+            thread={thread}
+            onCopyReference={onCopyThreadReference}
+            onSelectViewport={onSelectViewport}
+            isHighlighted={highlightedCommentId === Number(thread.root.id)}
+            onHighlight={() => onHighlightComment(Number(thread.root.id))}
+            authAccountId={authAccountId}
+            writesAllowed={writesAllowed}
+            hasBoardChangedSince={threadState.hasBoardChangedSince}
+            hasDependenciesOrThemeChangedSince={threadState.hasDependenciesOrThemeChangedSince}
+            commentedVersionUrl={threadState.commentedVersionUrl}
+            isExpiring={expiringCommentIds.has(Number(thread.root.id))}
+          />
+        );
+      })}
     </div>
   );
 };

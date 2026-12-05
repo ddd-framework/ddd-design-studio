@@ -364,6 +364,16 @@ export interface DesignStudioTexts {
   exportSvgLostEffects: string;
   /** Button that saves the SVG file. */
   exportSvgDownload: string;
+  /** Badge of a comment thread: what the board pulls in (asset files) or its theme changed since the thread was written. */
+  threadDependenciesChangedSince: string;
+  /** Tooltip of that badge. */
+  threadDependenciesChangedSinceTitle: string;
+  /** Link of a comment thread: opens the board in the state the thread was written on. */
+  showCommentedVersion: string;
+  /** Next to the board status: the board's asset files changed after the status was set. */
+  statusDependenciesChangedSince: string;
+  /** Tooltip of that hint. */
+  statusDependenciesChangedSinceTitle: string;
 }
 
 // --- environment ----------------------------------------------------------------------------------------------------

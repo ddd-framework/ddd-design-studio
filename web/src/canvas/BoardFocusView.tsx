@@ -63,8 +63,10 @@ export interface BoardFocusViewProps {
   onCopyReference: (options: { region: BoardRegion | null; note: string }) => void;
   /** "Copy for agent" on a comment thread. */
   onCopyThreadReference: (thread: CommentThread) => void;
-  /** The look the canvas shows (`<themeId>[:<mode>]`), null = as authored; the SVG export uses it. */
+  /** The look the canvas shows (`<themeId>[:<mode>]`), null = as authored; the SVG export and new threads use it. */
   themeReference?: string | null;
+  /** Hash of that look's style (`themeHash` of the canvas), null = as authored: threads compare their theme with it. */
+  themeHash?: string | null;
   /** Label of that look. */
   themeLabel?: string;
   /** The renderer is configured: the focus view offers the SVG export (renderer 1.2.0). */
@@ -98,6 +100,7 @@ export const BoardFocusView = ({
   onCopyReference,
   onCopyThreadReference,
   themeReference = null,
+  themeHash,
   themeLabel = '',
   isRendererEnabled = false,
 }: BoardFocusViewProps) => {
@@ -509,6 +512,8 @@ export const BoardFocusView = ({
                     pinHint="“Add pin” marks a spot on the board"
                     onCopyThreadReference={onCopyThreadReference}
                     onSelectViewport={isResponsive ? onViewportChange : undefined}
+                    themeReference={themeReference}
+                    themeHash={themeHash}
                   />
                 </div>
               </aside>

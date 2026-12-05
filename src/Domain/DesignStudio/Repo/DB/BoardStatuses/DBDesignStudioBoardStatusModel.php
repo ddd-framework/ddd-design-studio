@@ -36,6 +36,9 @@ class DBDesignStudioBoardStatusModel extends DoctrineModel
 	#[ORM\Column(type: 'string')]
 	public ?string $contentHash;
 
+	#[ORM\Column(type: 'string')]
+	public ?string $dependenciesHash;
+
 	#[ORM\Column(type: 'integer')]
 	public ?int $changedByAccountId;
 

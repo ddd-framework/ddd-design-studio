@@ -217,7 +217,8 @@ base64 (every board would carry every photo, and each regeneration adds megabyte
   Opened from disk (a local render script, a browser) the relative paths work as they are.
 - Replacing a photo changes the board's `assetsHash`: the boards that show it reload and get new thumbnails; the board
   version (`git hash-object`) does not change.
-- A thread keeps the referenced files with its snapshot, so an earlier commented version shows its old images.
+- A thread keeps the referenced files with its snapshot (a manifest per state: board version and assets hash), so the
+  commented version shows its old images, also when only an image changed and the board file did not.
 - The `assets/` folder must be deployed with the canvas folder (web and worker image).
 
 ## Operate through the console commands
@@ -424,6 +425,10 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
   element (CSS variables); it is placed first in the board's `<head>`. A reference is `<themeId>` or
   `<themeId>:<mode>`, mode `light` or `dark`. Returning `null` means "unknown theme": the board is shown as it is.
 - Themes with identical CSS share their thumbnails (the theme hash is the SHA-256 of the style element).
+- The theme hash is part of every board URL (`themeHash`) and of the canvas revision: a changed style reaches an open
+  canvas at its next poll. A thread stores the theme it was written in (`themeReference`, `themeHash`) and keeps its
+  style, so "Show the commented version" shows the old look; the thread says "Assets or theme changed since". The
+  provider is asked only for the theme a page shows.
 
 ## Troubleshooting
 
@@ -442,6 +447,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Board iframe answers 401 / 403 | The firewall still protects the content path; add the `PUBLIC_ACCESS` rule above the admin rule |
 | An image of a board is missing | The reference is not `assets/…` / `./assets/…` in `src`, `href`, `poster`, `srcset` or `url()`; the type is not an image type; the path has a dot segment or other characters; the file is larger than `assetMaximumBytes`, resolves outside `assets/`, or is not in the deployed image |
 | Old version of a commented board cannot be shown | No object store was configured when the thread started (no snapshot), or the snapshot object is gone |
+| The commented version shows today's images or theme | The thread is older than the state values (no `dependenciesHash` / `themeHash`), or no store was configured when it started; such a URL is answered `no-cache`, not immutable |
 | `No handler for message "…RenderDesignStudioThumbnailMessage"` (or `…ThumbnailsMessage`) | The handler tag is missing in `services.yaml`, or the worker runs a container built before it was added. Add both handler tags, rebuild the container, restart the workers |
 | Thumbnails arrive one at a time / slowly | One consumer process renders one picture at a time: run as many consumers on `render_design_studio_thumbnails` as the renderer renders at once (`concurrency` is gone since 0.9) |
 | Picture `queued: … try 1 of 5, not taken by a consumer yet` | No consumer took its message (dispatched during a worker restart, routing to another transport, lost). The console status re-dispatches it once after 120 s; if it stays, check the consumers of `render_design_studio_thumbnails` and the routing line |

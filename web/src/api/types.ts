@@ -52,6 +52,12 @@ export interface DesignStudioComment {
   isDecision: boolean | null;
   /** Object key of the board file as it was when the thread started (thread roots only) */
   snapshotObjectKey?: string | null;
+  /** What the board pulled in when the thread started (its asset files; thread roots only); null = nothing, or an older thread */
+  dependenciesHash?: string | null;
+  /** Theme reference the thread was written in (thread roots only); null = no theme, or an older thread */
+  themeReference?: string | null;
+  /** Hash of the theme style the thread was written in (thread roots only; the style is kept); null = no theme, or an older thread */
+  themeHash?: string | null;
   /** Last activity in the thread (comment, reply, resolve, reopen, keep); set on the thread root, drives expiry */
   lastActivityAt?: string | null;
   objectType?: string | null;
@@ -74,6 +80,8 @@ export interface DesignStudioBoardStatus {
   status: string | null;
   /** Content hash of the board file when the status was set (git blob hash) */
   contentHash?: string | null;
+  /** What the board pulled in when the status was set (its asset files); null = nothing, or an older status */
+  dependenciesHash?: string | null;
   /** Id of the account that set the status; no relation, the account may be gone */
   changedByAccountId?: number | null;
   /** Who set the status, as shown in the studio */
@@ -127,10 +135,14 @@ export interface DesignStudioBoardView {
   displayOrder?: number;
   /** Content hash of the board file (git blob hash) */
   contentHash?: string | null;
+  /** What the delivered board pulls in (its asset files; the `assetsHash` of `htmlUrl`); null = nothing */
+  dependenciesHash?: string | null;
   /** Review status (one of the configured statuses; the default without a stored one) */
   status?: string | null;
   /** The board file changed after the status was set */
   hasChangedSinceStatus?: boolean;
+  /** What the board pulls in (its asset files) changed after the status was set */
+  hasDependenciesChangedSinceStatus?: boolean;
   /** Comment threads on the board that are not resolved */
   openThreadCount?: number;
   /** URL of the board for the sandboxed iframe (carries the content token) */
@@ -226,6 +238,8 @@ export interface DesignStudioCanvasView {
   label?: string | null;
   /** Reference of the theme the delivery URLs and thumbnails are in, null = no theme */
   themeReference?: string | null;
+  /** Hash of that theme's style (part of every `htmlUrl`), null = no theme */
+  themeHash?: string | null;
   /** Reference of the theme the canvas names as its usual look */
   referenceTheme?: string | null;
   sections?: DesignDirectorySections;
@@ -234,7 +248,7 @@ export interface DesignStudioCanvasView {
   warnings?: string[];
   /** The configured status keys in display order */
   statuses?: string[];
-  /** Fingerprint of boards, comments and statuses */
+  /** Fingerprint of boards, asset files, comments, statuses and the shown theme's style */
   revision?: string | null;
   /** Thumbnails are rendered and shown */
   isRendererEnabled?: boolean;
@@ -337,7 +351,7 @@ export interface DesignStudioCanvasResponse {
 }
 
 export interface DesignStudioCanvasRevisionResponse {
-  /** Changes with every board file, position, comment and status of the canvas */
+  /** Changes with every board file, asset file, position, comment and status of the canvas and with the shown theme's style */
   revision: string;
 }
 
@@ -473,6 +487,8 @@ export interface DesignStudioCommentCreateArg extends DesignStudioBoardArg {
     deviceKey?: string | null;
     /** Marks the comment as a decision */
     isDecision?: boolean | null;
+    /** Theme reference the board is shown in (`themeReference` of the canvas); omitted = the reference theme of the canvas */
+    theme?: string | null;
   };
 }
 

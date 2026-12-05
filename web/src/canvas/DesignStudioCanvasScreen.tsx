@@ -164,6 +164,8 @@ const SelectedBoardPanel = ({
   onCopyLink,
   onStatusChanged,
   onCopyThreadReference,
+  themeReference,
+  themeHash,
 }: {
   projectKey: string;
   canvasKey: string;
@@ -177,6 +179,10 @@ const SelectedBoardPanel = ({
   onCopyLink?: () => void;
   onStatusChanged: (status: string) => void;
   onCopyThreadReference: (thread: CommentThread) => void;
+  /** The look the canvas shows, null = as authored: new threads are written in it. */
+  themeReference: string | null;
+  /** Hash of that look's style, null = as authored: threads compare their theme with it. */
+  themeHash: string | null;
 }) => {
   const { Button } = useDesignStudioComponents();
   const texts = useDesignStudioTexts();
@@ -228,6 +234,8 @@ const SelectedBoardPanel = ({
         onShowResolvedChange={setShowResolved}
         pinHint="open the focus view to pin it to a spot"
         onCopyThreadReference={onCopyThreadReference}
+        themeReference={themeReference}
+        themeHash={themeHash}
       />
     </div>
   );
@@ -1334,6 +1342,8 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
                   onCopyLink={selectedBoard.code ? () => void copyBoardLink(selectedBoard) : undefined}
                   onStatusChanged={status => selectedBoardId && setBoardStatus(selectedBoardId, status)}
                   onCopyThreadReference={copyThreadReference}
+                  themeReference={canvas?.themeReference ?? null}
+                  themeHash={canvas?.themeHash ?? null}
                 />
               ) : (
                 <div className="space-y-4">
@@ -1397,6 +1407,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         }
         onCopyThreadReference={copyThreadReference}
         themeReference={canvas?.themeReference ?? null}
+        themeHash={canvas?.themeHash ?? null}
         themeLabel={shownThemeLabel}
         isRendererEnabled={isRendererEnabled}
       />

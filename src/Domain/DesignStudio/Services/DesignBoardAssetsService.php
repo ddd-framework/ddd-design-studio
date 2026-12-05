@@ -24,7 +24,8 @@ use DDD\Infrastructure\Services\Service;
  *
  * A board's assets have a version of their own (DesignBoardAssetReferences::computeAssetsHash()); the board version
  * stays the git blob hash of the board file. When a thread starts on a board, the referenced files are kept with the
- * board snapshot, so an earlier commented version shows the images it had.
+ * board snapshot, with a manifest per state (board version and assets hash), so the commented state shows the images it
+ * had, also when only the images changed since.
  */
 class DesignBoardAssetsService extends Service
 {
@@ -122,12 +123,17 @@ class DesignBoardAssetsService extends Service
     }
 
     /**
-     * The asset files a version of a board shows: the checkout's files for the checkout's version (or no version),
-     * the files kept with the snapshot for an earlier version (a path the snapshot did not keep: the checkout's file).
+     * The asset files a state of a board shows (the state a delivery URL names):
+     * - the checkout's files when no version is named, when the named assets hash is the checkout's, or for the
+     *   checkout's version without an assets hash;
+     * - else the files kept for that state (board version and assets hash), then the files kept for the board version
+     *   (the manifest of threads older than states), then the checkout's. This holds also when the board file itself is
+     *   unchanged and only its asset files changed. A path the manifest did not keep: the checkout's file.
      * @param DesignCanvasDefinition $canvasDefinition
      * @param string $boardKey
      * @param string|null $contentHash the delivered version, null = the file of the checkout
      * @param string $boardHtml the delivered board file
+     * @param string|null $assetsHash the assets hash the URL names (a thread's dependencies hash), null = none
      * @return DesignBoardAssetReferences
      * @throws InternalErrorException when the store fails
      */
@@ -135,21 +141,26 @@ class DesignBoardAssetsService extends Service
         DesignCanvasDefinition $canvasDefinition,
         string $boardKey,
         ?string $contentHash,
-        string $boardHtml
+        string $boardHtml,
+        ?string $assetsHash = null
     ): DesignBoardAssetReferences {
         $assetPaths = static::findReferencedAssetPaths($boardHtml);
         $currentAssetReferences = $this->findCurrentAssetReferences($canvasDefinition, $assetPaths);
         if ($contentHash === null || $assetPaths === []) {
             return $currentAssetReferences;
         }
+        if ($assetsHash !== null && $assetsHash === $currentAssetReferences->computeAssetsHash()) {
+            return $currentAssetReferences;
+        }
         /** @var DesignDirectoryReaderService $designDirectoryReaderService */
         $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
-        if ($designDirectoryReaderService->getCheckoutContentHash($canvasDefinition, $boardKey) === $contentHash) {
+        if ($assetsHash === null && $designDirectoryReaderService->getCheckoutContentHash($canvasDefinition, $boardKey) === $contentHash) {
             return $currentAssetReferences;
         }
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
-        $snapshotAssetReferences = $designStudioFilesService->readAssetManifest($contentHash);
+        $snapshotAssetReferences = ($assetsHash !== null ? $designStudioFilesService->readAssetManifest($contentHash, $assetsHash) : null)
+            ?? $designStudioFilesService->readAssetManifest($contentHash);
         if ($snapshotAssetReferences === null) {
             return $currentAssetReferences;
         }
@@ -255,29 +266,46 @@ class DesignBoardAssetsService extends Service
     }
 
     /**
-     * Keeps the asset files a board version references next to its snapshot: each file content-addressed (shared by
-     * every board and version that shows it) and a manifest of the version's paths. The first thread on a version
-     * writes the manifest; later threads on the same version reuse it.
+     * Keeps the asset files a board state references next to its snapshot: each file content-addressed (shared by
+     * every board and version that shows it), a manifest of the state's paths (board version and dependencies hash:
+     * written by the first thread on that state) and, as before states were kept, a manifest of the board version
+     * (written by the first thread on that version, the fallback for a state without a manifest of its own). The state's
+     * manifest is written only when the files read now still are that state (a file replaced in between is not kept as
+     * that state).
      * @param DesignCanvasDefinition $canvasDefinition
      * @param string $contentHash the board version
      * @param string $boardContent the board file of that version
+     * @param string|null $dependenciesHash the state's dependencies hash (the board's assets hash when the thread
+     *        started), null = keep the manifest of the board version only
      * @return void
      * @throws InternalErrorException when the store fails
      */
-    public function storeAssetSnapshotsForBoardVersion(DesignCanvasDefinition $canvasDefinition, string $contentHash, string $boardContent): void
-    {
+    public function storeAssetSnapshotsForBoardVersion(
+        DesignCanvasDefinition $canvasDefinition,
+        string $contentHash,
+        string $boardContent,
+        ?string $dependenciesHash = null
+    ): void {
         $assetPaths = static::findReferencedAssetPaths($boardContent);
         if ($assetPaths === []) {
             return;
         }
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
-        if ($designStudioFilesService->readAssetManifest($contentHash) !== null) {
+        $isVersionManifestKept = $designStudioFilesService->readAssetManifest($contentHash) !== null;
+        $isStateManifestKept = $dependenciesHash === null || $designStudioFilesService->readAssetManifest($contentHash, $dependenciesHash) !== null;
+        if ($isVersionManifestKept && $isStateManifestKept) {
             return;
         }
         $keptAssetReferences = new DesignBoardAssetReferences();
+        // every path with the version read now (a missing file without one): its assets hash names the state kept
+        $readAssetReferences = new DesignBoardAssetReferences();
         foreach ($assetPaths as $assetPath) {
             $designBoardAsset = $this->readAsset($canvasDefinition, $assetPath);
+            $readAssetReference = new DesignBoardAssetReference();
+            $readAssetReference->assetPath = $assetPath;
+            $readAssetReference->contentHash = $designBoardAsset?->contentHash;
+            $readAssetReferences->add($readAssetReference);
             if ($designBoardAsset === null) {
                 continue;
             }
@@ -290,8 +318,14 @@ class DesignBoardAssetsService extends Service
             $designBoardAssetReference->contentHash = $designBoardAsset->contentHash;
             $keptAssetReferences->add($designBoardAssetReference);
         }
-        if ($keptAssetReferences->count()) {
+        if (!$keptAssetReferences->count()) {
+            return;
+        }
+        if (!$isVersionManifestKept) {
             $designStudioFilesService->storeAssetManifest($contentHash, $keptAssetReferences);
+        }
+        if (!$isStateManifestKept && $readAssetReferences->computeAssetsHash() === $dependenciesHash) {
+            $designStudioFilesService->storeAssetManifest($contentHash, $keptAssetReferences, $dependenciesHash);
         }
     }
 

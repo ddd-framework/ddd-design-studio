@@ -30,6 +30,9 @@ class DesignStudioCanvasView extends ValueObject
     /** @var string|null Reference of the theme the delivery URLs and thumbnails are in, null = no theme */
     public ?string $themeReference = null;
 
+    /** @var string|null Hash of the theme style the boards are delivered in (part of every `htmlUrl`), null = no theme */
+    public ?string $themeHash = null;
+
     /** @var string|null Reference of the theme the canvas names as its usual look */
     public ?string $referenceTheme = null;
 

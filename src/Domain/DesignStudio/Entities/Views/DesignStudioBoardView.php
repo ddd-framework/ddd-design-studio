@@ -42,11 +42,20 @@ class DesignStudioBoardView extends ValueObject
     /** @var string|null Content hash of the board file (git blob hash) */
     public ?string $contentHash = null;
 
+    /**
+     * @var string|null Dependencies hash of the board: one hash over what the delivered board pulls in (in this version
+     *      its asset files, equal to the `assetsHash` of `htmlUrl`); null = it pulls in nothing
+     */
+    public ?string $dependenciesHash = null;
+
     /** @var string|null Review status (one of the configured statuses; the default without a stored one) */
     public ?string $status = null;
 
     /** @var bool The board file changed after the status was set */
     public bool $hasChangedSinceStatus = false;
+
+    /** @var bool What the board pulls in (its asset files) changed after the status was set */
+    public bool $hasDependenciesChangedSinceStatus = false;
 
     /** @var int Comment threads on the board that are not resolved */
     public int $openThreadCount = 0;

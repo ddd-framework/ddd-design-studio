@@ -321,6 +321,8 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
                 pinHint="“Add pin” marks a spot on the page"
                 onCopyThreadReference={() => undefined}
                 onSelectViewport={isResponsiveBoard(board) ? setChosenViewport : undefined}
+                themeReference={canvas?.themeReference ?? null}
+                themeHash={canvas?.themeHash ?? null}
               />
             </div>
           </aside>

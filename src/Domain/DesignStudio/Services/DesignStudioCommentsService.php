@@ -9,6 +9,7 @@ use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioCommentViewport;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComments;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
+use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
 use DDD\Domain\DesignStudio\Repo\DB\Comments\DBDesignStudioComment;
 use DDD\Domain\DesignStudio\Repo\DB\Comments\DBDesignStudioComments;
 use DDD\Domain\Base\Services\EntitiesService;
@@ -27,8 +28,10 @@ use Psr\Cache\InvalidArgumentException;
 use ReflectionException;
 
 /**
- * Comment threads on design boards. A thread names its board by keys and the board version by content hash; starting
- * a thread keeps a snapshot of that version so it stays viewable after the board changed. Every activity in a thread
+ * Comment threads on design boards. A thread names its board by keys and the board version by content hash, and the
+ * state it was written on by the dependencies hash and the theme (reference and hash); starting a thread keeps a
+ * snapshot of that state (board file, asset files, theme style) so it stays viewable after the board, an asset file or
+ * the theme changed. Every activity in a thread
  * moves `lastActivityAt` of its root; a thread idle longer than the configured time is deleted (config
  * `DesignStudio.retention`), decisions only when the config says so.
  *
@@ -127,7 +130,8 @@ class DesignStudioCommentsService extends EntitiesService
     }
 
     /**
-     * Starts a thread on a board of the checkout and keeps a snapshot of the commented version.
+     * Starts a thread on a board of the checkout and keeps a snapshot of the commented state: the board file, the asset
+     * files it references (per board version and dependencies hash) and the theme style (by its theme hash).
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard the board as it is in the checkout now
      * @param string $text
@@ -138,6 +142,8 @@ class DesignStudioCommentsService extends EntitiesService
      * @param string|null $authorName overrides the account's display name (agents)
      * @param DesignStudioCommentViewport|null $designStudioCommentViewport the viewport the pin was placed in (a
      *                                                                       responsive board); null = board pixels
+     * @param DesignAppliedTheme|null $designAppliedTheme the theme the commenter sees the board in
+     *        (DesignStudioCanvasViewsService::resolveAppliedTheme()); null = no theme
      * @return DesignStudioComment
      * @throws BadRequestException
      * @throws ForbiddenException
@@ -156,7 +162,8 @@ class DesignStudioCommentsService extends EntitiesService
         bool $isDecision,
         string $authorKind,
         ?string $authorName = null,
-        ?DesignStudioCommentViewport $designStudioCommentViewport = null
+        ?DesignStudioCommentViewport $designStudioCommentViewport = null,
+        ?DesignAppliedTheme $designAppliedTheme = null
     ): DesignStudioComment {
         $this->requireMayComment($isDecision);
         $designStudioComment = $this->createComment($text, $authorKind, $authorName);
@@ -164,6 +171,9 @@ class DesignStudioCommentsService extends EntitiesService
         $designStudioComment->canvasKey = $canvasDefinition->canvasKey;
         $designStudioComment->boardKey = $designDirectoryBoard->boardKey;
         $designStudioComment->contentHash = $designDirectoryBoard->contentHash;
+        $designStudioComment->dependenciesHash = $designDirectoryBoard->assetsHash;
+        $designStudioComment->themeReference = $designAppliedTheme?->themeReference;
+        $designStudioComment->themeHash = $designAppliedTheme?->themeHash;
         $designStudioComment->x = $x;
         $designStudioComment->y = $y;
         $designStudioComment->viewportWidth = $designStudioCommentViewport?->width;
@@ -174,17 +184,26 @@ class DesignStudioCommentsService extends EntitiesService
 
         /** @var DesignDirectoryReaderService $designDirectoryReaderService */
         $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
+        /** @var DesignStudioFilesService $designStudioFilesService */
+        $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
         $boardContent = $designDirectoryReaderService->readBoardContent($canvasDefinition, (string)$designDirectoryBoard->boardKey);
         // the snapshot is the version the hash names; a file that changed between listing and reading is not kept
         if ($boardContent !== null && DesignDirectoryReaderService::computeContentHash($boardContent) === $designDirectoryBoard->contentHash) {
-            /** @var DesignStudioFilesService $designStudioFilesService */
-            $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
             $designStudioComment->snapshotObjectKey = $designStudioFilesService->storeSnapshot((string)$designDirectoryBoard->contentHash, $boardContent);
             if ($designStudioComment->snapshotObjectKey !== null) {
                 /** @var DesignBoardAssetsService $designBoardAssetsService */
                 $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
-                $designBoardAssetsService->storeAssetSnapshotsForBoardVersion($canvasDefinition, (string)$designDirectoryBoard->contentHash, $boardContent);
+                $designBoardAssetsService->storeAssetSnapshotsForBoardVersion(
+                    $canvasDefinition,
+                    (string)$designDirectoryBoard->contentHash,
+                    $boardContent,
+                    $designDirectoryBoard->assetsHash
+                );
             }
+        }
+        if ($designAppliedTheme !== null && $designAppliedTheme->themeHash !== null && $designAppliedTheme->themeStyle !== null) {
+            // content-addressed: one object per style, however many threads were written in it
+            $designStudioFilesService->storeThemeSnapshot($designAppliedTheme->themeHash, $designAppliedTheme->themeStyle);
         }
         return $this->update($designStudioComment);
     }
@@ -476,9 +495,16 @@ class DesignStudioCommentsService extends EntitiesService
     protected function deleteWithSnapshot(DesignStudioComment $designStudioComment): void
     {
         $snapshotObjectKey = $designStudioComment->isThreadRoot() ? ($designStudioComment->snapshotObjectKey ?? null) : null;
+        $dependenciesHash = $designStudioComment->isThreadRoot() ? ($designStudioComment->dependenciesHash ?? null) : null;
         $this->delete($designStudioComment);
         if ($snapshotObjectKey === null) {
             return;
+        }
+        /** @var DesignStudioFilesService $designStudioFilesService */
+        $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
+        if ($dependenciesHash !== null && !$this->isStateOfAnyThread((string)$designStudioComment->contentHash, $dependenciesHash)) {
+            // the state's manifest goes with its last thread; the asset files and theme styles stay (content-addressed)
+            $designStudioFilesService->deleteAssetManifest((string)$designStudioComment->contentHash, $dependenciesHash);
         }
         $repoClass = $this->getEntitySetRepoClassInstance();
         $queryBuilder = $repoClass::createQueryBuilder(true);
@@ -487,12 +513,33 @@ class DesignStudioCommentsService extends EntitiesService
             ->where("$alias.snapshotObjectKey = :snapshotObjectKey")
             ->setParameter('snapshotObjectKey', $snapshotObjectKey);
         if ((int)$queryBuilder->getQuery()->getSingleScalarResult() === 0) {
-            /** @var DesignStudioFilesService $designStudioFilesService */
-            $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
             $designStudioFilesService->deleteSnapshot($snapshotObjectKey);
             // the asset files stay: they are content-addressed and may be shown by other versions
             $designStudioFilesService->deleteAssetManifest((string)$designStudioComment->contentHash);
         }
+    }
+
+    /**
+     * @param string $contentHash a board version
+     * @param string $dependenciesHash a dependencies hash of that version
+     * @return bool true when a stored thread root was written on that state (its asset manifest is still in use)
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws NonUniqueResultException
+     * @throws ReflectionException
+     */
+    protected function isStateOfAnyThread(string $contentHash, string $dependenciesHash): bool
+    {
+        $repoClass = $this->getEntitySetRepoClassInstance();
+        $queryBuilder = $repoClass::createQueryBuilder(true);
+        $alias = $repoClass::getBaseModelAlias();
+        $queryBuilder->select("COUNT($alias.id)")
+            ->where("$alias.contentHash = :contentHash")
+            ->andWhere("$alias.dependenciesHash = :dependenciesHash")
+            ->setParameter('contentHash', $contentHash)
+            ->setParameter('dependenciesHash', $dependenciesHash);
+        return (int)$queryBuilder->getQuery()->getSingleScalarResult() > 0;
     }
 
     /**

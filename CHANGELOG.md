@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+**Resolved state: a changed theme reaches an open board, and a comment keeps what its board pulled in.**
+
+- **Schema change: four new nullable columns, no index.** `DesignStudioComments`: `dependenciesHash` VARCHAR(64),
+  `themeReference` VARCHAR(255), `themeHash` VARCHAR(64); `DesignStudioBoardStatuses`: `dependenciesHash` VARCHAR(64).
+  Add them through the schema diff before the release runs (`DBDesignStudioCommentModel` and
+  `DBDesignStudioBoardStatusModel` are regenerated; take the exact DDL from the schema diff). Rows without the values
+  behave as before.
+- **Theme hash in the board URL.** `htmlUrl` carries `&themeHash=<hash>` next to `&theme=` when a theme applies; the
+  board route takes the optional query `themeHash`. A board URL is answered as immutable only when, in addition to the
+  conditions before, no theme is requested or `themeHash` is the hash of the style delivered — a changed theme style
+  no longer stays in the browser cache under the same URL. A board without asset files and without a theme keeps
+  exactly its URL parameters and its thumbnail key.
+- **Revision.** The canvas revision also covers each board's assets hash (when it has one) and the hash of the theme
+  the page shows (when one applies), so a replaced image or a changed theme style reloads an open page.
+  `DesignStudioCanvasViewsService::getRevision()` takes the theme reference (optional, default the canvas' reference
+  theme, as the canvas view); the revision route passes its `theme` query, which the web package already sends. Only
+  that theme is asked for. A canvas without asset files and without a theme has the revision it had.
+- **A thread keeps its state.** A thread root stores `dependenciesHash` (what the delivered board pulls in; in this
+  version exactly its assets hash), `themeReference` and `themeHash`. The create route takes the optional body `theme`
+  (the theme the commenter sees; default the canvas' reference theme); `createThread()` takes the resolved theme as a
+  new last parameter `?DesignAppliedTheme` (new value object; `DesignStudioCanvasViewsService::resolveAppliedTheme()`).
+  Starting a thread keeps an asset manifest per state (`snapshots/<contentHash>.<dependenciesHash>.assets.json`, next
+  to the manifest per board version, which is still written) and the theme style, content-addressed by its theme hash
+  (`snapshots/themes/<themeHash>.html`; `DesignStudioFilesService::storeThemeSnapshot()` / `readThemeSnapshot()`).
+  Deleting the last thread of a state deletes its manifest; kept theme styles stay like asset files.
+- **Delivering a thread's state, also for an unchanged board file.** With an `assetsHash` that is not the checkout's
+  current one, the asset files come from the manifest of that state, then from the manifest of the board version
+  (threads written before), then from the checkout (`findAssetReferencesForBoardVersion()` takes the optional
+  `assetsHash`). With a `themeHash` that is not the current style's, the style kept under it is delivered when it
+  exists (`DesignBoardContentService::getThemeStyleForBoardState()`), else the current one, not immutable.
+- **Thread view.** The canvas view carries `themeHash`, each board view `dependenciesHash`. A thread shows "Board
+  changed since" and, separately, "Assets or theme changed since", and offers "Show the commented version" (the
+  board's URL with the thread's `contentHash`, `dependenciesHash` as `assetsHash` and theme values). Web: new texts
+  `threadDependenciesChangedSince`, `threadDependenciesChangedSinceTitle`, `showCommentedVersion`,
+  `statusDependenciesChangedSince`, `statusDependenciesChangedSinceTitle`; `BoardComments` takes `themeReference` and
+  `themeHash`; the pure helpers are in `canvas/threadState.ts`.
+- **Status.** `setStatus()` stores the board's dependencies hash; the board view gets `hasDependenciesChangedSinceStatus`
+  next to `hasChangedSinceStatus` (never raised by a row without the value), shown next to the status chips.
+- **Unchanged:** the theme provider contract and the `<style data-design-theme>` element, the renderer, the thumbnail
+  key, `assetsHash` in the URL, in `DesignDirectoryBoard` and in the thumbnail code.
+- **Breaking for an application that overrides the board action.** `getBoardHtml()` of
+  `DesignStudioContentControllerTrait` no longer takes `DesignThemeProviderService`. The style of the state a URL names
+  comes from `DesignBoardContentService::getThemeStyleForBoardState()`; an override calls that method in place of
+  `getThemeStyleForReference()`. An application that only uses the trait changes nothing.
 - **Added:** the example renderer is published as an image, `ghcr.io/ddd-framework/ddd-design-board-renderer:<version>`
   (linux/amd64), by the workflow `renderer-image.yml` on every release tag; 0.9.3 was built by hand from the tag v0.9.3.
 

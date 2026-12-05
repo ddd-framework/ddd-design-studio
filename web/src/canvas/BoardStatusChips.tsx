@@ -3,7 +3,7 @@
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
 
 import type { DesignStudioBoardView } from '../api/types';
-import { useDesignStudio } from '../provider/DesignStudioProvider';
+import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { boardStatusDefinition, boardStatusLabel } from './boardStatus';
 
@@ -28,6 +28,7 @@ export const BoardStatusChips = ({
   onStatusChanged,
 }: BoardStatusChipsProps) => {
   const { api, notify, statuses: statusDefinitions } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const [patchStatus, { isLoading }] = api.useSetBoardStatusMutation();
   return (
     <fieldset className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0" aria-label="Board status">
@@ -69,6 +70,11 @@ export const BoardStatusChips = ({
       {board.hasChangedSinceStatus && (
         <span className="text-xs text-muted-foreground" title="The board file changed after this status was set">
           changed since
+        </span>
+      )}
+      {board.hasDependenciesChangedSinceStatus && (
+        <span className="text-xs text-muted-foreground" title={texts.statusDependenciesChangedSinceTitle}>
+          {texts.statusDependenciesChangedSince}
         </span>
       )}
     </fieldset>

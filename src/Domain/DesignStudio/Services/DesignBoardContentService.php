@@ -23,7 +23,8 @@ use DDD\Infrastructure\Services\Service;
  * the same token for every request of a window, so URLs stay the same and the browser cache works).
  *
  * The board file comes from the canvas folder of the running checkout. A version that is no longer there (the board
- * changed after a comment was written on it) comes from the snapshot the comment kept.
+ * changed after a comment was written on it) comes from the snapshot the comment kept; a theme hash that is not the
+ * current style's comes from the style the comment kept (getThemeStyleForBoardState()).
  */
 class DesignBoardContentService extends Service
 {
@@ -161,6 +162,36 @@ JS;
         return $snapshotContent !== null && DesignDirectoryReaderService::computeContentHash($snapshotContent) === $contentHash
             ? $snapshotContent
             : null;
+    }
+
+    /**
+     * The theme style a board URL names: the provider's current style for the reference; when the URL names another
+     * theme hash (a thread's state), the style kept with the thread under that hash, else the current one.
+     * @param string|null $themeReference `<themeId>[:<mode>]`, null = no theme (a theme hash alone is ignored)
+     * @param string|null $themeHash the theme hash the URL names, null = the current style
+     * @return string|null the `<style data-design-theme>` element to deliver, null = no theme
+     * @throws InternalErrorException when the store fails
+     */
+    public function getThemeStyleForBoardState(?string $themeReference, ?string $themeHash): ?string
+    {
+        /** @var DesignThemeProviderService $designThemeProviderService */
+        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
+        $currentThemeStyle = $designThemeProviderService->getThemeStyleForReference($themeReference);
+        if (
+            $themeReference === null
+            || trim($themeReference) === ''
+            || $themeHash === null
+            || $themeHash === DesignThemeProviderService::computeThemeHash($currentThemeStyle)
+        ) {
+            return $currentThemeStyle;
+        }
+        /** @var DesignStudioFilesService $designStudioFilesService */
+        $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
+        $keptThemeStyle = $designStudioFilesService->readThemeSnapshot($themeHash);
+        // the stored object must be the style asked for
+        return $keptThemeStyle !== null && DesignThemeProviderService::computeThemeHash($keptThemeStyle) === $themeHash
+            ? $keptThemeStyle
+            : $currentThemeStyle;
     }
 
     /**

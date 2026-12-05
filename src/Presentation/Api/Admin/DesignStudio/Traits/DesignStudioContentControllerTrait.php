@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DDD\Presentation\Api\Admin\DesignStudio\Traits;
 
+use DDD\Domain\DesignStudio\Entities\Assets\DesignBoardAssetReferences;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
 use DDD\Domain\DesignStudio\Services\DesignBoardAssetsService;
 use DDD\Domain\DesignStudio\Services\DesignBoardContentService;
@@ -38,11 +39,14 @@ use ReflectionException;
 trait DesignStudioContentControllerTrait
 {
     /**
-     * The board file for the sandboxed iframe, with `theme` in that look.
+     * The board file for the sandboxed iframe, with `theme` in that look, in the state the URL names: `contentHash` the
+     * board version, `assetsHash` its asset files, `themeHash` the theme's style (the files and the style a thread
+     * kept, when they are not the current ones).
      * @param DesignStudioBoardContentGetRequestDto $requestDto
      * @param DesignBoardContentService $designBoardContentService
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
-     * @param DesignThemeProviderService $designThemeProviderService
+     * @param DesignBoardAssetsService $designBoardAssetsService
+     * @param RequestService $requestService
      * @return HtmlResponseDto
      * @throws BadRequestException
      * @throws InternalErrorException
@@ -53,13 +57,12 @@ trait DesignStudioContentControllerTrait
         DesignStudioBoardContentGetRequestDto $requestDto,
         DesignBoardContentService $designBoardContentService,
         DesignStudioCanvasViewsService $designStudioCanvasViewsService,
-        DesignThemeProviderService $designThemeProviderService,
         DesignBoardAssetsService $designBoardAssetsService,
         RequestService $requestService
     ): HtmlResponseDto {
         $designBoardContentService->authenticateContentToken($requestDto->token);
         $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
-        $themeStyle = $designThemeProviderService->getThemeStyleForReference($requestDto->theme);
+        $themeStyle = $designBoardContentService->getThemeStyleForBoardState($requestDto->theme, $requestDto->themeHash);
         $boardHtml = $designBoardContentService->getBoardHtmlForSandbox($canvasDefinition, $requestDto->boardKey, $requestDto->contentHash, $themeStyle);
         if ($boardHtml === null) {
             throw new NotFoundException('Design content not found');
@@ -69,7 +72,8 @@ trait DesignStudioContentControllerTrait
             $canvasDefinition,
             $requestDto->boardKey,
             $requestDto->contentHash,
-            $boardHtml
+            $boardHtml,
+            $requestDto->assetsHash
         );
         if ($designBoardAssetReferences->count()) {
             $boardHtml = $designBoardAssetsService->rewriteAssetReferencesToContentRoute(
@@ -99,12 +103,36 @@ trait DesignStudioContentControllerTrait
                 $canvasDefinition->runsBoardScripts
             ))
         );
-        // a URL with a content hash names one version for good (with asset files: only together with their version);
-        // without one it follows the checkout
-        $isImmutable = $requestDto->contentHash !== null
-            && (!$designBoardAssetReferences->count() || $requestDto->assetsHash === $designBoardAssetReferences->computeAssetsHash());
-        $this->setDesignStudioContentHeaders($response, sha1($boardHtml), $isImmutable);
+        $this->setDesignStudioContentHeaders(
+            $response,
+            sha1($boardHtml),
+            $this->isBoardHtmlImmutable($requestDto, $designBoardAssetReferences, $themeStyle)
+        );
         return $response;
+    }
+
+    /**
+     * A URL with a content hash names one version for good: with asset files only together with the assets hash of the
+     * files delivered, with a theme only together with the hash of the style delivered. Without a content hash it
+     * follows the checkout. A URL that names a state that is not delivered (a file or style not kept) is not cached.
+     * @param DesignStudioBoardContentGetRequestDto $requestDto
+     * @param DesignBoardAssetReferences $designBoardAssetReferences the asset files delivered
+     * @param string|null $themeStyle the theme style delivered, null = none
+     * @return bool true: the answer may be kept by the browser for good
+     */
+    protected function isBoardHtmlImmutable(
+        DesignStudioBoardContentGetRequestDto $requestDto,
+        DesignBoardAssetReferences $designBoardAssetReferences,
+        ?string $themeStyle
+    ): bool {
+        if ($requestDto->contentHash === null) {
+            return false;
+        }
+        if ($designBoardAssetReferences->count() && $requestDto->assetsHash !== $designBoardAssetReferences->computeAssetsHash()) {
+            return false;
+        }
+        $isThemeRequested = $requestDto->theme !== null && trim($requestDto->theme) !== '';
+        return !$isThemeRequested || $requestDto->themeHash === DesignThemeProviderService::computeThemeHash($themeStyle);
     }
 
     /**

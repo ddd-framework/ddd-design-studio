@@ -97,7 +97,8 @@ trait DesignStudioCommentsControllerTrait
     }
 
     /**
-     * Starts a comment thread on a board of the checkout; the commented version is kept as a snapshot.
+     * Starts a comment thread on a board of the checkout in the theme the commenter sees (`theme` of the body, the
+     * canvas' reference theme without one); the commented state (board file, asset files, theme style) is kept.
      * @param DesignStudioBoardRequestDto $requestDto
      * @param DesignStudioCommentCreateRequestDto $commentDto
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
@@ -133,7 +134,8 @@ trait DesignStudioCommentsControllerTrait
             (bool)($commentDto->isDecision ?? false),
             DesignStudioComment::AUTHOR_KIND_USER,
             null,
-            DesignStudioCommentViewport::fromWidthHeightAndDeviceKey($commentDto->viewportWidth, $commentDto->viewportHeight, $commentDto->deviceKey)
+            DesignStudioCommentViewport::fromWidthHeightAndDeviceKey($commentDto->viewportWidth, $commentDto->viewportHeight, $commentDto->deviceKey),
+            $designStudioCanvasViewsService->resolveAppliedTheme($canvasDefinition, $commentDto->theme)
         );
         return $responseDto;
     }

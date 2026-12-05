@@ -42,6 +42,12 @@ export const DEFAULT_DESIGN_STUDIO_TEXTS: DesignStudioTexts = {
   exportSvgLostEffects:
     'Raster | SVG | differing pixels in red. Glass (backdrop-filter), blend modes and some filters are lost in SVG.',
   exportSvgDownload: 'Download SVG',
+  threadDependenciesChangedSince: 'Assets or theme changed since',
+  threadDependenciesChangedSinceTitle:
+    'An image or script the board loads, or the style of the theme it is shown in, changed after this thread was written',
+  showCommentedVersion: 'Show the commented version',
+  statusDependenciesChangedSince: 'assets changed since',
+  statusDependenciesChangedSinceTitle: 'An image or script the board loads changed after this status was set',
 };
 
 /** The defaults with the application's replacements on top; an entry that is missing or `undefined` keeps its default. */

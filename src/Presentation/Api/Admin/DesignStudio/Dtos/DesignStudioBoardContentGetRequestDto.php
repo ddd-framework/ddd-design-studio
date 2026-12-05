@@ -38,7 +38,10 @@ class DesignStudioBoardContentGetRequestDto extends RequestDto
     #[Length(max: 40)]
     public ?string $contentHash = null;
 
-    /** @var string|null Version of the asset files the board shows (assets hash of the canvas response); omitted = none */
+    /**
+     * @var string|null Version of the asset files the board shows (assets hash of the canvas response, or a thread's
+     *      dependencies hash: the files kept for that state); omitted = none
+     */
     #[Parameter(in: Parameter::QUERY, required: false)]
     #[Length(max: 40)]
     public ?string $assetsHash = null;
@@ -61,4 +64,12 @@ class DesignStudioBoardContentGetRequestDto extends RequestDto
     #[Parameter(in: Parameter::QUERY, required: false)]
     #[Length(max: 255)]
     public ?string $theme = null;
+
+    /**
+     * @var string|null Hash of the theme style (themeHash of the canvas response, or of a thread's state); with `theme`:
+     *      a hash that is not the current style's delivers the style a thread kept under it; omitted = the current style
+     */
+    #[Parameter(in: Parameter::QUERY, required: false)]
+    #[Length(max: 64)]
+    public ?string $themeHash = null;
 }

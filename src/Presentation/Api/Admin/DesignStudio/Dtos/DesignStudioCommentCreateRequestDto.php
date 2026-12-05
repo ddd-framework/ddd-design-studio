@@ -46,4 +46,12 @@ class DesignStudioCommentCreateRequestDto extends RequestDto
     /** @var bool|null Marks the comment as a decision */
     #[Parameter(in: Parameter::BODY, required: false)]
     public ?bool $isDecision = null;
+
+    /**
+     * @var string|null Theme reference `<themeId>[:<mode>]` the commenter sees the board in (the canvas response's
+     *      themeReference); omitted = the reference theme of the canvas. Stored with the thread, its style is kept
+     */
+    #[Parameter(in: Parameter::BODY, required: false)]
+    #[Length(max: 255)]
+    public ?string $theme = null;
 }

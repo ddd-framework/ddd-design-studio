@@ -8,6 +8,7 @@ use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvas;
 use DDD\Domain\DesignStudio\Entities\Devices\DesignDevices;
+use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnails;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderFailures;
@@ -102,13 +103,11 @@ class DesignStudioCanvasViewsService extends Service
         $designStudioCommentsService->pruneExpiredThreadsIfDue();
         $projectKey = (string)$canvasDefinition->projectKey;
         $canvasKey = (string)$canvasDefinition->canvasKey;
-        $themeReference = $themeReference !== null && trim($themeReference) !== '' ? trim($themeReference) : ($canvasDefinition->referenceTheme ?? null);
         /** @var DesignThemeProviderService $designThemeProviderService */
         $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
-        $themeStyle = $designThemeProviderService->getThemeStyleForReference($themeReference);
-        if ($themeStyle === null) {
-            $themeReference = null;
-        }
+        $designAppliedTheme = $this->resolveAppliedTheme($canvasDefinition, $themeReference);
+        $themeReference = $designAppliedTheme?->themeReference;
+        $themeStyle = $designAppliedTheme?->themeStyle;
         $themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
 
         $designDirectoryCanvas = $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition);
@@ -132,7 +131,6 @@ class DesignStudioCanvasViewsService extends Service
         $tokenQuery = 'token=' . rawurlencode($designBoardContentService->createContentToken($viewer));
         $contentBasePath = $this->getContentBasePath();
         $boardBasePath = $contentBasePath . '/boards/' . rawurlencode($projectKey) . '/' . rawurlencode($canvasKey) . '/';
-        $themeQuery = $themeReference !== null ? '&theme=' . rawurlencode($themeReference) : '';
 
         $designStudioCanvasView = new DesignStudioCanvasView();
         $designStudioCanvasView->projectKey = $projectKey;
@@ -140,6 +138,7 @@ class DesignStudioCanvasViewsService extends Service
         $designStudioCanvasView->label = $canvasDefinition->label ?? $designDirectoryCanvas->title ?? $canvasKey;
         $designStudioCanvasView->code = $canvasDefinition->getCodePrefix();
         $designStudioCanvasView->themeReference = $themeReference;
+        $designStudioCanvasView->themeHash = $designAppliedTheme?->themeHash;
         $designStudioCanvasView->referenceTheme = $canvasDefinition->referenceTheme ?? null;
         $designStudioCanvasView->sections = $designDirectoryCanvas->sections;
         $designStudioCanvasView->boards = new DesignStudioBoardViews();
@@ -164,12 +163,15 @@ class DesignStudioCanvasViewsService extends Service
             $designStudioBoardView->sectionKey = $designDirectoryBoard->sectionKey;
             $designStudioBoardView->displayOrder = $designDirectoryBoard->displayOrder;
             $designStudioBoardView->contentHash = $designDirectoryBoard->contentHash;
+            $designStudioBoardView->dependenciesHash = $designDirectoryBoard->assetsHash;
             $designStudioBoardView->status = $designStudioBoardStatus && in_array($designStudioBoardStatus->status, $statuses, true)
                 ? $designStudioBoardStatus->status
                 : ($statuses[0] ?? null);
             $designStudioBoardView->hasChangedSinceStatus = $designStudioBoardStatus !== null
                 && ($designStudioBoardStatus->contentHash ?? null) !== null
                 && $designStudioBoardStatus->contentHash !== $designDirectoryBoard->contentHash;
+            $designStudioBoardView->hasDependenciesChangedSinceStatus = $designStudioBoardStatus !== null
+                && $designStudioBoardStatus->hasDependenciesChangedSince($designDirectoryBoard->assetsHash);
             $designStudioBoardView->openThreadCount = $openThreadCounts[$boardKey] ?? 0;
             $designStudioBoardView->route = $designDirectoryBoard->route;
             $designStudioBoardView->runsScripts = $designDirectoryBoard->runsScripts;
@@ -192,14 +194,7 @@ class DesignStudioCanvasViewsService extends Service
                     : 0;
             }
             if ($designDirectoryBoard->contentHash !== null) {
-                // the content hash in the URL makes it change exactly when the board (or its look) changes
-                // … and the assets hash when an asset file the board shows changes
-                $designStudioBoardView->htmlUrl = $boardBasePath . rawurlencode($boardKey) . '?' . $tokenQuery
-                    . '&contentHash=' . $designDirectoryBoard->contentHash
-                    . ($designDirectoryBoard->assetsHash !== null ? '&assetsHash=' . $designDirectoryBoard->assetsHash : '')
-                    // a cached copy never mixes the delivery with and without the board's scripts
-                    . ($designDirectoryBoard->runsScripts ? '&scripts=1' : '')
-                    . $themeQuery;
+                $designStudioBoardView->htmlUrl = $this->buildBoardHtmlUrl($boardBasePath, $tokenQuery, $designDirectoryBoard, $designAppliedTheme);
                 $thumbnailKey = $designStudioThumbnailsService->computeThumbnailKey(
                     $designDirectoryBoard->contentHash,
                     $themeHash,
@@ -243,8 +238,57 @@ class DesignStudioCanvasViewsService extends Service
                 $designStudioCanvasView->renderRequestError = DesignThemeProviderService::THEME_STYLE_UNSTABLE_ERROR;
             }
         }
-        $designStudioCanvasView->revision = $this->computeRevision($canvasDefinition, $designDirectoryCanvas);
+        $designStudioCanvasView->revision = $this->computeRevision($canvasDefinition, $designDirectoryCanvas, $designAppliedTheme?->themeHash);
         return $designStudioCanvasView;
+    }
+
+    /**
+     * The theme a page shows a canvas' boards in: the given reference, the canvas' reference theme without one; null
+     * when neither names a theme the provider knows (the boards are shown as they are).
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string|null $themeReference `<themeId>[:<mode>]`; null or empty = the canvas' reference theme
+     * @return DesignAppliedTheme|null
+     */
+    public function resolveAppliedTheme(DesignCanvasDefinition $canvasDefinition, ?string $themeReference): ?DesignAppliedTheme
+    {
+        $themeReference = $themeReference !== null && trim($themeReference) !== '' ? trim($themeReference) : ($canvasDefinition->referenceTheme ?? null);
+        /** @var DesignThemeProviderService $designThemeProviderService */
+        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
+        $themeStyle = $designThemeProviderService->getThemeStyleForReference($themeReference);
+        if ($themeReference === null || $themeStyle === null) {
+            return null;
+        }
+        $designAppliedTheme = new DesignAppliedTheme();
+        $designAppliedTheme->themeReference = $themeReference;
+        $designAppliedTheme->themeStyle = $themeStyle;
+        $designAppliedTheme->themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
+        return $designAppliedTheme;
+    }
+
+    /**
+     * The delivery URL of a board of the checkout. It changes exactly when what is delivered changes: the content hash
+     * with the board file, the assets hash with an asset file the board shows, the theme hash with the theme's style.
+     * A board without asset files and without a theme has the parameters it always had.
+     * @param string $boardBasePath `…/boards/<project>/<canvas>/`
+     * @param string $tokenQuery `token=…`
+     * @param DesignDirectoryBoard $designDirectoryBoard a board with a content hash
+     * @param DesignAppliedTheme|null $designAppliedTheme null = no theme
+     * @return string
+     */
+    protected function buildBoardHtmlUrl(
+        string $boardBasePath,
+        string $tokenQuery,
+        DesignDirectoryBoard $designDirectoryBoard,
+        ?DesignAppliedTheme $designAppliedTheme
+    ): string {
+        return $boardBasePath . rawurlencode((string)$designDirectoryBoard->boardKey) . '?' . $tokenQuery
+            . '&contentHash=' . $designDirectoryBoard->contentHash
+            . ($designDirectoryBoard->assetsHash !== null ? '&assetsHash=' . $designDirectoryBoard->assetsHash : '')
+            // a cached copy never mixes the delivery with and without the board's scripts
+            . ($designDirectoryBoard->runsScripts ? '&scripts=1' : '')
+            . ($designAppliedTheme !== null
+                ? '&theme=' . rawurlencode((string)$designAppliedTheme->themeReference) . '&themeHash=' . $designAppliedTheme->themeHash
+                : '');
     }
 
     /**
@@ -335,17 +379,23 @@ class DesignStudioCanvasViewsService extends Service
 
     /**
      * A cheap fingerprint of the canvas — the page polls it while visible and reloads the canvas or the comments only
-     * when it changed. It changes with every board file, position, comment and status.
+     * when it changed. It changes with every board file, asset file, position, comment and status, and with the style
+     * of the theme the page shows (only that theme is asked for).
      * @param DesignCanvasDefinition $canvasDefinition
+     * @param string|null $themeReference the theme the page shows (as for getCanvasView()); null = the canvas' reference theme
      * @return string
      * @throws BadRequestException
      * @throws InternalErrorException
      * @throws InvalidArgumentException
      * @throws ReflectionException
      */
-    public function getRevision(DesignCanvasDefinition $canvasDefinition): string
+    public function getRevision(DesignCanvasDefinition $canvasDefinition, ?string $themeReference = null): string
     {
-        return $this->computeRevision($canvasDefinition, $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition));
+        return $this->computeRevision(
+            $canvasDefinition,
+            $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition),
+            $this->resolveAppliedTheme($canvasDefinition, $themeReference)?->themeHash
+        );
     }
 
     /**
@@ -410,21 +460,24 @@ class DesignStudioCanvasViewsService extends Service
     }
 
     /**
+     * A board's assets hash, a status' dependencies hash and the theme hash are parts only when they are set: a canvas
+     * without asset files and themes has the revision it always had.
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryCanvas $designDirectoryCanvas
+     * @param string|null $themeHash hash of the theme the page shows, null = no theme
      * @return string
      * @throws BadRequestException
      * @throws InternalErrorException
      * @throws InvalidArgumentException
      * @throws ReflectionException
      */
-    protected function computeRevision(DesignCanvasDefinition $canvasDefinition, DesignDirectoryCanvas $designDirectoryCanvas): string
+    protected function computeRevision(DesignCanvasDefinition $canvasDefinition, DesignDirectoryCanvas $designDirectoryCanvas, ?string $themeHash = null): string
     {
         $projectKey = (string)$canvasDefinition->projectKey;
         $canvasKey = (string)$canvasDefinition->canvasKey;
         $parts = [];
         foreach ($designDirectoryCanvas->boards->getElements() as $designDirectoryBoard) {
-            $parts[] = implode(':', [
+            $boardParts = [
                 $designDirectoryBoard->boardKey,
                 $designDirectoryBoard->contentHash,
                 $designDirectoryBoard->x,
@@ -432,14 +485,25 @@ class DesignStudioCanvasViewsService extends Service
                 $designDirectoryBoard->width,
                 $designDirectoryBoard->height,
                 $designDirectoryBoard->sectionKey,
-            ]);
+            ];
+            if ($designDirectoryBoard->assetsHash !== null) {
+                $boardParts[] = $designDirectoryBoard->assetsHash;
+            }
+            $parts[] = implode(':', $boardParts);
         }
         foreach ($designDirectoryCanvas->sections->getElements() as $designDirectorySection) {
             $parts[] = implode(':', [$designDirectorySection->sectionKey, $designDirectorySection->title, $designDirectorySection->x, $designDirectorySection->y]);
         }
         $parts[] = $this->getDesignStudioCommentsService()->getCanvasFingerprint($projectKey, $canvasKey);
         foreach ($this->getDesignStudioBoardStatusesService()->findForCanvas($projectKey, $canvasKey)->getElements() as $designStudioBoardStatus) {
-            $parts[] = implode(':', [$designStudioBoardStatus->boardKey, $designStudioBoardStatus->status, $designStudioBoardStatus->contentHash]);
+            $statusParts = [$designStudioBoardStatus->boardKey, $designStudioBoardStatus->status, $designStudioBoardStatus->contentHash];
+            if (($designStudioBoardStatus->dependenciesHash ?? null) !== null) {
+                $statusParts[] = $designStudioBoardStatus->dependenciesHash;
+            }
+            $parts[] = implode(':', $statusParts);
+        }
+        if ($themeHash !== null) {
+            $parts[] = 'theme:' . $themeHash;
         }
         return sha1(implode("\n", $parts));
     }

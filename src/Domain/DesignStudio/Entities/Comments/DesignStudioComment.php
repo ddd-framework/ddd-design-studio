@@ -146,6 +146,28 @@ class DesignStudioComment extends Entity
     #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
     public ?string $snapshotObjectKey;
 
+    /**
+     * @var string|null Dependencies hash of the board when the thread started (thread roots only): one hash over what
+     *      the delivered board pulled in (its asset files, DesignDirectoryBoard::$assetsHash); null = it pulled in
+     *      nothing, or the thread is older than this value
+     */
+    #[Length(max: 64)]
+    #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
+    public ?string $dependenciesHash;
+
+    /** @var string|null Theme reference the thread was written in (thread roots only); null = no theme, or the thread is older than this value */
+    #[Length(max: 255)]
+    #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
+    public ?string $themeReference;
+
+    /**
+     * @var string|null Hash of the theme style the thread was written in (DesignThemeProviderService::computeThemeHash(),
+     *      thread roots only; the style is kept as a file by this hash); null = no theme, or the thread is older than this value
+     */
+    #[Length(max: 64)]
+    #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
+    public ?string $themeHash;
+
     /** @var DateTime|null Last activity in the thread (comment, reply, resolve, reopen, keep); set on the thread root, drives expiry */
     public ?DateTime $lastActivityAt;
 
@@ -172,6 +194,18 @@ class DesignStudioComment extends Entity
     public function hasBoardChangedSince(?string $currentContentHash): bool
     {
         return $currentContentHash !== null && $currentContentHash !== ($this->contentHash ?? null);
+    }
+
+    /**
+     * @param string|null $currentDependenciesHash dependencies hash of the board in the checkout now
+     * @param string|null $currentThemeHash hash of the theme the board is shown in now, null = no theme
+     * @return bool true when what the board pulls in or its theme differs from the state the thread was written on; a
+     *              thread without these values (no assets / no theme, or older than them) never counts as changed
+     */
+    public function hasDependenciesOrThemeChangedSince(?string $currentDependenciesHash, ?string $currentThemeHash): bool
+    {
+        return (($this->dependenciesHash ?? null) !== null && $this->dependenciesHash !== $currentDependenciesHash)
+            || (($this->themeHash ?? null) !== null && $this->themeHash !== $currentThemeHash);
     }
 
     public function uniqueKey(): string

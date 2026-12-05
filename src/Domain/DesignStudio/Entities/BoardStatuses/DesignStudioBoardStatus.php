@@ -57,6 +57,14 @@ class DesignStudioBoardStatus extends Entity
     #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
     public ?string $contentHash;
 
+    /**
+     * @var string|null Dependencies hash of the board when the status was set (what the board pulled in: its asset
+     *      files); null = it pulled in nothing, or the status is older than this value
+     */
+    #[Length(max: 64)]
+    #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
+    public ?string $dependenciesHash;
+
     /** @var int|null Id of the account that set the status; no relation, the account may be gone */
     #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
     public ?int $changedByAccountId;
@@ -65,6 +73,16 @@ class DesignStudioBoardStatus extends Entity
     #[Length(max: 255)]
     #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]
     public ?string $changedByName;
+
+    /**
+     * @param string|null $currentDependenciesHash dependencies hash of the board in the checkout now
+     * @return bool true when what the board pulls in differs from the time the status was set; a row without the value
+     *              (no assets then, or older than the value) never counts as changed
+     */
+    public function hasDependenciesChangedSince(?string $currentDependenciesHash): bool
+    {
+        return ($this->dependenciesHash ?? null) !== null && $this->dependenciesHash !== $currentDependenciesHash;
+    }
 
     public function uniqueKey(): string
     {

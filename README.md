@@ -43,8 +43,9 @@ git hash-object path/to/board.html
 Comments, statuses and thumbnails store that hash. A board whose file has another hash today is shown as changed since
 the comment or the status.
 
-Two kinds of files are kept in object storage: the snapshot of a commented board version (content-addressed by its
-hash, written once, shared by every thread on that version) and rendered thumbnails.
+Two kinds of files are kept in object storage: what a commented board state needs to be shown again (the board file,
+content-addressed by its hash, written once, shared by every thread on that version; the asset files it showed; the
+theme style it was shown in) and rendered thumbnails.
 
 ## Requirements
 
@@ -395,7 +396,10 @@ column of 32 characters.
 | `thumbnailStore` | name of the object store for thumbnails (full picture, small and preview copy); `null` = `store` | `null` |
 | `prefix` | key prefix inside the store | `design-studio` |
 
-Object keys: `<prefix>/snapshots/<contentHash>.html`, `<prefix>/thumbnails/<thumbnailKey>.png` and
+Object keys: `<prefix>/snapshots/<contentHash>.html`, the snapshot files of a commented state
+(`<prefix>/snapshots/assets/<blob hash>`, `<prefix>/snapshots/<contentHash>.assets.json`,
+`<prefix>/snapshots/<contentHash>.<dependenciesHash>.assets.json`, `<prefix>/snapshots/themes/<themeHash>.html`, see
+[Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbnails/<thumbnailKey>.png` and
 `<prefix>/thumbnails/<thumbnailKey>-w120.png`, and a preview for middle zoom levels, at most 640 px wide, as
 `<prefix>/thumbnails/<thumbnailKey>-w640.webp` (`.jpg` where Imagick has no WebP). The canvas loads the full PNG only
 when a board is drawn wider than 800 px; a thumbnail stored before previews existed gets its preview on first request.
@@ -560,10 +564,10 @@ boards is one file in the repository:
   (`…/assets/<project>/<canvas>/<path>?token=…&v=<blob hash>`). The thumbnail renderer gets the files embedded as data
   URIs; it still loads nothing from the network.
 - **Commented versions.** When a thread starts, the referenced files are kept in the object store, content-addressed by
-  their blob hash, with a manifest of the board version's paths. An earlier version is then shown with the images it
-  had; a file the snapshot did not keep (no store configured, or the thread is older than this feature) is shown as it
-  is in the checkout. Deleting the last thread of a version deletes its manifest; the files stay, as other versions
-  may show them.
+  their blob hash, with a manifest of the state's paths. The commented state is then shown with the images it had,
+  also when only an image changed and the board file did not; a file the snapshot did not keep (no store configured,
+  or the thread is older than this feature) is shown as it is in the checkout. See
+  [Commented states](#commented-states-what-a-thread-keeps).
 
 ## API routes
 
@@ -576,9 +580,9 @@ Paths are relative to the route prefix of the application's controllers.
 | GET | `/overview` | projects with canvases (board count, open threads, decisions), status keys, renderer and theme flags, retention numbers |
 | GET | `/themes` | themes of the theme provider; query `search` |
 | GET | `/canvases/{projectKey}/{canvasKey}` | the canvas view; query `theme` (default: the canvas' reference theme). Deletes expired threads when that has not happened within the last day |
-| GET | `/canvases/{projectKey}/{canvasKey}/revision` | fingerprint of board files, positions, sections, comments and statuses, for polling |
+| GET | `/canvases/{projectKey}/{canvasKey}/revision` | fingerprint of board files, asset files, positions, sections, comments and statuses and of the style of the theme the page shows, for polling; query `theme` (as for the canvas view; default: the canvas' reference theme) |
 | POST | `/canvases/{projectKey}/{canvasKey}/thumbnailRenderRequests` | files or refreshes the render request for the missing thumbnails (body `theme`, `priorityBoardKeys`) and answers the canvas view; without a renderer nothing is filed |
-| PATCH | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/status` | sets the board status (body `status`) and stores the board version it was set on |
+| PATCH | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/status` | sets the board status (body `status`) and stores the board version and the dependencies hash it was set on |
 | POST | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/svgExports` | exports the board of the checkout as SVG through the renderer (renderer 1.2.0; body `theme`, `region` `{x, y, width, height}`, `device`); answers the SVG, its size and gzip size, the raster picture's size (WebP and PNG), the share of differing pixels and a comparison picture; nothing is stored. The board is named by file name or code |
 
 ### `DesignStudioCommentsControllerTrait`
@@ -587,7 +591,7 @@ Paths are relative to the route prefix of the application's controllers.
 |---|---|---|
 | GET | `/canvases/{projectKey}/{canvasKey}/comments` | thread roots and replies of the canvas, oldest first; query `onlyOpenThreads`, `sinceId`. Includes threads on boards that are not in the checkout |
 | GET | `/comments/expiring` | thread roots that expire within the warning time |
-| POST | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/comments` | starts a thread (body `text`, optional `x`, `y`, `isDecision`) and keeps a snapshot of the board version |
+| POST | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/comments` | starts a thread (body `text`, optional `x`, `y`, `viewportWidth`, `viewportHeight`, `deviceKey`, `isDecision`, `theme`: the theme the commenter sees, default the canvas' reference theme) and keeps the commented state (board file, asset files, theme style) |
 | POST | `/comments/{designStudioCommentId}/replies` | adds a reply (body `text`) |
 | PATCH | `/comments/{designStudioCommentId}` | changes the text (author only) and / or the decision flag |
 | POST | `/comments/{designStudioCommentId}/resolve` | resolves the thread, optionally after a last reply (body `replyText`) |
@@ -601,11 +605,14 @@ Comments written through the API have the author kind `USER`. A comment text has
 
 | Verb | Path | Purpose |
 |---|---|---|
-| GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe; query `token` (required), `contentHash`, `assetsHash`, `theme`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
+| GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe in the state the URL names; query `token` (required), `contentHash`, `assetsHash`, `theme`, `themeHash`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
 | GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG) |
 | GET | `/assets/{projectKey}/{canvasKey}/{assetPath}` | an image of the canvas' `assets/` folder; query `token` (required), `v` (the file's blob hash: the checkout's file when it matches, else the copy kept with a commented version) |
 
-The board HTML query also takes `assetsHash` (set in `htmlUrl`). The canvas view carries ready-made URLs for both (`htmlUrl`, `thumbnailUrl`, `thumbnailSmallUrl`), including the token.
+The canvas view carries ready-made URLs (`htmlUrl`, `thumbnailUrl`, `thumbnailSmallUrl`), including the token. `htmlUrl`
+carries `assetsHash` for a board with asset files and `theme` with `themeHash` when a theme applies; a board without
+asset files and without a theme has the parameters it had before. A URL with another `assetsHash` or `themeHash` (a
+thread's state) is answered with what the thread kept ([Commented states](#commented-states-what-a-thread-keeps)).
 
 ## Console commands
 
@@ -663,7 +670,44 @@ cascade) and its snapshot when no other thread uses it. Only the author's accoun
 
 **Statuses.** One row per board that has a status other than the default. A stored status that is no longer in the
 configured list is shown as the default status. The canvas view reports `hasChangedSinceStatus` when the board file has
-another hash than at the time the status was set.
+another hash than at the time the status was set, and `hasDependenciesChangedSinceStatus` when the board's
+dependencies hash (its asset files) differs from the one stored with the status. A status stored without a
+dependencies hash (no asset files then, or set by an earlier version) never raises the second flag.
+
+### Commented states: what a thread keeps
+
+A board as delivered is more than its file: the asset files it loads and the theme it is shown in. Three hashes name
+that state:
+
+| Hash | What it covers | Where |
+|---|---|---|
+| board version (`contentHash`) | the board file (git blob hash) | every comment and status, the URL |
+| dependencies hash | what the delivered board pulls in; in this version exactly its asset files (`assetsHash`) | `DesignStudioBoardView::$dependenciesHash`, a thread root, a status, the URL as `assetsHash` |
+| theme hash | the theme's `<style>` element (`DesignThemeProviderService::computeThemeHash()`) | `DesignStudioCanvasView::$themeHash`, a thread root (with `themeReference`), the URL as `themeHash` |
+
+- **Starting a thread** stores the three on the root (`contentHash`, `dependenciesHash`, `themeReference`, `themeHash`)
+  and keeps, when a store is configured: the board file (`snapshots/<contentHash>.html`), each asset file
+  (`snapshots/assets/<blob hash>`), the manifest of the state (`snapshots/<contentHash>.<dependenciesHash>.assets.json`,
+  written by the first thread on that state, only when the files read then still are that state), the manifest of the
+  board version as before (`snapshots/<contentHash>.assets.json`, written once per version) and the theme style
+  (`snapshots/themes/<themeHash>.html`, once per style). The create route takes the theme the commenter sees in `theme`
+  (default: the canvas' reference theme; an unknown theme counts as none).
+- **Delivering a state.** The board route answers the state its URL names. A `contentHash` that is not the checkout's
+  comes from the board snapshot. An `assetsHash` that is not the checkout's current one takes the asset files from the
+  manifest of that state, else from the manifest of the board version (threads written by an earlier version), else from the
+  checkout — also when the board file itself is unchanged. A `themeHash` that is not the current style's delivers the
+  style kept under it when there is one, else the current style. A state that cannot be delivered completely is
+  answered, but not as immutable.
+- **The page** shows on a thread "Board changed since" (another board version) and, separately, "Assets or theme
+  changed since" (another dependencies hash or theme hash), and offers "Show the commented version": the board's URL
+  with the thread's values. A thread without the new values (no asset files or theme then, or written by an earlier version)
+  is never flagged for them; its commented version keeps the current look.
+- **Deleting** the last thread of a state deletes the state's manifest; the last thread of a board version deletes the
+  board snapshot and the version's manifest. Asset files and theme styles stay: they are content-addressed and may be
+  shown by other states.
+- **Revision.** The canvas revision includes each board's assets hash and the hash of the theme the page shows (the
+  revision route takes `theme` like the canvas route; only that theme is asked for), so a replaced image or a changed
+  theme style reloads an open page. A canvas without asset files and without a theme has the revision it had before.
 
 **Activity and expiry.** `lastActivityAt` on the thread root is the clock. Starting a thread, a reply, a text or
 decision change, resolve, reopen and keep set it. A thread idle longer than `threadIdleDays` is deleted. A decision
@@ -741,15 +785,20 @@ files a new one.
   sandbox` (an SVG opened directly runs and loads nothing). All carry `X-Content-Type-Options: nosniff` and
   `Referrer-Policy: no-referrer`; boards and thumbnails `Cross-Origin-Resource-Policy: same-origin`, asset files
   `cross-origin` (they are loaded by the sandboxed iframe, whose origin is opaque).
-- **Caching.** A URL with a `contentHash` (for a board with assets: together with its current `assetsHash`), every
-  thumbnail URL and an asset URL with `v` are answered with `Cache-Control: private, max-age=31536000, immutable`; other
-  board and asset URLs with `private, no-cache`. Both carry
-  an ETag.
+- **Caching.** A board URL with a `contentHash` is answered with `Cache-Control: private, max-age=31536000, immutable`
+  only when it names what is delivered: for a board with assets together with the assets hash of the files delivered,
+  with a `theme` only together with the `themeHash` of the style delivered (a theme without `themeHash`, or a state
+  whose files or style were not kept, is answered `private, no-cache`). Every thumbnail URL and an asset URL with `v`
+  are immutable as well; other board and asset URLs are `private, no-cache`. Both carry an ETag.
 - **Path restrictions.** Project and canvas keys are validated against a fixed pattern. A canvas folder must be
   relative, must not contain `..`, and must resolve (symbolic links included) to a place inside the project root. A
   board key must be a plain `.html` file name of the canvas. A requested version must be 40 hex characters; a snapshot
   is only delivered when its content hashes to the requested version. Snapshot and thumbnail object keys are checked
-  against the module's own key shapes before the store is read.
+  against the module's own key shapes before the store is read: a requested `assetsHash` must be 40 hex characters
+  before a state manifest is looked up, a `themeHash` 64 hex characters before a kept style is read; a kept style is
+  only delivered when it hashes to the requested `themeHash`, and only with a `theme` in the URL. A kept style is a
+  style the studio itself stored from the theme provider when a thread started; any viewer who may view the studio
+  may request it by its hash, as any theme of the provider.
 - **Asset paths.** Only image types, plain segments without a leading dot, resolved inside the canvas' `assets/`
   folder; a requested `v` must be 40 hex characters, and a kept copy is only delivered when it hashes to it.
 - **Size limits.** `boardMaximumBytes`, `canvasJsonMaximumBytes` and `assetMaximumBytes` (see [Configuration reference](#configuration-reference)).

@@ -21,8 +21,9 @@ use ImagickException;
  * Files the design studio keeps itself, in a named store of the framework's object storage (config
  * `DesignStudio.storage`): snapshots of board versions a comment was written on
  * (content-addressed by the board's content hash: written once, shared by every thread on that version), the asset
- * files such a version references (content-addressed by their own hash, with a manifest per board version) and rendered
- * thumbnails. Without a configured store nothing is kept and reads answer null.
+ * files such a version references (content-addressed by their own hash, with a manifest per board version and one per
+ * state: board version and dependencies hash), the theme styles threads were written in (content-addressed by their
+ * theme hash) and rendered thumbnails. Without a configured store nothing is kept and reads answer null.
  */
 class DesignStudioFilesService extends Service
 {
@@ -128,35 +129,39 @@ class DesignStudioFilesService extends Service
      * Keeps which asset files a board version showed (next to the board snapshot).
      * @param string $contentHash content hash of the board version
      * @param DesignBoardAssetReferences $designBoardAssetReferences
-     * @return string|null the object key, null when no store is configured
+     * @param string|null $dependenciesHash the state's dependencies hash: the manifest of that state; null = the
+     *        manifest of the board version (the only one before states were kept)
+     * @return string|null the object key, null when no store is configured or a hash is malformed
      * @throws InternalErrorException when the store fails
      */
-    public function storeAssetManifest(string $contentHash, DesignBoardAssetReferences $designBoardAssetReferences): ?string
+    public function storeAssetManifest(string $contentHash, DesignBoardAssetReferences $designBoardAssetReferences, ?string $dependenciesHash = null): ?string
     {
         $objectStorage = $this->getObjectStorage();
-        if ($objectStorage === null || !preg_match('/^[0-9a-f]{40}$/', $contentHash)) {
+        if ($objectStorage === null || !$this->isAssetManifestStateValid($contentHash, $dependenciesHash)) {
             return null;
         }
         $contentHashesByAssetPath = [];
         foreach ($designBoardAssetReferences->getElements() as $designBoardAssetReference) {
             $contentHashesByAssetPath[(string)$designBoardAssetReference->assetPath] = $designBoardAssetReference->contentHash;
         }
-        $objectKey = $this->getAssetManifestObjectKey($contentHash);
+        $objectKey = $this->getAssetManifestObjectKey($contentHash, $dependenciesHash);
         $objectStorage->putObject($objectKey, (string)json_encode($contentHashesByAssetPath, JSON_UNESCAPED_SLASHES), 'application/json');
         return $objectKey;
     }
 
     /**
      * @param string $contentHash content hash of the board version
-     * @return DesignBoardAssetReferences|null the asset files kept for that version, null when none were kept
+     * @param string|null $dependenciesHash the state's dependencies hash; null = the manifest of the board version
+     * @return DesignBoardAssetReferences|null the asset files kept for that version (state), null when none were kept
+     *         or a hash is malformed
      * @throws InternalErrorException when the store fails
      */
-    public function readAssetManifest(string $contentHash): ?DesignBoardAssetReferences
+    public function readAssetManifest(string $contentHash, ?string $dependenciesHash = null): ?DesignBoardAssetReferences
     {
-        if (!preg_match('/^[0-9a-f]{40}$/', $contentHash)) {
+        if (!$this->isAssetManifestStateValid($contentHash, $dependenciesHash)) {
             return null;
         }
-        $manifestContent = $this->getObjectStorage()?->getObjectContent($this->getAssetManifestObjectKey($contentHash));
+        $manifestContent = $this->getObjectStorage()?->getObjectContent($this->getAssetManifestObjectKey($contentHash, $dependenciesHash));
         $contentHashesByAssetPath = $manifestContent === null ? null : json_decode($manifestContent, true);
         if (!is_array($contentHashesByAssetPath)) {
             return null;
@@ -176,14 +181,51 @@ class DesignStudioFilesService extends Service
 
     /**
      * @param string $contentHash content hash of the board version
+     * @param string|null $dependenciesHash the state's dependencies hash; null = the manifest of the board version
      * @return void
      * @throws InternalErrorException when the store fails
      */
-    public function deleteAssetManifest(string $contentHash): void
+    public function deleteAssetManifest(string $contentHash, ?string $dependenciesHash = null): void
     {
-        if (preg_match('/^[0-9a-f]{40}$/', $contentHash)) {
-            $this->getObjectStorage()?->deleteObject($this->getAssetManifestObjectKey($contentHash));
+        if ($this->isAssetManifestStateValid($contentHash, $dependenciesHash)) {
+            $this->getObjectStorage()?->deleteObject($this->getAssetManifestObjectKey($contentHash, $dependenciesHash));
         }
+    }
+
+    /**
+     * Keeps the theme style a thread was written in, content-addressed by its theme hash (written once, shared by every
+     * thread in that look). Never deleted with a thread: other threads may name the same hash.
+     * @param string $themeHash DesignThemeProviderService::computeThemeHash() of the style
+     * @param string $themeStyle the `<style data-design-theme>` element
+     * @return string|null the object key, null when no store is configured, the hash is malformed or does not belong
+     *         to the style
+     * @throws InternalErrorException when the store fails
+     */
+    public function storeThemeSnapshot(string $themeHash, string $themeStyle): ?string
+    {
+        $objectStorage = $this->getObjectStorage();
+        if ($objectStorage === null || !$this->isThemeHash($themeHash) || DesignThemeProviderService::computeThemeHash($themeStyle) !== $themeHash) {
+            return null;
+        }
+        $objectKey = $this->getThemeSnapshotObjectKey($themeHash);
+        if (!$objectStorage->objectExists($objectKey)) {
+            $objectStorage->putObject($objectKey, $themeStyle, 'text/html; charset=utf-8');
+        }
+        return $objectKey;
+    }
+
+    /**
+     * @param string $themeHash
+     * @return string|null the kept theme style as stored (the caller checks that it hashes to the requested hash),
+     *         null when it was not kept, the hash is malformed or no store is configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function readThemeSnapshot(string $themeHash): ?string
+    {
+        if (!$this->isThemeHash($themeHash)) {
+            return null;
+        }
+        return $this->getObjectStorage()?->getObjectContent($this->getThemeSnapshotObjectKey($themeHash));
     }
 
     /**
@@ -345,11 +387,42 @@ class DesignStudioFilesService extends Service
 
     /**
      * @param string $contentHash content hash of a board version
-     * @return string
+     * @param string|null $dependenciesHash dependencies hash of a state of that version; null = the version's manifest
+     * @return string `<prefix>/snapshots/<contentHash>.assets.json`, for a state
+     *         `<prefix>/snapshots/<contentHash>.<dependenciesHash>.assets.json`
      */
-    public function getAssetManifestObjectKey(string $contentHash): string
+    public function getAssetManifestObjectKey(string $contentHash, ?string $dependenciesHash = null): string
     {
-        return $this->getKeyPrefix() . '/snapshots/' . $contentHash . '.assets.json';
+        return $this->getKeyPrefix() . '/snapshots/' . $contentHash . ($dependenciesHash !== null ? '.' . $dependenciesHash : '') . '.assets.json';
+    }
+
+    /**
+     * @param string $themeHash
+     * @return string `<prefix>/snapshots/themes/<themeHash>.html`
+     */
+    public function getThemeSnapshotObjectKey(string $themeHash): string
+    {
+        return $this->getKeyPrefix() . '/snapshots/themes/' . $themeHash . '.html';
+    }
+
+    /**
+     * @param string $contentHash
+     * @param string|null $dependenciesHash
+     * @return bool true when the board version is 40 hex characters and the dependencies hash, when given, too
+     */
+    protected function isAssetManifestStateValid(string $contentHash, ?string $dependenciesHash): bool
+    {
+        return preg_match('/^[0-9a-f]{40}$/', $contentHash) === 1
+            && ($dependenciesHash === null || preg_match('/^[0-9a-f]{40}$/', $dependenciesHash) === 1);
+    }
+
+    /**
+     * @param string $themeHash
+     * @return bool true for 64 hex characters (a SHA-256)
+     */
+    protected function isThemeHash(string $themeHash): bool
+    {
+        return preg_match('/^[0-9a-f]{64}$/', $themeHash) === 1;
     }
 
     /**

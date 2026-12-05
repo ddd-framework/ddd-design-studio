@@ -102,7 +102,12 @@ returns the hooks. One cache tag: every query provides it, every mutation invali
 | `useKeepCommentMutation` | `POST /comments/{designStudioCommentId}/keep` |
 
 Request bodies are passed as `body`; the canvas, revision, comments and render-request operations take the optional
-`theme` query parameter (`<themeId>[:<mode>]`).
+`theme` query parameter (`<themeId>[:<mode>]`). The revision must be asked for in the look the canvas is shown in (the
+canvas screen passes the same argument to both): it changes with that theme's style. A new thread sends the shown
+look as body `theme`, so the thread keeps the state it was written on (board version, `dependenciesHash`,
+`themeReference`, `themeHash`); the canvas view carries `themeHash`, each board `dependenciesHash`, and a thread shows
+"Board changed since", "Assets or theme changed since" and a link to the commented version
+(`compareThreadState()` / `buildCommentedVersionUrl()` in `src/canvas/threadState.ts`).
 
 ## Environment (`DesignStudioEnvironment`)
 
@@ -170,6 +175,11 @@ Inside the package, components read it with `useDesignStudio()` or the narrower 
 | `exportSvgDiffering(percent)` | `Differs from the raster picture in 5.3 % of the pixels.` |
 | `exportSvgLostEffects` | `Raster \| SVG \| differing pixels in red. Glass (backdrop-filter), blend modes and some filters are lost in SVG.` |
 | `exportSvgDownload` | `Download SVG` |
+| `threadDependenciesChangedSince` | `Assets or theme changed since` (badge of a thread) |
+| `threadDependenciesChangedSinceTitle` | `An image or script the board loads, or the style of the theme it is shown in, changed after this thread was written` |
+| `showCommentedVersion` | `Show the commented version` (link of a thread whose board, assets or theme changed) |
+| `statusDependenciesChangedSince` | `assets changed since` (next to the status chips) |
+| `statusDependenciesChangedSinceTitle` | `An image or script the board loads changed after this status was set` |
 
 ```ts
 const ENVIRONMENT: DesignStudioEnvironment = {
