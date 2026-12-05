@@ -65,15 +65,28 @@ class DesignBoardAssetsService extends Service
      */
     public static function isValidAssetPath(string $assetPath): bool
     {
-        if ($assetPath === '' || strlen($assetPath) > static::ASSET_PATH_MAXIMUM_LENGTH) {
+        return static::isValidRelativeFilePath($assetPath, static::ASSET_MEDIA_TYPES);
+    }
+
+    /**
+     * The path rule of every file the studio delivers from a folder (asset files, design system files): plain segments
+     * of letters, digits, `.`, `_` and `-`, none starting with a dot (no `..`, no dotfile), at most
+     * ASSET_PATH_MAXIMUM_LENGTH characters, and an extension the caller allows.
+     * @param string $relativePath path below the folder
+     * @param string[] $mediaTypesByExtension allowed extensions (lower case) => media type
+     * @return bool
+     */
+    public static function isValidRelativeFilePath(string $relativePath, array $mediaTypesByExtension): bool
+    {
+        if ($relativePath === '' || strlen($relativePath) > static::ASSET_PATH_MAXIMUM_LENGTH) {
             return false;
         }
-        foreach (explode('/', $assetPath) as $segment) {
+        foreach (explode('/', $relativePath) as $segment) {
             if ($segment === '' || str_starts_with($segment, '.') || !preg_match('/^[A-Za-z0-9._\-]+$/', $segment)) {
                 return false;
             }
         }
-        return static::getMediaTypeForAssetPath($assetPath) !== null;
+        return isset($mediaTypesByExtension[strtolower(pathinfo($relativePath, PATHINFO_EXTENSION))]);
     }
 
     /**
@@ -275,8 +288,10 @@ class DesignBoardAssetsService extends Service
      * @param DesignCanvasDefinition $canvasDefinition
      * @param string $contentHash the board version
      * @param string $boardContent the board file of that version
-     * @param string|null $dependenciesHash the state's dependencies hash (the board's assets hash when the thread
-     *        started), null = keep the manifest of the board version only
+     * @param string|null $dependenciesHash the state's dependencies hash (DesignDirectoryBoard::$dependenciesHash when the
+     *        thread started), null = keep the manifest of the board version only
+     * @param string|null $assetsHash the assets hash of the state (DesignDirectoryBoard::$assetsHash); null = the
+     *        dependencies hash itself (a canvas without a design system, where both are the same)
      * @return void
      * @throws InternalErrorException when the store fails
      */
@@ -284,7 +299,8 @@ class DesignBoardAssetsService extends Service
         DesignCanvasDefinition $canvasDefinition,
         string $contentHash,
         string $boardContent,
-        ?string $dependenciesHash = null
+        ?string $dependenciesHash = null,
+        ?string $assetsHash = null
     ): void {
         $assetPaths = static::findReferencedAssetPaths($boardContent);
         if ($assetPaths === []) {
@@ -324,7 +340,7 @@ class DesignBoardAssetsService extends Service
         if (!$isVersionManifestKept) {
             $designStudioFilesService->storeAssetManifest($contentHash, $keptAssetReferences);
         }
-        if (!$isStateManifestKept && $readAssetReferences->computeAssetsHash() === $dependenciesHash) {
+        if (!$isStateManifestKept && $readAssetReferences->computeAssetsHash() === ($assetsHash ?? $dependenciesHash)) {
             $designStudioFilesService->storeAssetManifest($contentHash, $keptAssetReferences, $dependenciesHash);
         }
     }

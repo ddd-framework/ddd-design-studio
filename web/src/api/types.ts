@@ -52,7 +52,7 @@ export interface DesignStudioComment {
   isDecision: boolean | null;
   /** Object key of the board file as it was when the thread started (thread roots only) */
   snapshotObjectKey?: string | null;
-  /** What the board pulled in when the thread started (its asset files; thread roots only); null = nothing, or an older thread */
+  /** What the board pulled in when the thread started (its asset files and design system files; thread roots only); null = nothing, or an older thread */
   dependenciesHash?: string | null;
   /** Theme reference the thread was written in (thread roots only); null = no theme, or an older thread */
   themeReference?: string | null;
@@ -80,7 +80,7 @@ export interface DesignStudioBoardStatus {
   status: string | null;
   /** Content hash of the board file when the status was set (git blob hash) */
   contentHash?: string | null;
-  /** What the board pulled in when the status was set (its asset files); null = nothing, or an older status */
+  /** What the board pulled in when the status was set (its asset files and design system files); null = nothing, or an older status */
   dependenciesHash?: string | null;
   /** Id of the account that set the status; no relation, the account may be gone */
   changedByAccountId?: number | null;
@@ -135,13 +135,13 @@ export interface DesignStudioBoardView {
   displayOrder?: number;
   /** Content hash of the board file (git blob hash) */
   contentHash?: string | null;
-  /** What the delivered board pulls in (its asset files; the `assetsHash` of `htmlUrl`); null = nothing */
+  /** What the delivered board pulls in (its asset files and, on a canvas with a design system, the system's files; the `assetsHash` of `htmlUrl`); null = nothing */
   dependenciesHash?: string | null;
   /** Review status (one of the configured statuses; the default without a stored one) */
   status?: string | null;
   /** The board file changed after the status was set */
   hasChangedSinceStatus?: boolean;
-  /** What the board pulls in (its asset files) changed after the status was set */
+  /** What the board pulls in (its asset files and design system files) changed after the status was set */
   hasDependenciesChangedSinceStatus?: boolean;
   /** Comment threads on the board that are not resolved */
   openThreadCount?: number;
@@ -206,7 +206,7 @@ export interface DesignDevice {
 export interface DesignStudioThumbnailRenderFailure {
   /** The board key, `<boardKey>@<deviceKey>` for a device frame */
   renderTargetKey?: string | null;
-  /** Version of the board that failed (`<contentHash>:<assetsHash>`) */
+  /** Version of the board that failed (`<contentHash>:<dependenciesHash>`) */
   boardVersion?: string | null;
   /** Why the picture is missing */
   error?: string | null;
@@ -242,6 +242,8 @@ export interface DesignStudioCanvasView {
   themeHash?: string | null;
   /** Reference of the theme the canvas names as its usual look */
   referenceTheme?: string | null;
+  /** The canvas can be shown in themes: the application offers themes, or the canvas' design system has theme files */
+  hasThemes?: boolean;
   sections?: DesignDirectorySections;
   boards?: DesignStudioBoardViews;
   /** Problems found while reading the folder (missing files, oversized boards) */
@@ -311,7 +313,7 @@ export interface DesignStudioOverview {
   statuses?: string[];
   /** Thumbnails are rendered and shown */
   isRendererEnabled?: boolean;
-  /** The application offers themes (looks) for the boards */
+  /** The application's theme provider offers themes (looks) for the boards; a canvas with a design system may have theme files of its own (`hasThemes` of the canvas view) */
   hasThemes?: boolean;
   /** Days a thread may be idle before it is deleted */
   threadIdleDays?: number;
@@ -322,7 +324,7 @@ export interface DesignStudioOverview {
 
 /** A look the application offers for the boards. */
 export interface DesignTheme {
-  /** Id the application's theme provider resolves (no `:light` / `:dark` suffix) */
+  /** Id the application's theme provider resolves, or the name of a theme file of the canvas' design system (no `:light` / `:dark` suffix) */
   themeId?: string | null;
   /** Name shown in the theme switcher */
   label?: string | null;
@@ -422,6 +424,10 @@ export interface DesignStudioSharedParams {
 export interface DesignStudioThemesArg extends DesignStudioSharedParams {
   /** Text the theme name contains */
   search?: string;
+  /** With `canvasKey`: the themes of that canvas (the provider's, then the theme files of its design system) */
+  projectKey?: string;
+  /** With `projectKey`: the themes of that canvas; omitted = the provider's themes only */
+  canvasKey?: string;
 }
 
 export interface DesignStudioCanvasArg extends DesignStudioSharedParams {

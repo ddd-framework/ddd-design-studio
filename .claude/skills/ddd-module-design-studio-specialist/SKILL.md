@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio, a review studio for HTML design boards. Covers canvas.json, boards and versions, assets-folder images, board scripts, responsive boards, the site view, config files, thin controllers on the three traits, the token-guarded content route, commented states (board, assets, theme per thread), object storage, the renderer (thumbnails, SVG export) and worker, access policy and theme provider, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, putting photos into boards, running board JavaScript, marking a board responsive, opening a canvas as a website, linking to a board, answering design comments as an agent, setting a board status, requesting thumbnails, exporting a board as SVG, or debugging an empty canvas, a missing board or image, a changed theme not shown, No handler for message, missing thumbnails or a 404 on board content."
+description: "Installs, wires and operates ddd-design-studio, a review studio for HTML design boards. Covers canvas.json, boards and versions, assets-folder images, design systems (shared styles, fonts, theme files), board scripts, responsive boards, the site view, config files, controller traits, the token-guarded content route, commented states, object storage, the renderer and worker, access policy and theme provider, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, putting photos into boards, running board JavaScript, marking a board responsive, the site view, linking to a board, answering comments as an agent, setting a board status, requesting thumbnails, exporting a board as SVG or HTML, sharing styles and fonts via a design system, or debugging an empty canvas, a missing board or image, a changed theme not shown, No handler for message, missing thumbnails or a 404 on board content."
 metadata:
   author: mgamadeus
   version: "0.10.0"
@@ -223,11 +223,44 @@ base64 (every board would carry every photo, and each regeneration adds megabyte
   dotfiles, no `..`, no symbolic link out of `assets/`.
 - The board file stays unchanged; the studio rewrites the references on delivery (token and file version in the URL).
   Opened from disk (a local render script, a browser) the relative paths work as they are.
-- Replacing a photo changes the board's `assetsHash`: the boards that show it reload and get new thumbnails; the board
+- Replacing a photo changes the board's dependencies hash (URL parameter `assetsHash`): the boards that show it reload and get new thumbnails; the board
   version (`git hash-object`) does not change.
-- A thread keeps the referenced files with its snapshot (a manifest per state: board version and assets hash), so the
+- A thread keeps the referenced files with its snapshot (a manifest per state: board version and dependencies hash), so the
   commented version shows its old images, also when only an image changed and the board file did not.
 - The `assets/` folder must be deployed with the canvas folder (web and worker image).
+
+## Design systems: shared styles, fonts and theme files
+
+Declare a folder in `config/app/DesignStudio/designSystems.php` and name it on a project or canvas:
+
+```php
+// designSystems.php
+return [['key' => 'app', 'label' => 'App', 'folder' => 'design/_systems/app']];
+// projects.php: 'designSystem' => 'app' on the project; a canvas may name another one or null (= none)
+```
+
+```
+design/_systems/app/
+  design-system.json   {"styles": ["tokens.css", "base.css"]}   (cascade order; else every styles/*.css by name)
+  styles/*.css         fonts/* (woff2, woff, ttf, otf)   images/* (no js)
+  themes/<name>.css    themes/<name>.dark.css
+```
+
+- Reference fonts and images from stylesheets as `url(../fonts/…)` / `url(../images/…)`. Stylesheets cannot `@import`
+  each other: list them in `design-system.json`.
+- A theme (provider theme or theme file) refers to the files it needs the same way, subfolders allowed
+  (`url(../fonts/brand-a/Inter-Regular.woff2)`); no stylesheet has to name them. The browser loads them from the
+  design system route, the renderer and the exports get them embedded as `data:` URIs; only the files the shown theme
+  references are read. A changed font changes that theme's hash (new thumbnails for it only), never the dependencies
+  hash. Missing or refused files stay as written and show as a canvas warning. File names with a space are refused.
+- The board gets `<style data-design-system>` right after the theme: `@layer design-tokens, design-system;` plus one
+  `@import … layer(design-system)` per stylesheet. The board's own CSS is unlayered and wins.
+- Theme files appear in the switcher after the application's themes; an id the provider already has loses (warning).
+- Changing a stylesheet, a referenced file or the order changes every board's dependencies hash: open pages reload,
+  thumbnails render anew, threads show "Assets or theme changed since" and keep the old files.
+- A canvas without a design system is delivered exactly as before. A canvas folder may not lie inside a design system
+  folder. `components/`, `runtime/`, `tokens/` are ignored (later versions); other entries give a warning.
+- Deploy the design system folder with the canvas folders (web and worker image).
 
 ## Operate through the console commands
 
@@ -270,10 +303,12 @@ php bin/console app:design-studio:comments app onboarding --delete=42
 - `--delete` on a thread root deletes its replies too.
 - A new thread is written on the board version of this checkout and keeps a snapshot of it (board file, asset files,
   `dependenciesHash`). Commit or sync the board first if the comment should refer to the version other people see. A
-  console thread stores no theme; a thread started in the studio stores the look it was shown in (body `theme` of the
-  create route, default the canvas' reference theme) and keeps that style.
-- `show … --board=<file>` marks "board changed since" (another board file) only; a changed asset file or theme shows in
-  the studio ("Assets or theme changed since", `hasDependenciesChangedSinceStatus` of the board view).
+  thread stores the look it was written in and keeps that style: in the studio the theme it was shown in, at the
+  console `--theme=<reference>` (default the canvas' reference theme, also a theme file of the design system; an
+  unknown theme counts as none).
+- `show … --board=<file>` marks each thread `(board changed since)` (another board file) and `(assets or theme changed
+  since)` (an asset file, a design system file or the thread's theme changed), and the status `(board changed since
+  status)` / `(assets changed since status)`. The canvas listing shows the status marks as well.
 
 ### Wait for feedback
 
@@ -286,7 +321,8 @@ Prints the comments with a larger id (waiting up to `--wait` seconds for the fir
 
 ### Typical agent loop
 
-1. `comments … --open` to read the open threads; `show … --board=<file>` marks threads whose board changed since.
+1. `comments … --open` to read the open threads; `show … --board=<file>` marks threads whose board, assets, design
+   system files or theme changed since.
 2. Change the board file.
 3. `comments … --resolve=<id> --text="<what was done>"` (or `--reply` when a question remains).
 4. `status … <board> IN_REVIEW` when the board is ready to be looked at again.
@@ -296,7 +332,7 @@ Prints the comments with a larger id (waiting up to `--wait` seconds for the fir
 ```bash
 php bin/console app:design-studio:status app onboarding welcome.html IN_REVIEW --as="Design agent"
 php bin/console app:design-studio:decisions app onboarding          # decisions log as Markdown
-php bin/console app:design-studio:theme                             # list themes (--search=<text>)
+php bin/console app:design-studio:theme                             # list the provider's themes (--search=<text>)
 php bin/console app:design-studio:theme brand:1:dark                # print the theme's <style> element
 php bin/console app:design-studio:prune --dryRun                    # expired threads + threads expiring soon
 ```
@@ -396,6 +432,12 @@ php bin/console app:design-studio:export app onboarding home.html --device=iphon
 - In the studio: the "SVG" button of the focus view (shown when the renderer is configured) exports the board in the
   canvas' look, the marked region when one is marked, and offers the download with the same numbers and comparison.
 
+Export the delivered board as one self-contained HTML file (no renderer needed; design system, assets and theme inlined):
+
+```bash
+php bin/console app:design-studio:export app onboarding welcome.html --format=html --theme=ocean
+```
+
 ## Bind the access policy and themes
 
 Subclass, register the subclasses as public services **and** alias the module's service ids to them:
@@ -440,7 +482,11 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
   `getThemeStyle(string $themeId, string $mode)`. `getThemeStyle()` returns a complete `<style data-design-theme>`
   element (CSS variables); it is placed first in the board's `<head>`. A reference is `<themeId>` or
   `<themeId>:<mode>`, mode `light` or `dark`. Returning `null` means "unknown theme": the board is shown as it is.
-- Themes with identical CSS share their thumbnails (the theme hash is the SHA-256 of the style element).
+- Themes with identical CSS share their thumbnails (the theme hash is the SHA-256 of the style element; on a canvas
+  with a design system it also covers the versions of the design system files the style references).
+- `getThemeStyle()` is asked on every canvas poll (revision route) and by thumbnails, comments and the board route; the
+  module does not cache it. A slow provider caches inside its subclass (by theme id and mode, invalidated when the theme
+  changes) and answers byte-identical styles for an unchanged theme.
 - The theme hash is part of every board URL (`themeHash`) and of the canvas revision: a changed style reaches an open
   canvas at its next poll. A thread stores the theme it was written in (`themeReference`, `themeHash`) and keeps its
   style, so "Show the commented version" shows the old look; the thread says "Assets or theme changed since". The
@@ -472,6 +518,8 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Request `DONE` but thumbnails are missing | No object store configured (thumbnails cannot be stored), or single pictures failed: `app:design-studio:thumbnails` lists them with their errors; the canvas retry button files a new request |
 | Request `FAILED` with "the theme returns different styles on each call", or the canvas never shows thumbnails nor a loading state | The theme provider answers another `<style>` on every call (a timestamp or random part): make `getThemeStyle()` deterministic for a reference |
 | Render runs hang on one board | The thumbnail upload hangs: give the thumbnails a store with `timeoutSeconds: 5`, `maxRetries: 3` (`DesignStudio.storage.thumbnailStore`) |
+| `Design studio config: unknown design system '…'` or `… lies in the folder of design system '…'` | The project / canvas names a key missing from `designSystems.php`, or a canvas folder is inside a design system folder |
+| Fonts of a design system missing in the board, warning `… is missing or cannot be delivered` | The referenced file is absent, larger than `assetMaximumBytes`, a symbolic link out of the folder, or not referenced as `url(../fonts/…)` |
 | `app:design-studio:export` fails with `unknown job "vector"` / status 404 | The renderer is older than 1.2.0, or the endpoint does not end in `/thumbnails` (the export replaces that segment by `/vector`) |
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
 | Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |

@@ -45,8 +45,12 @@ Comments, statuses and thumbnails store that hash. A board whose file has anothe
 the comment or the status.
 
 Two kinds of files are kept in object storage: what a commented board state needs to be shown again (the board file,
-content-addressed by its hash, written once, shared by every thread on that version; the asset files it showed; the
-theme style it was shown in) and rendered thumbnails.
+content-addressed by its hash, written once, shared by every thread on that version; the asset files and design system
+files it showed; the theme style it was shown in) and rendered thumbnails.
+
+Design systems (folders of stylesheets, fonts, images and theme files that many canvases share, see
+[Design systems](#design-systems)) are read from the checkout like canvases; nothing of them is stored in the
+database.
 
 ## Requirements
 
@@ -111,6 +115,7 @@ return [
                 'sections' => ['*'],           // key patterns of the notes that are section titles
                 'referenceTheme' => null,      // `<themeId>[:<mode>]` the canvas is designed in, or null
                 'scripts' => false,            // true: the boards' own scripts run (Board scripts)
+                // 'designSystem' => 'app',    // optional: a design system of DesignStudio.designSystems (Design systems)
             ],
         ],
     ],
@@ -342,6 +347,13 @@ default knows no themes: boards are shown as they are.
 A theme reference is `<themeId>` or `<themeId>:<mode>` with mode `light` or `dark` (`light` when omitted), for example
 `brand:1` or `brand:1:dark`. A `DesignTheme` has `themeId`, `label` and `supportsDark`.
 
+`getThemeStyle()` is asked often: the canvas view and the revision route (polled by every open canvas page, by default
+every few seconds) ask it for the theme the page shows, and thumbnails, comments and the board route ask it as well.
+The module does not cache the answer, because a changed style must reach the page at its next poll. A provider whose
+styles are slow to build (a database, a remote call, compiled CSS) caches inside its subclass, keyed by theme id and
+mode and invalidated when the theme changes; the answer for a reference must stay byte-identical while the theme is
+unchanged.
+
 ## Configuration reference
 
 All files live in `config/app/DesignStudio/`. An application file replaces the module file as a whole.
@@ -362,8 +374,28 @@ A list of projects. Default: `[]`.
 | `canvases[].sections` | `fnmatch` patterns of note keys that are section titles; empty = every note whose `kind` starts with `title` | `[]` |
 | `canvases[].referenceTheme` | theme reference used when a request names no theme | `null` |
 | `canvases[].scripts` | `true`: the boards' own scripts run, sandboxed (see Board scripts) | `false` |
+| `designSystem` | key of a design system of `DesignStudio.designSystems` the project's canvases are delivered with | `null` (none) |
+| `canvases[].designSystem` | the canvas' design system; wins over the project's, also with `null` (= none); without the key the project's applies | the project's |
 
-An invalid or duplicate key or an unsafe folder makes every read of the configuration fail with a `BadRequestException`.
+An invalid or duplicate key, an unsafe folder, an unknown design system or a canvas folder that is (or lies inside) a
+design system folder makes every read of the configuration fail with a `BadRequestException`.
+
+### `designSystems.php` — `DesignStudio.designSystems`
+
+A list of design systems. Default: `[]` (also when the application has no such file: the fallback
+`DesignSystemDefinitionsService::DEFAULT_DESIGN_SYSTEMS`).
+
+| Key | Meaning | Default |
+|---|---|---|
+| `key` | design system key; the rules of project keys; unique; the URL segment of its files | required |
+| `label` | display name | the key |
+| `folder` | folder relative to the project root, as canvas folders; not absolute, no `..` segment; never a canvas folder | required |
+
+```php
+return [
+    ['key' => 'app', 'label' => 'App', 'folder' => 'design/_systems/app'],
+];
+```
 
 ### `api.php` — `DesignStudio.api`
 
@@ -377,7 +409,7 @@ An invalid or duplicate key or an unsafe folder makes every read of the configur
 |---|---|---|
 | `boardMaximumBytes` | largest board file read; a larger file is left out with a warning | `16 * 1024 * 1024` |
 | `canvasJsonMaximumBytes` | largest `canvas.json` read; a larger file is refused | `4 * 1024 * 1024` |
-| `assetMaximumBytes` | largest asset file (image under `<canvas folder>/assets/`) delivered; a larger file is not delivered | `5 * 1024 * 1024` |
+| `assetMaximumBytes` | largest asset file (image under `<canvas folder>/assets/`) and design system file (stylesheet, font, image, theme file) delivered; a larger file is not delivered | `5 * 1024 * 1024` |
 
 ### `statuses.php` — `DesignStudio.statuses`
 
@@ -402,9 +434,11 @@ column of 32 characters.
 | `prefix` | key prefix inside the store | `design-studio` |
 
 Object keys: `<prefix>/snapshots/<contentHash>.html`, the snapshot files of a commented state
-(`<prefix>/snapshots/assets/<blob hash>`, `<prefix>/snapshots/<contentHash>.assets.json`,
-`<prefix>/snapshots/<contentHash>.<dependenciesHash>.assets.json`, `<prefix>/snapshots/themes/<themeHash>.html`, see
-[Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbnails/<thumbnailKey>.png` and
+(`<prefix>/snapshots/assets/<blob hash>` — asset files and design system files —, `<prefix>/snapshots/<contentHash>.assets.json`,
+`<prefix>/snapshots/<contentHash>.<dependenciesHash>.assets.json`, `<prefix>/snapshots/themes/<themeHash>.html`,
+`<prefix>/snapshots/designSystems/<designSystemHash>.json`, `<prefix>/snapshots/designSystems/states/<dependenciesHash>.json`,
+`<prefix>/snapshots/themes/<themeHash>.files.json`,
+see [Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbnails/<thumbnailKey>.png` and
 `<prefix>/thumbnails/<thumbnailKey>-w120.png`, and a preview for middle zoom levels, at most 640 px wide, as
 `<prefix>/thumbnails/<thumbnailKey>-w640.webp` (`.jpg` where Imagick has no WebP). The canvas loads the full PNG only
 when a board is drawn wider than 800 px; a thumbnail stored before previews existed gets its preview on first request.
@@ -562,7 +596,8 @@ boards is one file in the repository:
   and `-`, and none starts with a dot (no `..`, no dotfiles). The file must resolve (symbolic links included) to a
   place inside `assets/` and be at most `assetMaximumBytes`. Anything else stays unresolved, and the image is missing.
 - **Versions.** The board version stays the git blob hash of the board file. The asset files a board references have a
-  version of their own, the board's `assetsHash`: it is part of the board's `htmlUrl` and of its thumbnail key, so
+  version of their own, the board's assets hash; it goes into the board's dependencies hash (URL parameter `assetsHash`),
+  which is part of the board's `htmlUrl` and of its thumbnail key, so
   replacing a photo reloads the boards that show it and renders their thumbnails again. Boards without assets keep the
   thumbnails they had.
 - **Delivery.** In the iframe, each reference points at the asset route with the content token and the file's version
@@ -574,6 +609,82 @@ boards is one file in the repository:
   or the thread is older than this feature) is shown as it is in the checkout. See
   [Commented states](#commented-states-what-a-thread-keeps).
 
+## Design systems
+
+A design system is a folder of the checkout with stylesheets, fonts, images and theme files that several canvases
+share. It is declared in `DesignStudio.designSystems` and named by a project or a canvas (`'designSystem'`, the canvas
+wins, `null` = none). A canvas without a design system is delivered exactly as before: same URLs, revision, CSP,
+dependencies hash and thumbnail keys. A design system folder is never a canvas.
+
+```
+design/_systems/app/
+  design-system.json        optional: {"styles": ["tokens.css", "base.css", "components.css"]}
+  styles/*.css              the stylesheets, directly in styles/
+  fonts/*                   woff2, woff, ttf, otf
+  images/*                  the image types of asset files (never js); subfolders allowed
+  themes/<name>.css         a theme file; themes/<name>.dark.css its dark look (optional)
+```
+
+- **Order.** `design-system.json` `styles` names the stylesheets in cascade order (names relative to `styles/`).
+  Without the file, or when it is not valid JSON or `styles` is not a list, every `.css` file of `styles/` counts, in
+  name order (a warning names the problem). A listed name that is no plain stylesheet name or is missing is left out
+  with a warning.
+- **Referenced files.** A stylesheet references fonts and images as `url(../fonts/<path>)` and
+  `url(../images/<path>)` (quotes optional; a query is dropped, a fragment kept). The files the stylesheets reference
+  count for the board's state (design system hash); a missing or undeliverable one is a warning that names the
+  referring file. Stylesheets cannot import each other: list them in `design-system.json`.
+- **Files a theme needs.** A theme — a theme of the application's provider or a theme file — refers to fonts and logos
+  of the design system the same way: `url(../fonts/<path>)`, `url(../images/<path>)`, subfolders allowed
+  (`url(../fonts/brand-a/Inter-Regular.woff2)`, so two files of the same name from two sources can live side by side).
+  On a canvas with a design system these references resolve against the folder like a board's asset references, also
+  when no stylesheet names the file: in the browser they point at the design system route with the file's version,
+  for the renderer, the SVG and the HTML export they are embedded as `data:` URIs. Only the files the shown theme and
+  the stylesheets reference are read; never the whole `fonts/` folder. Their versions belong to the theme's state:
+  the theme hash covers them (see the table under [Commented states](#commented-states-what-a-thread-keeps)), so a
+  changed font of one theme gives new URLs and thumbnails for that theme only. A reference to a missing file, or to a
+  path outside the rules (`..`, a dot segment, a type outside the allow-list), stays as written and is a warning on
+  the canvas view (one per file and theme, read when the canvas view is built; the revision poll reads no files for
+  it). A path with a character outside letters, digits, `.`, `_`, `-` and `/` (a space) is no reference at all and
+  stays as written. On a canvas without a design system the theme is delivered exactly as the provider answers it.
+- **Paths.** The rule of asset files: plain segments of letters, digits, `.`, `_` and `-` (a file name with a space is
+  refused), no dotfile, no `..`, no symbolic link out of the folder, at most `assetMaximumBytes`; subfolders below
+  `fonts/` and `images/` are allowed. `design-system.json` is limited by `canvasJsonMaximumBytes`.
+- **Later versions.** The entries `components`, `runtime` and `tokens` are ignored without a warning; any other unknown
+  entry of the folder is ignored with a warning. Dotfiles are ignored silently.
+- **Warnings** of the folder appear with the warnings of every canvas that uses it.
+
+**Delivery to the browser.** The board gets one element right after the theme element (which stays first in `<head>`),
+before the board's own styles:
+
+```html
+<style data-design-system>@layer design-tokens, design-system;
+@import url("<contentBasePath>/designSystems/app/styles/base.css?token=…&v=<blob hash>&designSystemHash=<hash>") layer(design-system);
+</style>
+```
+
+The board's own rules are outside any layer and therefore win over the design system's. The layer `design-tokens` is
+declared first and stays empty in this version. The stylesheet route rewrites `url(../fonts|images/…)` to the design
+system route with the file's version. The CSP of a board on a canvas with a design system adds exactly
+`<origin><contentBasePath>/designSystems/<key>/` to `style-src`, `font-src` and `img-src`.
+
+**Delivery to the renderer and exports.** Thumbnails, the SVG export and the HTML export get one self-contained
+document: each stylesheet inlined as `@layer design-system { … }` inside the same `<style data-design-system>`, fonts
+and images the stylesheets reference as `data:` URIs, and the theme the renderer receives with the files it references
+as `data:` URIs. The renderer is unchanged and loads nothing.
+
+**Themes from files.** `themes/<name>.css` is a theme with the id `<name>` (lower case, digits, `-`, `_`; label = id),
+`themes/<name>.dark.css` its dark look (`<name>:dark`; without it the dark mode shows the light file). The themes route
+with `projectKey` and `canvasKey` lists the provider's themes first, then the theme files of the canvas' design system.
+When a theme file has the id of a provider theme, the provider's theme is used and the canvas view shows a warning.
+The style of a theme file is `<style data-design-theme>` with the file's content (`</style` escaped); its references
+follow the rule of every theme (Files a theme needs above), its theme hash is computed as for provider themes. `hasThemes` of the overview stays the provider's; the canvas view's
+`hasThemes` is true when the provider offers themes or the canvas' design system has theme files.
+
+**State.** On a canvas with a design system every board's dependencies hash covers its asset files and the design
+system files it is delivered with (stylesheets in order, referenced fonts and images); see
+[Commented states](#commented-states-what-a-thread-keeps). Changing a stylesheet, a referenced file or the order reloads
+the open page and gives new thumbnails; a theme file and the files a theme references are covered by the theme hash.
+
 ## API routes
 
 Paths are relative to the route prefix of the application's controllers.
@@ -583,9 +694,9 @@ Paths are relative to the route prefix of the application's controllers.
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/overview` | projects with canvases (board count, open threads, decisions), status keys, renderer and theme flags, retention numbers |
-| GET | `/themes` | themes of the theme provider; query `search` |
+| GET | `/themes` | themes of the theme provider; query `search`; with `projectKey` and `canvasKey` the themes of that canvas (the provider's, then the theme files of its design system) |
 | GET | `/canvases/{projectKey}/{canvasKey}` | the canvas view; query `theme` (default: the canvas' reference theme). Deletes expired threads when that has not happened within the last day |
-| GET | `/canvases/{projectKey}/{canvasKey}/revision` | fingerprint of board files, asset files, positions, sections, comments and statuses and of the style of the theme the page shows, for polling; query `theme` (as for the canvas view; default: the canvas' reference theme) |
+| GET | `/canvases/{projectKey}/{canvasKey}/revision` | fingerprint of board files, asset files, design system files, positions, sections, comments and statuses and of the style of the theme the page shows, for polling; query `theme` (as for the canvas view; default: the canvas' reference theme) |
 | POST | `/canvases/{projectKey}/{canvasKey}/thumbnailRenderRequests` | files or refreshes the render request for the missing thumbnails (body `theme`, `priorityBoardKeys`) and answers the canvas view; without a renderer nothing is filed |
 | PATCH | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/status` | sets the board status (body `status`) and stores the board version and the dependencies hash it was set on |
 | POST | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/svgExports` | exports the board of the checkout as SVG through the renderer (renderer 1.2.0; body `theme`, `region` `{x, y, width, height}`, `device`); answers the SVG, its size and gzip size, the raster picture's size (WebP and PNG), the share of differing pixels and a comparison picture; nothing is stored. The board is named by file name or code |
@@ -613,17 +724,25 @@ Comments written through the API have the author kind `USER`. A comment text has
 | GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe in the state the URL names; query `token` (required), `contentHash`, `assetsHash`, `theme`, `themeHash`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
 | GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG) |
 | GET | `/assets/{projectKey}/{canvasKey}/{assetPath}` | an image of the canvas' `assets/` folder; query `token` (required), `v` (the file's blob hash: the checkout's file when it matches, else the copy kept with a commented version) |
+| GET | `/designSystems/{designSystemKey}/{filePath}` | a stylesheet, font or image of a design system (`styles/…`, `fonts/…`, `images/…`); query `token` (required), `v` (the file's blob hash, as for asset files), `designSystemHash` (stylesheets: the state whose file versions the rewritten references name; without it the checkout's state, not immutable) |
 
 The canvas view carries ready-made URLs (`htmlUrl`, `thumbnailUrl`, `thumbnailSmallUrl`), including the token. `htmlUrl`
-carries `assetsHash` for a board with asset files and `theme` with `themeHash` when a theme applies; a board without
-asset files and without a theme has the parameters it had before. A URL with another `assetsHash` or `themeHash` (a
-thread's state) is answered with what the thread kept ([Commented states](#commented-states-what-a-thread-keeps)).
+carries `assetsHash` for a board that pulls in files and `theme` with `themeHash` when a theme applies; a board without
+asset files and without a theme, on a canvas without a design system, has the parameters it had before. The parameter
+keeps the name `assetsHash` but carries the board's **dependencies hash** (`dependenciesHash` of the board view): on a
+canvas without a design system that is exactly the assets hash, on a canvas with one it also covers the design system
+files. A URL with another `assetsHash` or `themeHash` (a thread's state) is answered with what the thread kept
+([Commented states](#commented-states-what-a-thread-keeps)).
 
 **Overriding the board action.** An application that overrides `getBoardHtml()` of the trait delivers the state its URL
 names the same way: the theme style from `DesignBoardContentService::getThemeStyleForBoardState($requestDto->theme,
-$requestDto->themeHash)` (not `getThemeStyleForReference()`), the asset files from
+$requestDto->themeHash, $canvasDefinition)` (not `getThemeStyleForReference()`), the asset files from
 `DesignBoardAssetsService::findAssetReferencesForBoardVersion(…, $requestDto->assetsHash)`, and the cache decision from
-the trait's `isBoardHtmlImmutable()`. Since 0.10.0 the action no longer takes `DesignThemeProviderService` (breaking
+the trait's `isBoardHtmlImmutable()`. On a canvas with a design system the requested `assetsHash` is a dependencies
+hash: the override takes the design system state from `DesignSystemDeliveryService::findDesignSystemStateForBoardState()`
+and the assets hash inside it from `findAssetsHashForBoardState()`, inserts the element of
+`buildDesignSystemStyleForBrowser()` and passes the design system path to the CSP; the trait's `getBoardHtml()` shows
+the order. Since 0.10.0 the action no longer takes `DesignThemeProviderService` (breaking
 for such an override only).
 
 ## Console commands
@@ -633,14 +752,14 @@ account must pass the access policy. Boards are the files of the checkout the co
 
 | Command | Arguments | Options | Purpose |
 |---|---|---|---|
-| `app:design-studio:show` | `[project] [canvas]` | `--board=<file>`, `--open` | without both arguments: the overview; with them: the canvas by section (board, version, status, open threads, warnings); `--board`: one board with its threads; `--open`: only boards with open threads |
-| `app:design-studio:comments` | `project canvas` | list: `--open`, `--board=<file>`, `--sinceId=<id>`; new thread: `--new=<text> --board=<file> [--x --y] [--viewport=<w>x<h> [--device=<key>]] [--decision]`; actions: `--reply=<id> --text=<text>`, `--resolve=<id> [--text=<text>]`, `--reopen=<id>`, `--keep=<id>`, `--delete=<id>`; `--as=<name>` (default `Agent`) | lists threads grouped by board, or performs one action. Comments are written with author kind `AGENT` |
+| `app:design-studio:show` | `[project] [canvas]` | `--board=<file>`, `--open` | without both arguments: the overview; with them: the canvas by section (board, version, status, open threads, warnings; `(board changed since status)` / `(assets changed since status)` when the board file or what it pulls in — an asset file, a design system file — changed after the status was set); `--board`: one board with its threads, each thread root marked `(board changed since)` and / or `(assets or theme changed since)` (what the board pulls in, or the current style of the thread's theme, differs from the thread's state); `--open`: only boards with open threads |
+| `app:design-studio:comments` | `project canvas` | list: `--open`, `--board=<file>`, `--sinceId=<id>`; new thread: `--new=<text> --board=<file> [--x --y] [--viewport=<w>x<h> [--device=<key>]] [--decision] [--theme=<reference>]` (the theme the thread is written in, as the create route: default the canvas' reference theme, also a theme file of its design system; an unknown theme counts as none); actions: `--reply=<id> --text=<text>`, `--resolve=<id> [--text=<text>]`, `--reopen=<id>`, `--keep=<id>`, `--delete=<id>`; `--as=<name>` (default `Agent`) | lists threads grouped by board, or performs one action. Comments are written with author kind `AGENT` |
 | `app:design-studio:comments-poll` | `project canvas` | `--sinceId=<id>` (default `0`), `--wait=<seconds>` (default `0`) | prints comments newer than the id, optionally waiting for one (looks every 5 seconds), then `sinceId=<newest id>` to continue from |
 | `app:design-studio:decisions` | `project canvas` | — | the decisions log (decision threads with their replies) as Markdown |
 | `app:design-studio:status` | `project canvas board status` | `--as=<name>` (default `Agent`) | sets the review status of a board |
-| `app:design-studio:theme` | `[theme]` | `--search=<text>` | without argument: lists the themes; with a theme reference: prints its `<style>` element |
+| `app:design-studio:theme` | `[theme]` | `--search=<text>` | without argument: lists the themes of the provider; with a theme reference: prints its `<style>` element (theme files of design systems are not listed here) |
 | `app:design-studio:thumbnails` | `project canvas` | `--theme=<reference>`, `--render` | reports how many pictures (fixed boards and device frames of responsive boards) have a thumbnail in the look and the newest render request with its failed pictures; warns when the theme provider answers a different style on each call; `--render` files a request for the missing ones |
-| `app:design-studio:export` | `project canvas board` | `--format=svg`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG" |
+| `app:design-studio:export` | `project canvas board` | `--format=svg\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=html` writes the delivered board as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused) |
 | `app:design-studio:prune` | — | `--dryRun` | deletes expired threads (or reports them) and lists the ones expiring soon |
 
 Examples:
@@ -652,7 +771,15 @@ php bin/console app:design-studio:comments app onboarding --new="Spacing above t
 php bin/console app:design-studio:comments app onboarding --resolve=42 --text="done" --as="Design agent"
 php bin/console app:design-studio:status app onboarding welcome.html IN_REVIEW
 php bin/console app:design-studio:export app onboarding "APP ONB-W2" --theme=brand:1:dark --out=welcome.svg --comparison-out=welcome-comparison.png
+php bin/console app:design-studio:export app onboarding welcome.html --format=html --theme=ocean
 ```
+
+### Exporting a board as HTML
+
+`--format=html` writes the board as the studio delivers it, in one file that loads nothing: scripts removed (unless the
+canvas runs board scripts), asset files, the theme and the design system inlined (stylesheets inside
+`@layer design-system { … }`, fonts and images as `data:` URIs). It needs no renderer. The command prints the file's
+size and the design system.
 
 ### Exporting a board as SVG
 
@@ -684,7 +811,8 @@ cascade) and its snapshot when no other thread uses it. Only the author's accoun
 **Statuses.** One row per board that has a status other than the default. A stored status that is no longer in the
 configured list is shown as the default status. The canvas view reports `hasChangedSinceStatus` when the board file has
 another hash than at the time the status was set, and `hasDependenciesChangedSinceStatus` when the board's
-dependencies hash (its asset files) differs from the one stored with the status. A status stored without a
+dependencies hash (its asset files and, on a canvas with a design system, its design system files) differs from the
+one stored with the status. A status stored without a
 dependencies hash (no asset files then, or set by an earlier version) never raises the second flag.
 
 ### Commented states: what a thread keeps
@@ -695,30 +823,43 @@ that state:
 | Hash | What it covers | Where |
 |---|---|---|
 | board version (`contentHash`) | the board file (git blob hash) | every comment and status, the URL |
-| dependencies hash | what the delivered board pulls in; in this version exactly its asset files (`assetsHash`) | `DesignStudioBoardView::$dependenciesHash`, a thread root, a status, the URL as `assetsHash` |
-| theme hash | the theme's `<style>` element (`DesignThemeProviderService::computeThemeHash()`) | `DesignStudioCanvasView::$themeHash`, a thread root (with `themeReference`), the URL as `themeHash` |
+| dependencies hash | what the delivered board pulls in: on a canvas without a design system exactly its asset files (`assetsHash`); with one `sha1("assets <assetsHash or ->\ndesignSystem <key> <designSystemHash>")` | `DesignStudioBoardView::$dependenciesHash`, a thread root, a status, the thumbnail key, the URL as `assetsHash` |
+| design system hash | the design system files a board is delivered with: SHA-1 over the stylesheets in cascade order and the referenced fonts and images (path and blob hash) | the stylesheet URLs as `designSystemHash`, a kept manifest |
+| theme hash | the theme's `<style>` element (`DesignThemeProviderService::computeThemeHash()`); on a canvas with a design system, when the style references files of it, `sha256(<style> + "\n" + one "<path>:<blob hash or ->" line per referenced file, in path order)` (`DesignCanvasThemesService::computeThemeHashOfFiles()`); without such references exactly the style's hash | `DesignStudioCanvasView::$themeHash`, a thread root (with `themeReference`), the URL as `themeHash` |
 
+- **A theme's files.** On a canvas with a design system the theme a thread keeps includes the design system files its
+  style references: the blobs (`snapshots/assets/<blob hash>`) and their versions
+  (`snapshots/themes/<themeHash>.files.json`), stored only when all of them could be kept. "Show the commented version"
+  then delivers the commented fonts and logos after they changed in the checkout.
 - **Starting a thread** stores the three on the root (`contentHash`, `dependenciesHash`, `themeReference`, `themeHash`)
   and keeps, when a store is configured: the board file (`snapshots/<contentHash>.html`), each asset file
   (`snapshots/assets/<blob hash>`), the manifest of the state (`snapshots/<contentHash>.<dependenciesHash>.assets.json`,
   written by the first thread on that state, only when the files read then still are that state), the manifest of the
   board version as before (`snapshots/<contentHash>.assets.json`, written once per version) and the theme style
   (`snapshots/themes/<themeHash>.html`, once per style). The create route takes the theme the commenter sees in `theme`
-  (default: the canvas' reference theme; an unknown theme counts as none).
+  (default: the canvas' reference theme; an unknown theme counts as none). On a canvas with a design system it also
+  keeps each stylesheet and referenced file (`snapshots/assets/<blob hash>`, shared with asset files), the manifest of
+  the design system state (`snapshots/designSystems/<designSystemHash>.json`) and the reference from the dependencies
+  hash to it (`snapshots/designSystems/states/<dependenciesHash>.json`), only when the files read then still are that
+  state.
 - **Delivering a state.** The board route answers the state its URL names. A `contentHash` that is not the checkout's
   comes from the board snapshot. An `assetsHash` that is not the checkout's current one takes the asset files from the
   manifest of that state, else from the manifest of the board version (threads written by an earlier version), else from the
   checkout — also when the board file itself is unchanged. A `themeHash` that is not the current style's delivers the
-  style kept under it when there is one, else the current style. A state that cannot be delivered completely is
-  answered, but not as immutable.
+  style kept under it when there is one, else the current style. On a canvas with a design system an `assetsHash` that
+  is not the checkout's dependencies hash delivers the design system state kept under it (its stylesheet URLs carry
+  that `designSystemHash`, and the stylesheet route rewrites references to the kept file versions); without a kept
+  state the checkout's design system is delivered. A state that cannot be delivered completely is answered, but not as
+  immutable.
 - **The page** shows on a thread "Board changed since" (another board version) and, separately, "Assets or theme
   changed since" (another dependencies hash or theme hash), and offers "Show the commented version": the board's URL
   with the thread's values. A thread without the new values (no asset files or theme then, or written by an earlier version)
   is never flagged for them; its commented version keeps the current look.
 - **Deleting** the last thread of a state deletes the state's manifest; the last thread of a board version deletes the
-  board snapshot and the version's manifest. Asset files and theme styles stay: they are content-addressed and may be
+  board snapshot and the version's manifest. Asset files, design system files and manifests, and theme styles stay: they are content-addressed and may be
   shown by other states.
-- **Revision.** The canvas revision includes each board's assets hash and the hash of the theme the page shows (the
+- **Revision.** The canvas revision includes each board's dependencies hash (its assets hash on a canvas without a
+  design system) and the hash of the theme the page shows (the
   revision route takes `theme` like the canvas route; only that theme is asked for), so a replaced image or a changed
   theme style reloads an open page. A canvas without asset files and without a theme has the revision it had before.
 
@@ -799,7 +940,8 @@ files a new one.
   `Referrer-Policy: no-referrer`; boards and thumbnails `Cross-Origin-Resource-Policy: same-origin`, asset files
   `cross-origin` (they are loaded by the sandboxed iframe, whose origin is opaque).
 - **Caching.** A board URL with a `contentHash` is answered with `Cache-Control: private, max-age=31536000, immutable`
-  only when it names what is delivered: for a board with assets together with the assets hash of the files delivered,
+  only when it names what is delivered: for a board that pulls in files (asset files, design system files) together with the dependencies hash (parameter
+  `assetsHash`) of what is delivered,
   with a `theme` only together with the `themeHash` of the style delivered (a theme without `themeHash`, or a state
   whose files or style were not kept, is answered `private, no-cache`). Every thumbnail URL and an asset URL with `v`
   are immutable as well; other board and asset URLs are `private, no-cache`. Both carry an ETag.
@@ -814,6 +956,38 @@ files a new one.
   may request it by its hash, as any theme of the provider.
 - **Asset paths.** Only image types, plain segments without a leading dot, resolved inside the canvas' `assets/`
   folder; a requested `v` must be 40 hex characters, and a kept copy is only delivered when it hashes to it.
+- **Design system files.** Design system files are untrusted, like board files. Only `styles/<name>.css`,
+  `fonts/<path>` (woff2, woff, ttf, otf) and `images/<path>` (the image types of asset files, never `js`) are served,
+  with the path rule of asset files (plain segments, no dotfile, no `..`, resolved inside the design system folder,
+  symbolic links included, at most `assetMaximumBytes`); `design-system.json`, theme files and every other entry are
+  never served. The media type comes from the file extension through an allow-list (stylesheets
+  `text/css; charset=utf-8`, fonts `font/*`, images the asset types), always with `nosniff` and
+  `default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`.
+- **Cross-origin reads of design system files.** Only this route, and on it only stylesheets and fonts, answer with
+  `Access-Control-Allow-Origin: *` and `Cross-Origin-Resource-Policy: cross-origin`: the board's sandboxed iframe has
+  an opaque origin and fetches fonts in CORS mode. There is never an `Access-Control-Allow-Credentials` header; nothing
+  of the answer depends on a cookie or a session; access comes from the content token in the URL alone. Images of a
+  design system are answered as the asset route answers images (`Cross-Origin-Resource-Policy: cross-origin`, no
+  `Access-Control-Allow-Origin`). Without a valid token the route answers 404 before any header of it is set, so a
+  refused request carries no CORS header. A runtime script of a later version will be a classic script (no CORS
+  fetch) and will get no `Access-Control-Allow-Origin`.
+- **Design system versions.** A requested `v` must be 40 hex characters and a kept copy is only
+  delivered when it hashes to it; a `designSystemHash` must be 40 hex characters, a kept manifest must hash to its name
+  and name the requested design system. The URL is immutable when it carries `v` (a stylesheet also needs a resolved
+  state); otherwise `private, no-cache`. Every failure answers 404.
+- **Theme references to design system files.** A theme's `url(../fonts/<path>)` / `url(../images/<path>)` is resolved
+  only for a path of the rule above with a type of the folder's allow-list (fonts: woff2, woff, ttf, otf; images: the
+  asset image types, never `js`), resolved inside the design system folder (no symbolic link out of it); anything else
+  stays as written, is limited by the board's CSP and is named in a canvas warning. The route delivers such a file by
+  its path and version like any design system file; a kept version only when the stored copy hashes to `v`. A kept
+  theme is delivered only when its style and the kept file versions hash to the requested `themeHash`.
+- **Design system CSP.** A board on a canvas with a design system gets `style-src`, `font-src` and `img-src` widened by
+  exactly `<origin><contentBasePath>/designSystems/<key>/`; `script-src`, `connect-src` and the sandbox stay. A canvas
+  without a design system keeps its policy byte for byte.
+- **No escape from a style element.** A stylesheet or theme file is placed inside a `<style>` element only with every
+  `</style` written as `<\/style`, so its text cannot end the element and add markup. A stylesheet can still end its
+  own `@layer` block early (that changes the cascade only). References in stylesheets are rewritten only for files of
+  the design system's state; every other `url()` stays as written and is limited by the board's CSP.
 - **Size limits.** `boardMaximumBytes`, `canvasJsonMaximumBytes` and `assetMaximumBytes` (see [Configuration reference](#configuration-reference)).
 
 ## Frontend

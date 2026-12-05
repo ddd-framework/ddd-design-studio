@@ -82,10 +82,14 @@ const designStudioApi = createDesignStudioApi({ baseApi, apiPrefix: '/api/admin/
 `createDesignStudioApi` calls `baseApi.enhanceEndpoints({ addTagTypes: ['DesignStudio'] }).injectEndpoints(…)` once and
 returns the hooks. One cache tag: every query provides it, every mutation invalidates it.
 
+The canvas screen asks `useThemesQuery` for the shown canvas and shows the theme switcher when the overview's
+`hasThemes` (the provider's) or the canvas view's `hasThemes` (also true for theme files of the canvas' design system)
+is true (`hasCanvasThemes()` in `canvas/designTheme.ts`).
+
 | Hook | Request (below `apiPrefix`) |
 |---|---|
 | `useOverviewQuery` | `GET /overview` |
-| `useThemesQuery` | `GET /themes` |
+| `useThemesQuery` | `GET /themes`; argument `{ search?, projectKey?, canvasKey? }`: with both keys the themes of that canvas (the provider's, then the theme files of its design system) |
 | `useCanvasQuery` | `GET /canvases/{projectKey}/{canvasKey}` |
 | `useCanvasRevisionQuery` | `GET /canvases/{projectKey}/{canvasKey}/revision` |
 | `useCanvasCommentsQuery` | `GET /canvases/{projectKey}/{canvasKey}/comments` |

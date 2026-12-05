@@ -32,6 +32,7 @@ class DesignStudioComments extends DesignStudioCommand
             ->addOption('viewport', null, InputOption::VALUE_REQUIRED, 'With --new on a responsive board: the viewport the pin position is in, <width>x<height> (e.g. 393x852)')
             ->addOption('device', null, InputOption::VALUE_REQUIRED, 'With --new and --viewport: the device preset key (e.g. iphone-16)')
             ->addOption('decision', null, InputOption::VALUE_NONE, 'With --new: marks the thread as a decision')
+            ->addOption('theme', null, InputOption::VALUE_REQUIRED, 'With --new: theme reference `<themeId>[:<mode>]` the thread is written in; omitted = the reference theme of the canvas')
             ->addOption('reply', null, InputOption::VALUE_REQUIRED, 'Id of a comment: replies with --text')
             ->addOption('resolve', null, InputOption::VALUE_REQUIRED, 'Id of a comment: resolves its thread (with --text: after a last reply)')
             ->addOption('reopen', null, InputOption::VALUE_REQUIRED, 'Id of a comment: reopens its thread')
@@ -66,7 +67,10 @@ class DesignStudioComments extends DesignStudioCommand
                 (bool)$input->getOption('decision'),
                 $authorKind,
                 $authorName,
-                $this->parseViewportOption($input)
+                $this->parseViewportOption($input),
+                // the theme the create route would apply: the given one, else the canvas' reference theme (a theme of
+                // the provider or a theme file of the canvas' design system); an unknown theme counts as none
+                $this->getDesignStudioCanvasViewsService()->resolveAppliedTheme($canvasDefinition, $input->getOption('theme'))
             );
             $output->writeln($this->formatComment($designStudioComment));
             return Command::SUCCESS;

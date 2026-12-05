@@ -103,12 +103,14 @@ class DesignStudioCanvasViewsService extends Service
         $designStudioCommentsService->pruneExpiredThreadsIfDue();
         $projectKey = (string)$canvasDefinition->projectKey;
         $canvasKey = (string)$canvasDefinition->canvasKey;
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
         $designAppliedTheme = $this->resolveAppliedTheme($canvasDefinition, $themeReference);
         $themeReference = $designAppliedTheme?->themeReference;
         $themeStyle = $designAppliedTheme?->themeStyle;
-        $themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
+        // the theme hash of what the boards are shown in (on a canvas with a design system it covers the files the theme
+        // references); without a theme the hash of no style, as always
+        $themeHash = $designAppliedTheme?->themeHash ?? DesignThemeProviderService::computeThemeHash(null);
 
         $designDirectoryCanvas = $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition);
         $designStudioBoardStatusesService = $this->getDesignStudioBoardStatusesService();
@@ -143,6 +145,17 @@ class DesignStudioCanvasViewsService extends Service
         $designStudioCanvasView->sections = $designDirectoryCanvas->sections;
         $designStudioCanvasView->boards = new DesignStudioBoardViews();
         $designStudioCanvasView->warnings = $designDirectoryCanvas->warnings;
+        if (($canvasDefinition->designSystemKey ?? null) !== null) {
+            /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+            $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+            array_push(
+                $designStudioCanvasView->warnings,
+                ...$designCanvasThemesService->findThemeIdCollisions($designSystemDeliveryService->readDesignSystemStateOfCanvas($canvasDefinition)),
+                // references of the shown theme to design system files that are refused or missing: once per file
+                ...$designCanvasThemesService->findThemeFileWarnings($canvasDefinition, $designAppliedTheme)
+            );
+        }
+        $designStudioCanvasView->hasThemes = $designCanvasThemesService->hasThemes($canvasDefinition);
         $designStudioCanvasView->statuses = $statuses;
         $designStudioCanvasView->isRendererEnabled = $isRendererEnabled;
         /** @var DesignDevicesService $designDevicesService */
@@ -163,7 +176,7 @@ class DesignStudioCanvasViewsService extends Service
             $designStudioBoardView->sectionKey = $designDirectoryBoard->sectionKey;
             $designStudioBoardView->displayOrder = $designDirectoryBoard->displayOrder;
             $designStudioBoardView->contentHash = $designDirectoryBoard->contentHash;
-            $designStudioBoardView->dependenciesHash = $designDirectoryBoard->assetsHash;
+            $designStudioBoardView->dependenciesHash = $designDirectoryBoard->dependenciesHash;
             $designStudioBoardView->status = $designStudioBoardStatus && in_array($designStudioBoardStatus->status, $statuses, true)
                 ? $designStudioBoardStatus->status
                 : ($statuses[0] ?? null);
@@ -171,7 +184,7 @@ class DesignStudioCanvasViewsService extends Service
                 && ($designStudioBoardStatus->contentHash ?? null) !== null
                 && $designStudioBoardStatus->contentHash !== $designDirectoryBoard->contentHash;
             $designStudioBoardView->hasDependenciesChangedSinceStatus = $designStudioBoardStatus !== null
-                && $designStudioBoardStatus->hasDependenciesChangedSince($designDirectoryBoard->assetsHash);
+                && $designStudioBoardStatus->hasDependenciesChangedSince($designDirectoryBoard->dependenciesHash);
             $designStudioBoardView->openThreadCount = $openThreadCounts[$boardKey] ?? 0;
             $designStudioBoardView->route = $designDirectoryBoard->route;
             $designStudioBoardView->runsScripts = $designDirectoryBoard->runsScripts;
@@ -198,7 +211,7 @@ class DesignStudioCanvasViewsService extends Service
                 $thumbnailKey = $designStudioThumbnailsService->computeThumbnailKey(
                     $designDirectoryBoard->contentHash,
                     $themeHash,
-                    $designDirectoryBoard->assetsHash,
+                    $designDirectoryBoard->dependenciesHash,
                     null,
                     $designDirectoryBoard->runsScripts
                 );
@@ -233,7 +246,7 @@ class DesignStudioCanvasViewsService extends Service
                 ? $this->findFailuresOfMissingPictures($latestRenderRequest->getFailedBoards(), $designDirectoryCanvas, $themeHash)
                 : new DesignStudioThumbnailRenderFailures();
             // a provider that answers another style on every call: no request can ever match a look
-            $designStudioCanvasView->isThemeStyleUnstable = !$designThemeProviderService->isThemeStyleStable($themeReference, $themeStyle);
+            $designStudioCanvasView->isThemeStyleUnstable = !$designCanvasThemesService->isThemeStyleStable($canvasDefinition, $themeReference, $themeStyle);
             if ($designStudioCanvasView->isThemeStyleUnstable) {
                 $designStudioCanvasView->renderRequestError = DesignThemeProviderService::THEME_STYLE_UNSTABLE_ERROR;
             }
@@ -244,7 +257,8 @@ class DesignStudioCanvasViewsService extends Service
 
     /**
      * The theme a page shows a canvas' boards in: the given reference, the canvas' reference theme without one; null
-     * when neither names a theme the provider knows (the boards are shown as they are).
+     * when neither names a theme of the provider or of the canvas' design system (the boards are shown as they are;
+     * DesignCanvasThemesService::getThemeStyleForCanvas()).
      * @param DesignCanvasDefinition $canvasDefinition
      * @param string|null $themeReference `<themeId>[:<mode>]`; null or empty = the canvas' reference theme
      * @return DesignAppliedTheme|null
@@ -252,23 +266,16 @@ class DesignStudioCanvasViewsService extends Service
     public function resolveAppliedTheme(DesignCanvasDefinition $canvasDefinition, ?string $themeReference): ?DesignAppliedTheme
     {
         $themeReference = $themeReference !== null && trim($themeReference) !== '' ? trim($themeReference) : ($canvasDefinition->referenceTheme ?? null);
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
-        $themeStyle = $designThemeProviderService->getThemeStyleForReference($themeReference);
-        if ($themeReference === null || $themeStyle === null) {
-            return null;
-        }
-        $designAppliedTheme = new DesignAppliedTheme();
-        $designAppliedTheme->themeReference = $themeReference;
-        $designAppliedTheme->themeStyle = $themeStyle;
-        $designAppliedTheme->themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
-        return $designAppliedTheme;
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        return $designCanvasThemesService->resolveThemeForCanvas($canvasDefinition, $themeReference);
     }
 
     /**
      * The delivery URL of a board of the checkout. It changes exactly when what is delivered changes: the content hash
-     * with the board file, the assets hash with an asset file the board shows, the theme hash with the theme's style.
-     * A board without asset files and without a theme has the parameters it always had.
+     * with the board file, the dependencies hash (parameter `assetsHash`) with an asset file the board shows or a file
+     * of the canvas' design system, the theme hash with the theme's style. A board without asset files on a canvas
+     * without a design system, and without a theme, has the parameters it always had.
      * @param string $boardBasePath `…/boards/<project>/<canvas>/`
      * @param string $tokenQuery `token=…`
      * @param DesignDirectoryBoard $designDirectoryBoard a board with a content hash
@@ -283,7 +290,7 @@ class DesignStudioCanvasViewsService extends Service
     ): string {
         return $boardBasePath . rawurlencode((string)$designDirectoryBoard->boardKey) . '?' . $tokenQuery
             . '&contentHash=' . $designDirectoryBoard->contentHash
-            . ($designDirectoryBoard->assetsHash !== null ? '&assetsHash=' . $designDirectoryBoard->assetsHash : '')
+            . ($designDirectoryBoard->dependenciesHash !== null ? '&assetsHash=' . $designDirectoryBoard->dependenciesHash : '')
             // a cached copy never mixes the delivery with and without the board's scripts
             . ($designDirectoryBoard->runsScripts ? '&scripts=1' : '')
             . ($designAppliedTheme !== null
@@ -355,7 +362,7 @@ class DesignStudioCanvasViewsService extends Service
             $thumbnailKey = $designStudioThumbnailsService->computeThumbnailKey(
                 (string)$designDirectoryBoard->contentHash,
                 $themeHash,
-                $designDirectoryBoard->assetsHash,
+                $designDirectoryBoard->dependenciesHash,
                 $designDevice->width,
                 $designDirectoryBoard->runsScripts
             );
@@ -460,8 +467,9 @@ class DesignStudioCanvasViewsService extends Service
     }
 
     /**
-     * A board's assets hash, a status' dependencies hash and the theme hash are parts only when they are set: a canvas
-     * without asset files and themes has the revision it always had.
+     * A board's dependencies hash (its assets hash on a canvas without a design system), a status' dependencies hash and
+     * the theme hash are parts only when they are set: a canvas without asset files, design system and themes has the
+     * revision it always had.
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryCanvas $designDirectoryCanvas
      * @param string|null $themeHash hash of the theme the page shows, null = no theme
@@ -486,8 +494,8 @@ class DesignStudioCanvasViewsService extends Service
                 $designDirectoryBoard->height,
                 $designDirectoryBoard->sectionKey,
             ];
-            if ($designDirectoryBoard->assetsHash !== null) {
-                $boardParts[] = $designDirectoryBoard->assetsHash;
+            if ($designDirectoryBoard->dependenciesHash !== null) {
+                $boardParts[] = $designDirectoryBoard->dependenciesHash;
             }
             $parts[] = implode(':', $boardParts);
         }

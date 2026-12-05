@@ -60,7 +60,8 @@ class DesignStudioThumbnailsService extends EntitiesService
     /**
      * @param string $contentHash content hash of the board file
      * @param string $themeHash DesignThemeProviderService::computeThemeHash()
-     * @param string|null $assetsHash version of the asset files the board shows (DesignDirectoryBoard::$assetsHash)
+     * @param string|null $assetsHash version of what the board pulls in (DesignDirectoryBoard::$dependenciesHash: its
+     *        asset files, on a canvas with a design system also the system files); null = nothing
      * @param int|null $frameWidth the viewport width a responsive board is rendered at as a whole page; null = a fixed
      *                             board at its own size
      * @param bool $runsScripts the picture shows the board after its scripts ran (a canvas with board scripts)
@@ -94,7 +95,7 @@ class DesignStudioThumbnailsService extends EntitiesService
         return $this->computeThumbnailKey(
             $designDirectoryBoard->contentHash,
             $themeHash,
-            $designDirectoryBoard->assetsHash,
+            $designDirectoryBoard->dependenciesHash,
             $designDirectoryBoard->getFrameWidth(),
             $designDirectoryBoard->runsScripts
         );
@@ -245,7 +246,7 @@ class DesignStudioThumbnailsService extends EntitiesService
         $thumbnailKey = $this->computeThumbnailKey(
             (string)$designDirectoryBoard->contentHash,
             $themeHash,
-            $designDirectoryBoard->assetsHash,
+            $designDirectoryBoard->dependenciesHash,
             $designDirectoryBoard->getFrameWidth(),
             $designDirectoryBoard->runsScripts
         );

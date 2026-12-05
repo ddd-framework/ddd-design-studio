@@ -133,7 +133,7 @@ class DesignStudioBoardStatusesService extends EntitiesService
         $designStudioBoardStatus->boardKey = $designDirectoryBoard->boardKey;
         $designStudioBoardStatus->status = $status;
         $designStudioBoardStatus->contentHash = $designDirectoryBoard->contentHash;
-        $designStudioBoardStatus->dependenciesHash = $designDirectoryBoard->assetsHash;
+        $designStudioBoardStatus->dependenciesHash = $designDirectoryBoard->dependenciesHash;
         $designStudioBoardStatus->changedByAccountId = $authAccount?->id;
         $designStudioBoardStatus->changedByName = $changedByName ?? ($authAccount ? $designAccessPolicyService->getAccountDisplayName($authAccount) : null);
         return $this->update($designStudioBoardStatus);

@@ -6,6 +6,7 @@ namespace DDD\Symfony\Commands\DesignStudio;
 
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\Pictures\DesignStudioThumbnailRenderPicture;
+use DDD\Domain\DesignStudio\Services\DesignCanvasThemesService;
 use DDD\Domain\DesignStudio\Services\DesignDirectoryReaderService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailRenderPicturesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailRenderRequestsService;
@@ -41,16 +42,16 @@ class DesignStudioThumbnails extends DesignStudioCommand
             $output->writeln('No renderer is configured (config DesignStudio.renderer): the studio shows the boards live.');
             return Command::SUCCESS;
         }
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
         /** @var DesignDirectoryReaderService $designDirectoryReaderService */
         $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
         /** @var DesignStudioThumbnailRenderRequestsService $designStudioThumbnailRenderRequestsService */
         $designStudioThumbnailRenderRequestsService = DDDService::instance()->getService(DesignStudioThumbnailRenderRequestsService::class);
         $themeReference = $input->getOption('theme') ?? ($canvasDefinition->referenceTheme ?? null);
-        $themeStyle = $designThemeProviderService->getThemeStyleForReference($themeReference);
-        $themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
-        if (!$designThemeProviderService->isThemeStyleStable($themeReference, $themeStyle)) {
+        $themeStyle = $designCanvasThemesService->getThemeStyleForCanvas($canvasDefinition, $themeReference);
+        $themeHash = $designCanvasThemesService->computeThemeHashForCanvas($canvasDefinition, $themeStyle);
+        if (!$designCanvasThemesService->isThemeStyleStable($canvasDefinition, $themeReference, $themeStyle)) {
             $output->writeln(sprintf(
                 '<comment>Warning: %s (theme %s): every call names another look, so no thumbnail can match it and no render request is filed. '
                 . 'Make the theme provider answer the same <style> element for the same reference (no timestamps or random parts in it).</comment>',

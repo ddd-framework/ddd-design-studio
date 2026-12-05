@@ -6,6 +6,11 @@ namespace DDD\Domain\DesignStudio\Services;
 
 use DDD\Domain\DesignStudio\Entities\Assets\DesignBoardAssetReference;
 use DDD\Domain\DesignStudio\Entities\Assets\DesignBoardAssetReferences;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemFile;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemFiles;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemState;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemStateReference;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemThemeFiles;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\ObjectStorage\ObjectStorage;
@@ -23,7 +28,9 @@ use ImagickException;
  * (content-addressed by the board's content hash: written once, shared by every thread on that version), the asset
  * files such a version references (content-addressed by their own hash, with a manifest per board version and one per
  * state: board version and dependencies hash), the theme styles threads were written in (content-addressed by their
- * theme hash) and rendered thumbnails. Without a configured store nothing is kept and reads answer null.
+ * theme hash), the design system files of such a state (stored like asset files, with a manifest per design system
+ * state and a reference per dependencies hash) and rendered thumbnails. Without a configured store nothing is kept and
+ * reads answer null.
  */
 class DesignStudioFilesService extends Service
 {
@@ -195,23 +202,70 @@ class DesignStudioFilesService extends Service
     /**
      * Keeps the theme style a thread was written in, content-addressed by its theme hash (written once, shared by every
      * thread in that look). Never deleted with a thread: other threads may name the same hash.
-     * @param string $themeHash DesignThemeProviderService::computeThemeHash() of the style
+     * On a canvas with a design system the versions of the design system files the style references are kept next to
+     * it (`snapshots/themes/<themeHash>.files.json`); the files themselves are kept as asset snapshots by the caller.
+     * @param string $themeHash the theme hash of the style (DesignCanvasThemesService::computeThemeHashOfFiles())
      * @param string $themeStyle the `<style data-design-theme>` element
+     * @param DesignSystemFiles|null $designSystemFiles the design system files the style references, with versions;
+     *        null = none (a canvas without a design system)
      * @return string|null the object key, null when no store is configured, the hash is malformed or does not belong
-     *         to the style
+     *         to the style and its files
      * @throws InternalErrorException when the store fails
      */
-    public function storeThemeSnapshot(string $themeHash, string $themeStyle): ?string
+    public function storeThemeSnapshot(string $themeHash, string $themeStyle, ?DesignSystemFiles $designSystemFiles = null): ?string
     {
         $objectStorage = $this->getObjectStorage();
-        if ($objectStorage === null || !$this->isThemeHash($themeHash) || DesignThemeProviderService::computeThemeHash($themeStyle) !== $themeHash) {
+        if (
+            $objectStorage === null
+            || !$this->isThemeHash($themeHash)
+            || DesignCanvasThemesService::computeThemeHashOfFiles($themeStyle, $designSystemFiles) !== $themeHash
+        ) {
             return null;
+        }
+        if ($designSystemFiles !== null && $designSystemFiles->count()) {
+            $themeFilesObjectKey = $this->getThemeFilesObjectKey($themeHash);
+            if (!$objectStorage->objectExists($themeFilesObjectKey)) {
+                $contentHashesByFilePath = [];
+                foreach ($designSystemFiles->getElements() as $designSystemFile) {
+                    $contentHashesByFilePath[(string)$designSystemFile->filePath] = $designSystemFile->contentHash;
+                }
+                $objectStorage->putObject($themeFilesObjectKey, (string)json_encode((object)$contentHashesByFilePath, JSON_UNESCAPED_SLASHES), 'application/json');
+            }
         }
         $objectKey = $this->getThemeSnapshotObjectKey($themeHash);
         if (!$objectStorage->objectExists($objectKey)) {
             $objectStorage->putObject($objectKey, $themeStyle, 'text/html; charset=utf-8');
         }
         return $objectKey;
+    }
+
+    /**
+     * @param string $themeHash
+     * @return DesignSystemFiles|null the versions of the design system files a kept theme style references (path
+     *         order; the caller checks that style and files hash to the theme hash), null when none were kept, the hash
+     *         is malformed or no store is configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function readThemeSnapshotFiles(string $themeHash): ?DesignSystemFiles
+    {
+        if (!$this->isThemeHash($themeHash)) {
+            return null;
+        }
+        $manifestContent = $this->getObjectStorage()?->getObjectContent($this->getThemeFilesObjectKey($themeHash));
+        $contentHashesByFilePath = $manifestContent === null ? null : json_decode($manifestContent, true);
+        if (!is_array($contentHashesByFilePath) || $contentHashesByFilePath === []) {
+            return null;
+        }
+        ksort($contentHashesByFilePath, SORT_STRING);
+        $designSystemFiles = new DesignSystemFiles();
+        foreach ($contentHashesByFilePath as $filePath => $contentHash) {
+            $designSystemFile = $this->createKeptDesignSystemFile($filePath, $contentHash);
+            if ($designSystemFile === null) {
+                return null;
+            }
+            $designSystemFiles->add($designSystemFile);
+        }
+        return $designSystemFiles;
     }
 
     /**
@@ -226,6 +280,135 @@ class DesignStudioFilesService extends Service
             return null;
         }
         return $this->getObjectStorage()?->getObjectContent($this->getThemeSnapshotObjectKey($themeHash));
+    }
+
+    /**
+     * Keeps the manifest of a design system state a thread was written on: its key, the stylesheets in cascade order
+     * and the referenced fonts and images with their versions. Content-addressed by the state's design system hash
+     * (written once, shared by every board and thread on that state; never deleted with a thread). The files themselves
+     * are kept like asset files (storeAssetSnapshot()).
+     * @param DesignSystemState $designSystemState
+     * @return string|null the object key, null when no store is configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function storeDesignSystemManifest(DesignSystemState $designSystemState): ?string
+    {
+        $objectStorage = $this->getObjectStorage();
+        if ($objectStorage === null) {
+            return null;
+        }
+        $objectKey = $this->getDesignSystemManifestObjectKey($designSystemState->computeDesignSystemHash());
+        if ($objectStorage->objectExists($objectKey)) {
+            return $objectKey;
+        }
+        $stylesheetVersions = [];
+        foreach ($designSystemState->stylesheets?->getElements() ?? [] as $designSystemFile) {
+            $stylesheetVersions[] = ['filePath' => $designSystemFile->filePath, 'contentHash' => $designSystemFile->contentHash];
+        }
+        $contentHashesByFilePath = [];
+        foreach ($designSystemState->referencedFiles?->getElements() ?? [] as $designSystemFile) {
+            $contentHashesByFilePath[(string)$designSystemFile->filePath] = $designSystemFile->contentHash;
+        }
+        $objectStorage->putObject($objectKey, (string)json_encode([
+            'designSystemKey' => $designSystemState->designSystemKey,
+            'stylesheets' => $stylesheetVersions,
+            'referencedFiles' => (object)$contentHashesByFilePath,
+        ], JSON_UNESCAPED_SLASHES), 'application/json');
+        return $objectKey;
+    }
+
+    /**
+     * @param string $designSystemHash DesignSystemState::computeDesignSystemHash() of a kept state
+     * @return DesignSystemState|null the kept state (stylesheets and referenced files, no theme files; the caller checks
+     *         that it hashes to the requested hash), null when it was not kept, the hash is malformed or no store is
+     *         configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function readDesignSystemManifest(string $designSystemHash): ?DesignSystemState
+    {
+        if (!preg_match('/^[0-9a-f]{40}$/', $designSystemHash)) {
+            return null;
+        }
+        $manifestContent = $this->getObjectStorage()?->getObjectContent($this->getDesignSystemManifestObjectKey($designSystemHash));
+        $manifest = $manifestContent === null ? null : json_decode($manifestContent, true);
+        if (!is_array($manifest) || !is_string($manifest['designSystemKey'] ?? null) || !is_array($manifest['stylesheets'] ?? null)) {
+            return null;
+        }
+        $designSystemState = new DesignSystemState();
+        $designSystemState->designSystemKey = $manifest['designSystemKey'];
+        $designSystemState->stylesheets = new DesignSystemFiles();
+        $designSystemState->referencedFiles = new DesignSystemFiles();
+        $designSystemState->themeFiles = new DesignSystemThemeFiles();
+        foreach ($manifest['stylesheets'] as $stylesheet) {
+            $designSystemFile = $this->createKeptDesignSystemFile(is_array($stylesheet) ? ($stylesheet['filePath'] ?? null) : null, is_array($stylesheet) ? ($stylesheet['contentHash'] ?? null) : null);
+            if ($designSystemFile === null) {
+                return null;
+            }
+            $designSystemState->stylesheets->add($designSystemFile);
+        }
+        foreach (is_array($manifest['referencedFiles'] ?? null) ? $manifest['referencedFiles'] : [] as $filePath => $contentHash) {
+            $designSystemFile = $this->createKeptDesignSystemFile($filePath, $contentHash);
+            if ($designSystemFile === null) {
+                return null;
+            }
+            $designSystemState->referencedFiles->add($designSystemFile);
+        }
+        return $designSystemState;
+    }
+
+    /**
+     * Keeps what the dependencies hash of a board state on a canvas with a design system is made of (design system key
+     * and hash, assets hash), so the board route finds the design system files of that state. Content-addressed by the
+     * dependencies hash; never deleted with a thread.
+     * @param string $dependenciesHash
+     * @param DesignSystemStateReference $designSystemStateReference
+     * @return string|null the object key, null when no store is configured or the reference does not make up the hash
+     * @throws InternalErrorException when the store fails
+     */
+    public function storeDesignSystemStateReference(string $dependenciesHash, DesignSystemStateReference $designSystemStateReference): ?string
+    {
+        $objectStorage = $this->getObjectStorage();
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{40}$/', $dependenciesHash) || $designSystemStateReference->computeDependenciesHash() !== $dependenciesHash) {
+            return null;
+        }
+        $objectKey = $this->getDesignSystemStateReferenceObjectKey($dependenciesHash);
+        if (!$objectStorage->objectExists($objectKey)) {
+            $objectStorage->putObject($objectKey, (string)json_encode([
+                'designSystemKey' => $designSystemStateReference->designSystemKey,
+                'designSystemHash' => $designSystemStateReference->designSystemHash,
+                'assetsHash' => $designSystemStateReference->assetsHash,
+            ], JSON_UNESCAPED_SLASHES), 'application/json');
+        }
+        return $objectKey;
+    }
+
+    /**
+     * @param string $dependenciesHash
+     * @return DesignSystemStateReference|null what the kept state's dependencies hash is made of (the caller checks that
+     *         it makes up the hash), null when nothing was kept, the hash is malformed or no store is configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function readDesignSystemStateReference(string $dependenciesHash): ?DesignSystemStateReference
+    {
+        if (!preg_match('/^[0-9a-f]{40}$/', $dependenciesHash)) {
+            return null;
+        }
+        $referenceContent = $this->getObjectStorage()?->getObjectContent($this->getDesignSystemStateReferenceObjectKey($dependenciesHash));
+        $storedReference = $referenceContent === null ? null : json_decode($referenceContent, true);
+        if (
+            !is_array($storedReference)
+            || !is_string($storedReference['designSystemKey'] ?? null)
+            || !is_string($storedReference['designSystemHash'] ?? null)
+            || !preg_match('/^[0-9a-f]{40}$/', $storedReference['designSystemHash'])
+            || !(($storedReference['assetsHash'] ?? null) === null || (is_string($storedReference['assetsHash']) && preg_match('/^[0-9a-f]{40}$/', $storedReference['assetsHash'])))
+        ) {
+            return null;
+        }
+        $designSystemStateReference = new DesignSystemStateReference();
+        $designSystemStateReference->designSystemKey = $storedReference['designSystemKey'];
+        $designSystemStateReference->designSystemHash = $storedReference['designSystemHash'];
+        $designSystemStateReference->assetsHash = $storedReference['assetsHash'] ?? null;
+        return $designSystemStateReference;
     }
 
     /**
@@ -403,6 +586,53 @@ class DesignStudioFilesService extends Service
     public function getThemeSnapshotObjectKey(string $themeHash): string
     {
         return $this->getKeyPrefix() . '/snapshots/themes/' . $themeHash . '.html';
+    }
+
+    /**
+     * @param string $themeHash a theme hash checked as 64 hex characters
+     * @return string `<prefix>/snapshots/themes/<themeHash>.files.json`: the design system file versions of a kept theme
+     */
+    public function getThemeFilesObjectKey(string $themeHash): string
+    {
+        return $this->getKeyPrefix() . '/snapshots/themes/' . $themeHash . '.files.json';
+    }
+
+    /**
+     * @param string $designSystemHash
+     * @return string `<prefix>/snapshots/designSystems/<designSystemHash>.json`
+     */
+    public function getDesignSystemManifestObjectKey(string $designSystemHash): string
+    {
+        return $this->getKeyPrefix() . '/snapshots/designSystems/' . $designSystemHash . '.json';
+    }
+
+    /**
+     * @param string $dependenciesHash
+     * @return string `<prefix>/snapshots/designSystems/states/<dependenciesHash>.json`
+     */
+    public function getDesignSystemStateReferenceObjectKey(string $dependenciesHash): string
+    {
+        return $this->getKeyPrefix() . '/snapshots/designSystems/states/' . $dependenciesHash . '.json';
+    }
+
+    /**
+     * @param mixed $filePath a stored path
+     * @param mixed $contentHash a stored version
+     * @return DesignSystemFile|null null when the path is no design system file path or the version is no blob hash
+     */
+    protected function createKeptDesignSystemFile(mixed $filePath, mixed $contentHash): ?DesignSystemFile
+    {
+        if (
+            !is_string($filePath)
+            || !DesignSystemReaderService::isValidDesignSystemFilePath($filePath)
+            || !($contentHash === null || (is_string($contentHash) && preg_match('/^[0-9a-f]{40}$/', $contentHash)))
+        ) {
+            return null;
+        }
+        $designSystemFile = new DesignSystemFile();
+        $designSystemFile->filePath = $filePath;
+        $designSystemFile->contentHash = $contentHash;
+        return $designSystemFile;
     }
 
     /**

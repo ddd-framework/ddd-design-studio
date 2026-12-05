@@ -47,6 +47,12 @@ class DesignCanvasDefinition extends ValueObject
     public bool $runsBoardScripts = false;
 
     /**
+     * @var string|null Key of the design system the canvas' boards are delivered with (`'designSystem'` of the canvas,
+     *      else of its project, in DesignStudio.projects); null = none: the boards are delivered as they are
+     */
+    public ?string $designSystemKey = null;
+
+    /**
      * @return string|null what every board code of the canvas starts with: `APP ONB`, `ONB` without a project code,
      *                     null when the canvas has no code
      */

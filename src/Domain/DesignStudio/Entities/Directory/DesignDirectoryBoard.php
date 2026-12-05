@@ -52,6 +52,15 @@ class DesignDirectoryBoard extends ValueObject
     public ?string $assetsHash = null;
 
     /**
+     * @var string|null Version of everything the delivered board pulls in: on a canvas without a design system exactly
+     *      the assets hash (null when the board references no asset file); on a canvas with a design system one hash
+     *      over the asset files and the design system files the board is delivered with
+     *      (DesignSystemDeliveryService::computeDependenciesHash()). Part of `htmlUrl` (as `assetsHash`), of the thumbnail
+     *      key, the revision and the state a thread or a status keeps
+     */
+    public ?string $dependenciesHash = null;
+
+    /**
      * @var bool The board's layout adapts to the viewport width (`"responsive": true` of the board or the canvas in
      *      canvas.json, or `<meta name="design-responsive">` in the file): it is shown in device frames
      */

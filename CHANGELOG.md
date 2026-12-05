@@ -1,5 +1,77 @@
 # Changelog
 
+## Unreleased
+
+**Design systems: shared stylesheets, fonts, images and theme files for many canvases.**
+
+- **No schema change, no renderer change.** A canvas without a design system is delivered exactly as before: same
+  URLs, revision, Content Security Policy, dependencies hash and thumbnail keys.
+- **Config.** New file `config/app/DesignStudio/designSystems.php` (`DesignStudio.designSystems`, default `[]`, fallback
+  `DesignSystemDefinitionsService::DEFAULT_DESIGN_SYSTEMS`): `key`, `label`, `folder`. A project or a canvas of
+  `DesignStudio.projects` names one with `'designSystem'`; the canvas wins (`null` = none), without the key it inherits
+  the project's. An unknown key, or a canvas folder that is or lies inside a design system folder, is a config error.
+  New: `DesignCanvasDefinition::$designSystemKey`, `DesignProjectDefinition::$designSystemKey`,
+  `DesignProjectDefinitionsService::normalizeFolder()`.
+- **Folder.** `design-system.json` (`styles`: cascade order), `styles/*.css`, `fonts/*` (woff2, woff, ttf, otf),
+  `images/*` (asset image types, no js), `themes/<name>.css` and `themes/<name>.dark.css`; the path rule of asset files
+  (`DesignBoardAssetsService::isValidRelativeFilePath()`, `DesignDirectoryReaderService::resolveFileInFolder()` and
+  `resolveProjectFolderPath()`, shared with asset files). `components`, `runtime` and `tokens` are ignored without a
+  warning (names of later versions). The folder's warnings appear with the canvas' warnings. New entities under
+  `Entities/DesignSystems/`, new services `DesignSystemDefinitionsService`, `DesignSystemReaderService`,
+  `DesignSystemDeliveryService`, `DesignCanvasThemesService`.
+- **Browser delivery.** One `<style data-design-system>` right after the theme element: `@layer design-tokens,
+  design-system;` and one `@import url(…) layer(design-system)` per stylesheet. New content route
+  `GET /designSystems/{designSystemKey}/{filePath}` (query `token`, `v`, `designSystemHash`; new
+  `DesignStudioDesignSystemFileContentGetRequestDto`) with the media type of an extension allow-list, `nosniff`,
+  immutable caching with `v`; stylesheets and fonts only with `Cross-Origin-Resource-Policy: cross-origin` and
+  `Access-Control-Allow-Origin: *` (`DesignSystemDeliveryService::isReadableAcrossOrigins()`; never credentials, access
+  by the content token alone), images as the asset route answers images (no `Access-Control-Allow-Origin`); it rewrites `url(../fonts|images/…)`
+  in stylesheets to itself. The board CSP adds the design system's path to `style-src`, `font-src` and `img-src`
+  (`getBoardHtmlContentSecurityPolicyDirectives()` takes a new optional last parameter).
+- **Renderer and exports.** Thumbnails, the SVG export and the HTML export get one self-contained document: stylesheets
+  inlined inside `@layer design-system { … }`, fonts and images (also those of a theme file) as `data:` URIs.
+- **Themes from files.** Theme files are listed after the provider's themes; when ids collide the provider's theme is
+  used and the canvas view warns. `GET /themes` takes optional `projectKey` and `canvasKey` (`DesignStudioThemesGetRequestDto`);
+  `getThemes()` of `DesignStudioCanvasesControllerTrait` takes two more services. `DesignStudioCanvasView::$hasThemes`
+  says whether the canvas can be shown in themes; the overview's `hasThemes` stays the provider's. Web: the canvas
+  screen asks for the shown canvas' themes and uses the canvas' flag (`hasCanvasThemes()` in `canvas/designTheme.ts`;
+  `DesignStudioThemesArg` takes `projectKey`, `canvasKey`; `DesignStudioCanvasView.hasThemes`).
+  `DesignBoardContentService::getThemeStyleForBoardState()` takes the canvas as a new optional last parameter.
+  `app:design-studio:theme` still lists the provider's themes only.
+- **HTML export.** `app:design-studio:export --format=html` writes the delivered board as one self-contained file
+  without the renderer (`DesignStudioBoardExportsService::exportBoardAsHtml()`; `buildFileName()` takes the extension).
+- **Resolved state.** `DesignDirectoryBoard::$dependenciesHash` (new) covers asset files and design system files and
+  replaces the assets hash in the URL parameter `assetsHash` (the name stays; it carries the dependencies hash), the thumbnail key, the render failure version, the
+  revision, a thread's and a status' `dependenciesHash`. On a canvas without a design system it equals the assets hash.
+  A thread on a canvas with a design system keeps the design system files of its state
+  (`snapshots/assets/<blob hash>`, `snapshots/designSystems/<designSystemHash>.json`,
+  `snapshots/designSystems/states/<dependenciesHash>.json`), and the board route delivers them for the thread's URL.
+  `DesignBoardAssetsService::storeAssetSnapshotsForBoardVersion()` takes the state's assets hash as a new optional last
+  parameter; `isBoardHtmlImmutable()` of the content trait takes the delivered dependencies hash.
+- **Files a theme needs.** A theme of the provider or a theme file refers to fonts and logos of the canvas' design
+  system as `url(../fonts/<path>)` / `url(../images/<path>)` (subfolders allowed); they resolve against the folder like
+  asset references, also when no stylesheet names them: in the browser through the design system route, for the
+  renderer and the exports embedded as `data:` URIs (only the files the shown theme and the stylesheets reference are
+  read). Their versions belong to the theme's state: on a canvas with a design system the theme hash covers the style
+  and those versions (`DesignCanvasThemesService::computeThemeHashOfFiles()`, `computeThemeHashForCanvas()`,
+  `resolveThemeForCanvas()`; `DesignAppliedTheme::$designSystemFiles`), the design system hash and the dependencies
+  hash do not. Theme files follow the same rule (their references are no longer part of the design system state). A
+  theme without such references, and every theme on a canvas without a design system, keeps exactly the hash of its
+  style. Canvas view, URLs, revision, board route (`DesignBoardContentService::findThemeForBoardState()`; the immutable
+  decision takes the delivered theme hash), thumbnails, render requests, the SVG export and threads use that one
+  computation. A thread keeps the theme's files (`snapshots/assets/<blob hash>`) and their versions
+  (`snapshots/themes/<themeHash>.files.json`; `storeThemeSnapshot()` takes the files, new `readThemeSnapshotFiles()`).
+  A missing or refused reference stays as written and is a warning of the canvas view.
+- **Console.** `app:design-studio:comments --new` writes the thread in the theme the create route would use: new option
+  `--theme=<reference>`, default the canvas' reference theme (a theme file of the design system too). Thread lines show
+  `theme <reference>`. `app:design-studio:show` marks each thread `(assets or theme changed since)` next to
+  `(board changed since)`, and each status `(board changed since status)` / `(assets changed since status)`.
+- **Docs.** The revision route asks the theme provider on every poll: a slow provider caches inside its subclass.
+- **For an application with its own renderer copy:** nothing to change; the renderer still receives one document and
+  loads nothing. Board documents may now contain a large inlined `<style data-design-system>` (fonts and images as
+  base64 `data:` URIs, about 4/3 of their size): the request body limit of the renderer (32 MB in the bundled one)
+  must hold it, and a renderer that looks for the theme element must keep finding it by `style[data-design-theme]`.
+
 ## 0.10.0
 
 **Resolved state: a changed theme reaches an open board, and a comment keeps what its board pulled in.**

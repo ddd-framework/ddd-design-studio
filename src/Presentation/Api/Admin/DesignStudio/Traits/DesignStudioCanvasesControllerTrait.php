@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DDD\Presentation\Api\Admin\DesignStudio\Traits;
 
+use DDD\Domain\DesignStudio\Services\DesignCanvasThemesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardStatusesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
@@ -66,21 +67,35 @@ trait DesignStudioCanvasesControllerTrait
     }
 
     /**
-     * Themes (looks) the boards can be shown in.
+     * Themes (looks) the boards can be shown in: the theme provider's; with `projectKey` and `canvasKey` the canvas'
+     * themes (the provider's first, then the theme files of its design system).
      * @param DesignStudioThemesGetRequestDto $requestDto
      * @param DesignThemeProviderService $designThemeProviderService
+     * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
+     * @param DesignCanvasThemesService $designCanvasThemesService
      * @return DesignStudioThemesGetResponseDto
+     * @throws BadRequestException
      * @throws ForbiddenException
+     * @throws NotFoundException when the named canvas is not configured
      */
     #[Get('/themes')]
     #[Summary('DesignStudio Themes List')]
     public function getThemes(
         DesignStudioThemesGetRequestDto $requestDto,
-        DesignThemeProviderService $designThemeProviderService
+        DesignThemeProviderService $designThemeProviderService,
+        DesignStudioCanvasViewsService $designStudioCanvasViewsService,
+        DesignCanvasThemesService $designCanvasThemesService
     ): DesignStudioThemesGetResponseDto {
         $this->requireDesignStudioViewer();
         $responseDto = new DesignStudioThemesGetResponseDto();
-        $responseDto->designThemes = $designThemeProviderService->findThemes($requestDto->search);
+        if ($requestDto->projectKey === null || $requestDto->canvasKey === null) {
+            $responseDto->designThemes = $designThemeProviderService->findThemes($requestDto->search);
+            return $responseDto;
+        }
+        $responseDto->designThemes = $designCanvasThemesService->findThemesForCanvas(
+            $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey),
+            $requestDto->search
+        );
         return $responseDto;
     }
 

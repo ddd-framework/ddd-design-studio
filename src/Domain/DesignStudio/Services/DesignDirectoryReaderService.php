@@ -106,6 +106,7 @@ class DesignDirectoryReaderService extends Service
         if (!$designDirectoryBoards->count()) {
             return $designDirectoryCanvas;
         }
+        $this->assignDependenciesHashes($designDirectoryBoards, $canvasDefinition, $designDirectoryCanvas);
         /** @var DesignBoardCodesService $designBoardCodesService */
         $designBoardCodesService = DDDService::instance()->getService(DesignBoardCodesService::class);
         array_push(
@@ -237,20 +238,35 @@ class DesignDirectoryReaderService extends Service
             return null;
         }
         $folderPath = $this->getCanvasFolderPath($canvasDefinition);
-        $assetsFolderPath = $folderPath === null ? false : realpath($folderPath . '/' . static::ASSETS_FOLDER_NAME);
-        if ($assetsFolderPath === false || !is_dir($assetsFolderPath)) {
+        return $folderPath === null ? null : $this->resolveFileInFolder($folderPath . '/' . static::ASSETS_FOLDER_NAME, $assetPath);
+    }
+
+    /**
+     * The path rule of every file the studio delivers from a folder (asset files of a canvas, files of a design system):
+     * the file resolves, symbolic links included, to a place inside the folder and is at most
+     * `DesignStudio.content.assetMaximumBytes` large. The caller has checked the relative path's form
+     * (DesignBoardAssetsService::isValidRelativeFilePath()).
+     * @param string $folderPath absolute path of the folder (`<canvas folder>/assets`, a design system folder)
+     * @param string $relativePath path below the folder
+     * @return string|null the file's absolute real path; null when the folder or the file is missing, the file is too
+     *                     large or resolves outside the folder
+     */
+    public function resolveFileInFolder(string $folderPath, string $relativePath): ?string
+    {
+        $realFolderPath = realpath($folderPath);
+        if ($realFolderPath === false || !is_dir($realFolderPath)) {
             return null;
         }
-        $assetFilePath = realpath($assetsFolderPath . '/' . $assetPath);
+        $filePath = realpath($realFolderPath . '/' . $relativePath);
         if (
-            $assetFilePath === false
-            || !str_starts_with($assetFilePath, $assetsFolderPath . '/')
-            || !is_file($assetFilePath)
-            || filesize($assetFilePath) > $this->getAssetMaximumBytes()
+            $filePath === false
+            || !str_starts_with($filePath, $realFolderPath . '/')
+            || !is_file($filePath)
+            || filesize($filePath) > $this->getAssetMaximumBytes()
         ) {
             return null;
         }
-        return $assetFilePath;
+        return $filePath;
     }
 
     /**
@@ -414,6 +430,33 @@ class DesignDirectoryReaderService extends Service
     }
 
     /**
+     * Sets each board's dependencies hash: what the delivered board pulls in. On a canvas without a design system it is
+     * the assets hash (null for a board without asset files); on a canvas with one it covers the asset files and the
+     * design system files the board is delivered with (DesignSystemDeliveryService::computeDependenciesHash()).
+     * @param DesignDirectoryBoards $designDirectoryBoards
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryCanvas $designDirectoryCanvas receives the warnings of the design system's folder
+     * @return void
+     */
+    protected function assignDependenciesHashes(
+        DesignDirectoryBoards $designDirectoryBoards,
+        DesignCanvasDefinition $canvasDefinition,
+        DesignDirectoryCanvas $designDirectoryCanvas
+    ): void {
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+        $designSystemState = $designSystemDeliveryService->readDesignSystemStateOfCanvas($canvasDefinition);
+        if ($designSystemState !== null) {
+            array_push($designDirectoryCanvas->warnings, ...$designSystemState->warnings);
+        }
+        foreach ($designDirectoryBoards->getElements() as $designDirectoryBoard) {
+            $designDirectoryBoard->dependenciesHash = $designSystemState === null
+                ? $designDirectoryBoard->assetsHash
+                : $designSystemDeliveryService->computeDependenciesHash($designDirectoryBoard->assetsHash, $designSystemState);
+        }
+    }
+
+    /**
      * @param string $boardContent
      * @param string $metaName
      * @return string|null the content of the board's `<meta name="…">` (an empty string for a meta without content),
@@ -504,11 +547,22 @@ class DesignDirectoryReaderService extends Service
      */
     protected function getCanvasFolderPath(DesignCanvasDefinition $canvasDefinition): ?string
     {
+        return $this->resolveProjectFolderPath((string)($canvasDefinition->folder ?? ''));
+    }
+
+    /**
+     * The folder rule of canvases and design systems in the checkout.
+     * @param string $folder a configured folder relative to the project root (DesignProjectDefinitionsService::normalizeFolder())
+     * @return string|null absolute path of the folder; null when it does not exist in this checkout or resolves to a
+     *                     place outside the project root (a symbolic link pointing elsewhere)
+     */
+    public function resolveProjectFolderPath(string $folder): ?string
+    {
         $projectRootDirectory = realpath($this->getProjectRootDirectory());
-        if ($projectRootDirectory === false || ($canvasDefinition->folder ?? '') === '') {
+        if ($projectRootDirectory === false || $folder === '') {
             return null;
         }
-        $folderPath = realpath($projectRootDirectory . '/' . $canvasDefinition->folder);
+        $folderPath = realpath($projectRootDirectory . '/' . $folder);
         if ($folderPath === false || !is_dir($folderPath) || !str_starts_with($folderPath . '/', $projectRootDirectory . '/')) {
             return null;
         }

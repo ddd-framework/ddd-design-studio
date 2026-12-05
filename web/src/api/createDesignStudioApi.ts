@@ -120,7 +120,13 @@ export const createDesignStudioApi = <ReducerPath extends string, TagTypes exten
       designStudioThemes: build.query<DesignStudioThemesResponse, DesignStudioThemesArg>({
         query: arg => ({
           url: `${apiPrefix}/themes`,
-          params: { search: arg.search, noCache: arg.noCache, outputFormat: arg.outputFormat },
+          params: {
+            search: arg.search,
+            projectKey: arg.projectKey,
+            canvasKey: arg.canvasKey,
+            noCache: arg.noCache,
+            outputFormat: arg.outputFormat,
+          },
         }),
         providesTags: PROVIDED,
       }),

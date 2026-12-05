@@ -46,6 +46,8 @@ src/
 |   |   +-- Views/           [DesignStudioOverview, DesignStudioProjectSummary(ies), DesignStudioCanvasSummary(ies),
 |   |   |                     DesignStudioCanvasView, DesignStudioBoardView(s) -- API output, ValueObject]
 |   |   +-- Themes/          [DesignTheme(s), DesignThemeReference, DesignAppliedTheme -- ValueObject]
+|   |   +-- DesignSystems/   [DesignSystemDefinition(s), DesignSystemFile(s), DesignSystemThemeFile(s),
+|   |   |                     DesignSystemFileContent, DesignSystemState, DesignSystemStateReference -- ValueObject]
 |   |   +-- Comments/        [DesignStudioComment(s) -- Entity]
 |   |   +-- BoardStatuses/   [DesignStudioBoardStatus(es) -- Entity]
 |   |   +-- Thumbnails/      [DesignStudioThumbnail(s) -- Entity; DesignBoardRenderedThumbnails -- Argus-loaded ValueObject]
@@ -61,7 +63,7 @@ src/
 |   +-- Dtos/                [request and response DTOs of the traits]
 +-- Symfony/Commands/DesignStudio/ [DesignStudioCommand (base) + app:design-studio:* commands]
 +-- Modules/DesignStudio/DesignStudioModule.php
-config/app/DesignStudio/     [api, content, projects, renderer, retention, statuses, storage]
+config/app/DesignStudio/     [api, content, designSystems, devices, projects, renderer, retention, statuses, storage]
 tests/                       [bootstrap.php, Support/TestContainer.php, Services/*Test.php]
 web/                         [npm package @mgamadeus/ddd-design-studio: the React frontend]
 +-- src/                     [index.ts (main entry), canvas/index.ts (/canvas entry), api/, provider/, screens/, canvas/, utils/]
@@ -82,7 +84,11 @@ application.
 | `DesignProjectDefinition`, `DesignCanvasDefinition` | ValueObject | no (config) | a declared project / canvas: folder, board and section patterns, reference theme |
 | `DesignDirectoryCanvas`, `DesignDirectoryBoard`, `DesignDirectorySection` | ValueObject | no (file system) | a canvas as read from its folder, with warnings |
 | `DesignStudioOverview`, `DesignStudioCanvasView`, `DesignStudioBoardView`, summaries | ValueObject | no | what the API answers: directory joined with review state and delivery URLs |
-| `DesignTheme` | ValueObject | no | a look offered by the theme provider (`themeId`, `label`, `supportsDark`) |
+| `DesignTheme` | ValueObject | no | a look offered by the theme provider or a theme file of a design system (`themeId`, `label`, `supportsDark`) |
+| `DesignSystemDefinition` | ValueObject | no (config) | a declared design system: `designSystemKey`, `label`, `folder` |
+| `DesignSystemState` | ValueObject | no (file system; a kept manifest) | what a canvas' boards are delivered with: `stylesheets` (cascade order), `referencedFiles` (fonts, images), `themeFiles`, `warnings`; `computeDesignSystemHash()` |
+| `DesignSystemFile`, `DesignSystemThemeFile`, `DesignSystemFileContent` | ValueObject | no | one file of a state (path, blob hash); one theme file (light, dark); one file's bytes with its media type |
+| `DesignSystemStateReference` | ValueObject | no (a kept JSON object) | dependencies hash → design system state of a thread: `designSystemKey`, `designSystemHash`, `assetsHash`; `computeDependenciesHash()` |
 | `DesignAppliedTheme` | ValueObject | no | the theme a page shows, resolved: `themeReference`, `themeStyle`, `themeHash` (`DesignStudioCanvasViewsService::resolveAppliedTheme()`) |
 | `DesignStudioComment` | Entity | `DesignStudioComments` | thread root or reply; pin `x` / `y`, `isResolved`, `isDecision`, `authorKind`, `snapshotObjectKey`, `lastActivityAt`; the root's state: `contentHash`, `dependenciesHash`, `themeReference`, `themeHash` (`hasBoardChangedSince()`, `hasDependenciesOrThemeChangedSince()`) |
 | `DesignStudioBoardStatus` | Entity | `DesignStudioBoardStatuses` | status of one board (unique on project, canvas, board) with the version (`contentHash`) and the `dependenciesHash` it was set on (`hasDependenciesChangedSince()`) |
@@ -102,6 +108,10 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 | Service | Responsibility |
 |---------|----------------|
 | `DesignProjectDefinitionsService` | reads and validates `DesignStudio.projects` (`KEY_PATTERN`, folder rules, project / canvas `code` by `CODE_PATTERN`, unique code prefixes); `getProjectDefinitions()`, `getProjectDefinition()`, `getCanvasDefinition()` |
+| `DesignSystemDefinitionsService` | reads and validates `DesignStudio.designSystems` (`getDesignSystemDefinitions()`, `getDesignSystemDefinition()`; key and folder rules of canvases) |
+| `DesignSystemReaderService` | reads a design system folder: `readDesignSystemState()`, `readFileContent()` (checkout, else a kept blob by hash), `getThemeFileStyle()`; static path rules (`isValidDesignSystemFilePath()`, `getMediaTypeOfFile()`), `findReferencedFilePaths()`, `replaceFileReferences()`, `escapeForStyleElement()` |
+| `DesignSystemDeliveryService` | delivers a canvas' design system: `readDesignSystemStateOfCanvas()`, `computeDependenciesHash()`, the element for the browser (`buildDesignSystemStyleForBrowser()`) and for documents (`buildDesignSystemStyleForDocument()`, `applyDesignSystemToDocument()`, `inlineThemeStyleForDocument()`), `rewriteFileReferencesToContentRoute()`; a theme's files (`readThemeFiles()`, `rewriteThemeFileReferencesToContentRoute()`, `storeThemeFileSnapshots()`), kept states (`storeDesignSystemSnapshot()`, `readKeptDesignSystemState()`, `findDesignSystemStateByHash()`, `findDesignSystemStateForBoardState()`) |
+| `DesignCanvasThemesService` | themes of a canvas: provider themes, then the design system's theme files (`findThemesForCanvas()`, `hasThemes()`, `getThemeStyleForCanvas()`, `isThemeStyleStable()`, `findThemeIdCollisions()`); the theme state of a canvas (`resolveThemeForCanvas()`, `computeThemeHashForCanvas()`, static `computeThemeHashOfFiles()`, `findThemeFilesForCanvas()`, `findThemeFileWarnings()`); a canvas without a design system answers the provider's |
 | `DesignBoardCodesService` | board codes (`APP ONB-W2`): `deriveBoardPart()`, `assignCodes()` (called by the reader), `findBoardByCode()`, static `normalizeCode()` / `codeMatches()` |
 | `DesignDirectoryReaderService` | reads a canvas folder: `readCanvas()`, `readBoardContent()`, `isBoardKeyOfCanvas()`, static `computeContentHash()`; per-folder hash cache validated by mtime and size |
 | `DesignStudioCanvasViewsService` | joins directory and review state: `getOverview()`, `getCanvasView()`, `getRevision()`, `resolveAppliedTheme()`, `getCanvasDefinition()` / `getDirectoryBoard()` (both throw `NotFoundException`), `getContentBasePath()` |
@@ -120,19 +130,28 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 - **Canvas view:** `getCanvasView()` first calls `pruneExpiredThreadsIfDue()`, resolves the theme (an unknown theme
   falls back to no theme), reads the directory, then joins statuses, open thread counts and thumbnails and builds the
   delivery URLs with a content token.
-- **Revision:** `computeRevision()` hashes boards (key, hash, position, size, section, and the assets hash when there
+- **Revision:** `computeRevision()` hashes boards (key, hash, position, size, section, and the dependencies hash when there
   is one), sections, the comment fingerprint (count, newest id, newest activity), statuses (with their dependencies
   hash when there is one) and the hash of the theme the page shows (when one applies; `getRevision()` and the revision
   route take that theme's reference, only it is asked for). Anything a page should notice must change it; a part that
   is not set adds nothing, so a canvas without asset files and themes keeps its revision.
 - **Resolved state:** a delivered board is named by three hashes: board version (`contentHash`), dependencies hash
-  (what it pulls in; in this version exactly `DesignDirectoryBoard::$assetsHash`, in the URL `assetsHash`) and theme
-  hash (`themeHash`). `htmlUrl` carries all that apply (`buildBoardHtmlUrl()`); the board route answers immutable only
+  (`DesignDirectoryBoard::$dependenciesHash`, set by `readCanvas()`: on a canvas without a design system exactly the
+  assets hash, with one `DesignSystemDeliveryService::computeDependenciesHash()` over the assets hash and the design
+  system hash; in the URL still named `assetsHash`) and theme hash (`themeHash`). Every consumer of "what the board
+  pulls in" (URL, revision, thumbnail key, render failure version, thread, status) reads `dependenciesHash`, never
+  `assetsHash`. `htmlUrl` carries all that apply (`buildBoardHtmlUrl()`); the board route answers immutable only
   when the URL names what it delivered (`isBoardHtmlImmutable()` of the content trait). The board action takes the
   style from `DesignBoardContentService::getThemeStyleForBoardState()`, not from the theme provider directly; it no
   longer takes `DesignThemeProviderService` (0.10.0, breaking for an application that overrides `getBoardHtml()`).
-  `createThread()` takes the resolved theme as its last parameter (`?DesignAppliedTheme`); the console command passes
-  none.
+  `createThread()` takes the resolved theme as its last parameter (`?DesignAppliedTheme`); the route and
+  `app:design-studio:comments --new` (option `--theme`, default the canvas' reference theme) both pass
+  `DesignStudioCanvasViewsService::resolveAppliedTheme()`.
+- **Console reports of changes:** `app:design-studio:show --board` marks per thread root "board changed since"
+  (`hasBoardChangedSince()`) and "assets or theme changed since" (`hasDependenciesOrThemeChangedSince()` against the
+  board's dependencies hash and the current style of the thread's own theme reference); per status "board changed since
+  status" and "assets changed since status" (`hasChangedSinceStatus`, `hasDependenciesChangedSinceStatus`), also in the
+  canvas listing. A change that is only an image, a design system file or a theme must never be silent at the console.
 - **Thread activity:** `lastActivityAt` lives on the root only. Every write path of a thread must move it (directly or
   through `keepThread()`).
 - **Snapshots** are content-addressed (`<prefix>/snapshots/<contentHash>.html`): stored once, deleted in
@@ -143,8 +162,27 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
   files from the state's manifest, then the version's, then the checkout (`findAssetReferencesForBoardVersion()`), the
   kept style for a theme hash that is not the current one (`getThemeStyleForBoardState()`) — also when the board file
   is unchanged. A state manifest is deleted with the last thread of its state; asset files and theme styles stay.
-  Every new key shape is checked in `DesignStudioFilesService` before the store is read.
-- **Thumbnail key:** `sha256(contentHash:themeHash:rendererVersion)`. Nothing is invalidated; a changed input has no
+  Every new key shape is checked in `DesignStudioFilesService` before the store is read. On a canvas with a design
+  system `createThread()` also calls `storeDesignSystemSnapshot()`: the files (`snapshots/assets/<blob hash>`), the
+  manifest (`snapshots/designSystems/<designSystemHash>.json`) and the reference
+  (`snapshots/designSystems/states/<dependenciesHash>.json`), only when the re-read state still has the thread's
+  dependencies hash.
+- **Theme state:** `DesignCanvasThemesService::resolveThemeForCanvas()` is the one place that resolves a theme on a
+  canvas: style, the design system files it references (`DesignSystemDeliveryService::readThemeFiles()`, resolved
+  against the folder like asset references) and the theme hash (`computeThemeHashOfFiles()`; exactly
+  `DesignThemeProviderService::computeThemeHash()` without such files or without a design system). The canvas view,
+  board URLs, revision, board route (`DesignBoardContentService::findThemeForBoardState()`, immutable decision),
+  thumbnails and render requests, SVG export and threads all take the hash from there
+  (`computeThemeHashForCanvas()`); never compute a theme hash of a canvas with `computeThemeHash()` directly. A thread
+  keeps the theme's files (`storeThemeFileSnapshots()`, blobs under `snapshots/assets/`) and their versions
+  (`snapshots/themes/<themeHash>.files.json`, `DesignStudioFilesService::storeThemeSnapshot()` / `readThemeSnapshotFiles()`).
+- **Design system delivery:** the board route inserts `<style data-design-system>` (`@import … layer(design-system)`
+  per stylesheet) after the theme element and widens the CSP by the design system path; the design system route
+  rewrites stylesheet references for the state `designSystemHash` names. The renderer, the SVG and the HTML export get
+  the same element with everything inlined (`applyDesignSystemToDocument()`); the renderer itself is unchanged. A
+  canvas without a design system must stay byte-identical on every path (tests in `DesignSystemDeliveryTest`,
+  `DesignSystemResolvedStateTest`).
+- **Thumbnail key:** `sha256(contentHash:themeHash:rendererVersion[:dependenciesHash][:frame-<width>:full-page][:scripts])`. Nothing is invalidated; a changed input has no
   thumbnail yet.
 - **Render request:** `requestRendering()` writes one `DesignStudioThumbnailRenderPicture` per missing picture (boards
   on screen first) and dispatches one `RenderDesignStudioThumbnailMessage` each; parallelism = consumer processes.
@@ -187,8 +225,10 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
   (`app:generate-doctrine-models-for-entities` in an application that has the module installed); never edit them by hand.
 - **Public repository:** no names of consuming applications, companies, people, hosts or local paths in code, comments,
   tests or docs. Neutral examples only (project `app`, canvas `onboarding`, theme `brand:1`).
-- **Security-relevant code** (path checks in `DesignProjectDefinitionsService` / `DesignDirectoryReaderService`, key
-  checks in `DesignStudioFilesService`, the CSP in `DesignStudioContentControllerTrait`, the content token) changes only
+- **Security-relevant code** (path checks in `DesignProjectDefinitionsService` / `DesignDirectoryReaderService` /
+  `DesignSystemReaderService`, key checks in `DesignStudioFilesService`, the CSP and the design system route in
+  `DesignStudioContentControllerTrait`, `</style` escaping in `DesignSystemReaderService::escapeForStyleElement()`, the
+  content token) changes only
   together with a test and the "Security" section of the README.
 - **Docs follow code:** a changed config key, route, command option or default is updated in `README.md`,
   `CHANGELOG.md` and the specialist skill in the same change.

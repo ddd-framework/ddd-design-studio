@@ -23,6 +23,9 @@ class DesignProjectDefinition extends ValueObject
     /** @var string|null Short code of the project (`APP`), first part of every board code; null = none */
     public ?string $code = null;
 
+    /** @var string|null Key of the design system the project's canvases use unless a canvas names its own; null = none */
+    public ?string $designSystemKey = null;
+
     /** @var DesignCanvasDefinitions|null The project's canvases */
     public ?DesignCanvasDefinitions $canvasDefinitions = null;
 }

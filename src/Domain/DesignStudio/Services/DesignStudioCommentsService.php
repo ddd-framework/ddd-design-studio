@@ -131,7 +131,8 @@ class DesignStudioCommentsService extends EntitiesService
 
     /**
      * Starts a thread on a board of the checkout and keeps a snapshot of the commented state: the board file, the asset
-     * files it references (per board version and dependencies hash) and the theme style (by its theme hash).
+     * files it references (per board version and dependencies hash), on a canvas with a design system the system files
+     * of the state, and the theme style (by its theme hash).
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard the board as it is in the checkout now
      * @param string $text
@@ -171,7 +172,7 @@ class DesignStudioCommentsService extends EntitiesService
         $designStudioComment->canvasKey = $canvasDefinition->canvasKey;
         $designStudioComment->boardKey = $designDirectoryBoard->boardKey;
         $designStudioComment->contentHash = $designDirectoryBoard->contentHash;
-        $designStudioComment->dependenciesHash = $designDirectoryBoard->assetsHash;
+        $designStudioComment->dependenciesHash = $designDirectoryBoard->dependenciesHash;
         $designStudioComment->themeReference = $designAppliedTheme?->themeReference;
         $designStudioComment->themeHash = $designAppliedTheme?->themeHash;
         $designStudioComment->x = $x;
@@ -197,13 +198,27 @@ class DesignStudioCommentsService extends EntitiesService
                     $canvasDefinition,
                     (string)$designDirectoryBoard->contentHash,
                     $boardContent,
+                    $designDirectoryBoard->dependenciesHash,
                     $designDirectoryBoard->assetsHash
                 );
+                // a canvas with a design system: the system files of the state, content-addressed like asset files
+                /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+                $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+                $designSystemDeliveryService->storeDesignSystemSnapshot($canvasDefinition, $designDirectoryBoard);
             }
         }
         if ($designAppliedTheme !== null && $designAppliedTheme->themeHash !== null && $designAppliedTheme->themeStyle !== null) {
-            // content-addressed: one object per style, however many threads were written in it
-            $designStudioFilesService->storeThemeSnapshot($designAppliedTheme->themeHash, $designAppliedTheme->themeStyle);
+            /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+            $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+            // the design system files the theme references, content-addressed like asset files; the style (with their
+            // versions) only when all of them are kept, so a kept theme is never delivered without its files
+            if (
+                $designAppliedTheme->designSystemFiles === null
+                || $designSystemDeliveryService->storeThemeFileSnapshots($canvasDefinition, $designAppliedTheme->designSystemFiles)
+            ) {
+                // content-addressed: one object per theme state, however many threads were written in it
+                $designStudioFilesService->storeThemeSnapshot($designAppliedTheme->themeHash, $designAppliedTheme->themeStyle, $designAppliedTheme->designSystemFiles);
+            }
         }
         return $this->update($designStudioComment);
     }

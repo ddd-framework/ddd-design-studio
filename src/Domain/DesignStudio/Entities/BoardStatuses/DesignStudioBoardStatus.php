@@ -59,7 +59,7 @@ class DesignStudioBoardStatus extends Entity
 
     /**
      * @var string|null Dependencies hash of the board when the status was set (what the board pulled in: its asset
-     *      files); null = it pulled in nothing, or the status is older than this value
+     *      files and design system files); null = it pulled in nothing, or the status is older than this value
      */
     #[Length(max: 64)]
     #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]

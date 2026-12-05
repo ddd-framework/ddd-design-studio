@@ -8,8 +8,10 @@ use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinitions;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinitions;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemDefinitions;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Libs\Config;
+use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
 
 /**
@@ -36,6 +38,9 @@ class DesignProjectDefinitionsService extends Service
         $projectDefinitions = new DesignProjectDefinitions();
         $seenProjectKeys = [];
         $seenCodePrefixes = [];
+        /** @var DesignSystemDefinitionsService $designSystemDefinitionsService */
+        $designSystemDefinitionsService = DDDService::instance()->getService(DesignSystemDefinitionsService::class);
+        $designSystemDefinitions = $designSystemDefinitionsService->getDesignSystemDefinitions();
         foreach ($this->getProjectsConfig() as $projectConfig) {
             $projectKey = (string)($projectConfig['key'] ?? '');
             if (!preg_match(static::KEY_PATTERN, $projectKey) || isset($seenProjectKeys[$projectKey])) {
@@ -47,6 +52,7 @@ class DesignProjectDefinitionsService extends Service
             $projectDefinition->label = (string)($projectConfig['label'] ?? $projectKey);
             $projectDefinition->path = (string)($projectConfig['path'] ?? $projectKey);
             $projectDefinition->code = $this->readCode($projectConfig['code'] ?? null, "project '$projectKey'");
+            $projectDefinition->designSystemKey = $this->readDesignSystemKey($projectConfig['designSystem'] ?? null, "project '$projectKey'", $designSystemDefinitions);
             $projectDefinition->canvasDefinitions = new DesignCanvasDefinitions();
             $seenCanvasKeys = [];
             foreach (($projectConfig['canvases'] ?? []) as $canvasConfig) {
@@ -57,10 +63,17 @@ class DesignProjectDefinitionsService extends Service
                     );
                 }
                 $seenCanvasKeys[$canvasKey] = true;
-                $folder = trim((string)($canvasConfig['folder'] ?? ''), '/');
-                if ($folder === '' || str_starts_with((string)($canvasConfig['folder'] ?? ''), '/') || in_array('..', explode('/', $folder), true)) {
+                $folder = static::normalizeFolder($canvasConfig['folder'] ?? null);
+                if ($folder === null) {
                     throw new BadRequestException(
                         "Design studio config: canvas '$projectKey/$canvasKey' needs a folder relative to the project root without '..'"
+                    );
+                }
+                $containingDesignSystemKey = $this->findDesignSystemKeyOfFolder($folder, $designSystemDefinitions);
+                if ($containingDesignSystemKey !== null) {
+                    // a design system folder is never a canvas: its files are delivered by their own route only
+                    throw new BadRequestException(
+                        "Design studio config: canvas '$projectKey/$canvasKey' lies in the folder of design system '$containingDesignSystemKey'"
                     );
                 }
                 $canvasDefinition = new DesignCanvasDefinition();
@@ -72,6 +85,10 @@ class DesignProjectDefinitionsService extends Service
                 $canvasDefinition->sectionPatterns = array_values(array_map('strval', $canvasConfig['sections'] ?? []));
                 $canvasDefinition->referenceTheme = isset($canvasConfig['referenceTheme']) ? (string)$canvasConfig['referenceTheme'] : null;
                 $canvasDefinition->runsBoardScripts = (bool)($canvasConfig['scripts'] ?? false);
+                // the canvas wins, also with null (= none); without the key the project's design system applies
+                $canvasDefinition->designSystemKey = array_key_exists('designSystem', $canvasConfig)
+                    ? $this->readDesignSystemKey($canvasConfig['designSystem'], "canvas '$projectKey/$canvasKey'", $designSystemDefinitions)
+                    : $projectDefinition->designSystemKey;
                 $canvasDefinition->projectCode = $projectDefinition->code;
                 $canvasDefinition->code = $this->readCode($canvasConfig['code'] ?? null, "canvas '$projectKey/$canvasKey'");
                 $codePrefix = $canvasDefinition->getCodePrefix();
@@ -138,6 +155,56 @@ class DesignProjectDefinitionsService extends Service
             throw new BadRequestException("Design studio config: invalid code '$code' of $owner (1–12 letters and digits, starting with a letter)");
         }
         return $code;
+    }
+
+    /**
+     * @param mixed $designSystemKey the configured `designSystem`, null / '' = none
+     * @param string $owner what names the design system (for the error message)
+     * @param DesignSystemDefinitions $designSystemDefinitions the declared design systems
+     * @return string|null the key of a declared design system, null = none
+     * @throws BadRequestException when the key names no declared design system
+     */
+    protected function readDesignSystemKey(mixed $designSystemKey, string $owner, DesignSystemDefinitions $designSystemDefinitions): ?string
+    {
+        if ($designSystemKey === null || $designSystemKey === '') {
+            return null;
+        }
+        $designSystemKey = (string)$designSystemKey;
+        if (!preg_match(static::KEY_PATTERN, $designSystemKey) || !$designSystemDefinitions->getByDesignSystemKey($designSystemKey)) {
+            throw new BadRequestException("Design studio config: unknown design system '$designSystemKey' of $owner");
+        }
+        return $designSystemKey;
+    }
+
+    /**
+     * @param string $folder a normalized canvas folder
+     * @param DesignSystemDefinitions $designSystemDefinitions
+     * @return string|null the key of the design system whose folder is the canvas folder or contains it, null = none
+     */
+    protected function findDesignSystemKeyOfFolder(string $folder, DesignSystemDefinitions $designSystemDefinitions): ?string
+    {
+        foreach ($designSystemDefinitions->getElements() as $designSystemDefinition) {
+            if (str_starts_with($folder . '/', $designSystemDefinition->folder . '/')) {
+                return $designSystemDefinition->designSystemKey;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The folder rule of canvases and design systems: relative to the project root, without a `..` segment.
+     * @param mixed $folder the configured folder
+     * @return string|null the folder without leading and trailing slashes; null when it is empty, absolute or contains
+     *                     a `..` segment
+     */
+    public static function normalizeFolder(mixed $folder): ?string
+    {
+        $configuredFolder = (string)($folder ?? '');
+        $normalizedFolder = trim($configuredFolder, '/');
+        if ($normalizedFolder === '' || str_starts_with($configuredFolder, '/') || in_array('..', explode('/', $normalizedFolder), true)) {
+            return null;
+        }
+        return $normalizedFolder;
     }
 
     /**

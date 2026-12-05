@@ -39,8 +39,10 @@ class DesignStudioBoardContentGetRequestDto extends RequestDto
     public ?string $contentHash = null;
 
     /**
-     * @var string|null Version of the asset files the board shows (assets hash of the canvas response, or a thread's
-     *      dependencies hash: the files kept for that state); omitted = none
+     * @var string|null The board's dependencies hash, under the parameter name `assetsHash`: the version of what the
+     *      board pulls in (its asset files and, on a canvas with a design system, the design system files). The
+     *      `dependenciesHash` of the board view, or a thread's dependencies hash (the files kept for that state); on a
+     *      canvas without a design system it equals the assets hash. Omitted = none
      */
     #[Parameter(in: Parameter::QUERY, required: false)]
     #[Length(max: 40)]

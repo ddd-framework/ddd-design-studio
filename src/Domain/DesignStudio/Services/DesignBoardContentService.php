@@ -7,8 +7,10 @@ namespace DDD\Domain\DesignStudio\Services;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\Common\Entities\Accounts\Account;
 use DDD\Domain\Common\Services\AccountsService;
+use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
 use DDD\Infrastructure\Base\DateTime\DateTime;
 use DDD\Infrastructure\Cache\Cache;
+use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Infrastructure\Libs\JWTPayload;
@@ -169,29 +171,50 @@ JS;
      * theme hash (a thread's state), the style kept with the thread under that hash, else the current one.
      * @param string|null $themeReference `<themeId>[:<mode>]`, null = no theme (a theme hash alone is ignored)
      * @param string|null $themeHash the theme hash the URL names, null = the current style
+     * @param DesignCanvasDefinition|null $canvasDefinition the canvas of the board: on a canvas with a design system the
+     *        reference may also name a theme file of the system (DesignCanvasThemesService); null = the provider only
      * @return string|null the `<style data-design-theme>` element to deliver, null = no theme
+     * @throws BadRequestException when the config is invalid
      * @throws InternalErrorException when the store fails
      */
-    public function getThemeStyleForBoardState(?string $themeReference, ?string $themeHash): ?string
+    public function getThemeStyleForBoardState(?string $themeReference, ?string $themeHash, ?DesignCanvasDefinition $canvasDefinition = null): ?string
     {
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
-        $currentThemeStyle = $designThemeProviderService->getThemeStyleForReference($themeReference);
-        if (
-            $themeReference === null
-            || trim($themeReference) === ''
-            || $themeHash === null
-            || $themeHash === DesignThemeProviderService::computeThemeHash($currentThemeStyle)
-        ) {
-            return $currentThemeStyle;
+        return $this->findThemeForBoardState($themeReference, $themeHash, $canvasDefinition)?->themeStyle;
+    }
+
+    /**
+     * The theme a board URL names, resolved: the current theme of the reference on the canvas; when the URL names
+     * another theme hash (a thread's state), the style kept with the thread under that hash together with the versions
+     * of the design system files it referenced then (a canvas with a design system), else the current one.
+     * @param string|null $themeReference `<themeId>[:<mode>]`, null = no theme (a theme hash alone is ignored)
+     * @param string|null $themeHash the theme hash the URL names, null = the current theme
+     * @param DesignCanvasDefinition|null $canvasDefinition the canvas of the board, null = the provider only
+     * @return DesignAppliedTheme|null style, files and theme hash of what is delivered; null = no theme
+     * @throws BadRequestException when the config is invalid
+     * @throws InternalErrorException when the store fails
+     */
+    public function findThemeForBoardState(?string $themeReference, ?string $themeHash, ?DesignCanvasDefinition $canvasDefinition = null): ?DesignAppliedTheme
+    {
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        $currentTheme = $designCanvasThemesService->resolveThemeForCanvas($canvasDefinition, $themeReference);
+        if ($themeReference === null || trim($themeReference) === '' || $themeHash === null || $themeHash === $currentTheme?->themeHash) {
+            return $currentTheme;
         }
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
         $keptThemeStyle = $designStudioFilesService->readThemeSnapshot($themeHash);
-        // the stored object must be the style asked for
-        return $keptThemeStyle !== null && DesignThemeProviderService::computeThemeHash($keptThemeStyle) === $themeHash
-            ? $keptThemeStyle
-            : $currentThemeStyle;
+        $keptDesignSystemFiles = ($canvasDefinition?->designSystemKey ?? null) !== null ? $designStudioFilesService->readThemeSnapshotFiles($themeHash) : null;
+        // the stored objects must be the theme asked for
+        if ($keptThemeStyle === null || DesignCanvasThemesService::computeThemeHashOfFiles($keptThemeStyle, $keptDesignSystemFiles) !== $themeHash) {
+            return $currentTheme;
+        }
+        $keptTheme = new DesignAppliedTheme();
+        $keptTheme->themeReference = trim($themeReference);
+        $keptTheme->themeStyle = $keptThemeStyle;
+        $keptTheme->designSystemFiles = $keptDesignSystemFiles;
+        $keptTheme->themeHash = $themeHash;
+        return $keptTheme;
     }
 
     /**

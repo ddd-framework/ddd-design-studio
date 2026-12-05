@@ -11,7 +11,8 @@ use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumb
 
 /**
  * A canvas as the studio page shows it: sections and boards read from the checkout, joined with the review state
- * of the database. Never stored.
+ * of the database. Never stored. The `htmlUrl` of each board carries the board's dependencies hash in the query
+ * parameter `assetsHash` (the name is kept; on a canvas without a design system the value is the assets hash).
  */
 class DesignStudioCanvasView extends ValueObject
 {
@@ -35,6 +36,12 @@ class DesignStudioCanvasView extends ValueObject
 
     /** @var string|null Reference of the theme the canvas names as its usual look */
     public ?string $referenceTheme = null;
+
+    /**
+     * @var bool The canvas can be shown in themes: the application's provider offers themes, or the canvas' design
+     *      system has theme files (the themes route with the canvas lists both)
+     */
+    public bool $hasThemes = false;
 
     /** @var DesignDirectorySections Sections, top to bottom */
     public DesignDirectorySections $sections;

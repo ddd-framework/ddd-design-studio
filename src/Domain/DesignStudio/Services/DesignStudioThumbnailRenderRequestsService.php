@@ -122,14 +122,15 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
         if (!$designStudioThumbnailsService->isRendererEnabled()) {
             return null;
         }
-        $themeStyle = $this->getThemeStyle($themeReference);
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
-        if (!$designThemeProviderService->isThemeStyleStable($themeReference, $themeStyle)) {
+        $themeStyle = $this->getThemeStyleOfCanvas($canvasDefinition, $themeReference);
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        if (!$designCanvasThemesService->isThemeStyleStable($canvasDefinition, $themeReference, $themeStyle)) {
             // every look would get a hash of its own: nothing is filed, the canvas view and the console name the cause
             return null;
         }
-        $themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
+        // on a canvas with a design system the theme hash also covers the files the theme references
+        $themeHash = $designCanvasThemesService->computeThemeHashForCanvas($canvasDefinition, $themeStyle);
         $priorityBoardKeys = array_slice(array_values(array_unique(array_filter(array_map('strval', $priorityBoardKeys)))), 0, static::MAX_PRIORITY_BOARDS);
         $latestRenderRequest = $this->findLatestRequest($canvasDefinition, $themeHash);
         if ($latestRenderRequest && $latestRenderRequest->isOpen() && $this->isStalled($latestRenderRequest)) {
@@ -276,15 +277,15 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
             $this->closeRequest($renderRequest, null, 'the canvas is not configured in this checkout');
             return;
         }
-        $themeStyle = $this->getThemeStyle($renderRequest->themeReference ?? null);
-        $themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
+        $themeStyle = $this->getThemeStyleOfCanvas($canvasDefinition, $renderRequest->themeReference ?? null);
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        $themeHash = $designCanvasThemesService->computeThemeHashForCanvas($canvasDefinition, $themeStyle);
         if ($themeHash !== $renderRequest->themeHash) {
-            /** @var DesignThemeProviderService $designThemeProviderService */
-            $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
             $this->closeRequest(
                 $renderRequest,
                 null,
-                $designThemeProviderService->isThemeStyleStable($renderRequest->themeReference ?? null, $themeStyle)
+                $designCanvasThemesService->isThemeStyleStable($canvasDefinition, $renderRequest->themeReference ?? null, $themeStyle)
                     // the theme's colours changed since the request was filed: the next look at the canvas files a new one
                     ? DesignThemeProviderService::THEME_CHANGED_ERROR
                     // a provider that answers a different style on every call (an embedded timestamp, …): no picture
@@ -645,7 +646,10 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
         $renderer->width = max(1, (int)$designDirectoryBoard->width);
         $renderer->height = max(1, (int)$designDirectoryBoard->height);
         $renderer->themeHash = $themeHash;
-        $renderer->themeStyle = $themeStyle ?? '';
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+        // on a canvas with a design system the theme's references to its fonts and images travel as data URIs
+        $renderer->themeStyle = $designSystemDeliveryService->inlineThemeStyleForDocument($themeStyle, $canvasDefinition) ?? '';
         // a device frame of a responsive board: the whole page at the device's width
         $renderer->fullPage = $designDirectoryBoard->frameDeviceKey !== null;
         // a canvas with board scripts: the picture after they ran (script files are inlined like images)
@@ -655,8 +659,10 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
     }
 
     /**
-     * The board's HTML with its asset files inlined, in exactly the version the listing names; null when the file or an
-     * asset file changed since the listing (or cannot be read any more).
+     * The board's HTML with its asset files inlined and, on a canvas with a design system, the design system element
+     * with everything inlined first in `<head>` (the renderer places the theme in front of it), in exactly the version
+     * the listing names; null when the file, an asset file or a design system file changed since the listing (or cannot
+     * be read any more).
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard
      * @return string|null
@@ -669,18 +675,51 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
             return null;
         }
         $assetPaths = DesignBoardAssetsService::findReferencedAssetPaths($boardContent);
-        if ($assetPaths === []) {
+        if ($assetPaths !== []) {
+            /** @var DesignBoardAssetsService $designBoardAssetsService */
+            $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
+            // the same for the asset files: the key names their version too
+            $assetsHash = $designBoardAssetsService->findCurrentAssetReferences($canvasDefinition, $assetPaths)->computeAssetsHash();
+            if ($assetsHash !== $designDirectoryBoard->assetsHash) {
+                return null;
+            }
+            // the renderer loads nothing from the network: the asset files travel inside the board
+            $boardContent = $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition);
+        }
+        return $this->applyDesignSystemForRender($canvasDefinition, $designDirectoryBoard, $boardContent);
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @param string $boardContent the board with its asset files inlined
+     * @return string|null the board unchanged on a canvas without a design system; else with the design system element
+     *                     (everything inlined) first in `<head>`, null when the system's files are no longer the ones
+     *                     the listing names (its dependencies hash)
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     */
+    protected function applyDesignSystemForRender(
+        DesignCanvasDefinition $canvasDefinition,
+        DesignDirectoryBoard $designDirectoryBoard,
+        string $boardContent
+    ): ?string {
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+        $designSystemDefinition = $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition);
+        if ($designSystemDefinition === null) {
             return $boardContent;
         }
-        /** @var DesignBoardAssetsService $designBoardAssetsService */
-        $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
-        // the same for the asset files: the key names their version too
-        $assetsHash = $designBoardAssetsService->findCurrentAssetReferences($canvasDefinition, $assetPaths)->computeAssetsHash();
-        if ($assetsHash !== $designDirectoryBoard->assetsHash) {
+        /** @var DesignSystemReaderService $designSystemReaderService */
+        $designSystemReaderService = DDDService::instance()->getService(DesignSystemReaderService::class);
+        $designSystemState = $designSystemReaderService->readDesignSystemState($designSystemDefinition);
+        if ($designSystemDeliveryService->computeDependenciesHash($designDirectoryBoard->assetsHash, $designSystemState) !== $designDirectoryBoard->dependenciesHash) {
             return null;
         }
-        // the renderer loads nothing from the network: the asset files travel inside the board
-        return $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition);
+        return DesignSystemDeliveryService::insertDesignSystemStyle(
+            $boardContent,
+            $designSystemDeliveryService->buildDesignSystemStyleForDocument($designSystemDefinition, $designSystemState)
+        );
     }
 
     /**
@@ -830,6 +869,24 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
     {
         $renderRequest->lastError = mb_substr($lastError, 0, 1000);
         $this->writeRequestColumns($renderRequest, 'lastError');
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string|null $themeReference
+     * @return string|null the theme's `<style>` element: on a canvas without a design system the provider's
+     *                     (getThemeStyle()), on a canvas with one also a theme file of the system
+     *                     (DesignCanvasThemesService::getThemeStyleForCanvas())
+     * @throws BadRequestException
+     */
+    protected function getThemeStyleOfCanvas(DesignCanvasDefinition $canvasDefinition, ?string $themeReference): ?string
+    {
+        if (($canvasDefinition->designSystemKey ?? null) === null) {
+            return $this->getThemeStyle($themeReference);
+        }
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        return $designCanvasThemesService->getThemeStyleForCanvas($canvasDefinition, $themeReference);
     }
 
     /**

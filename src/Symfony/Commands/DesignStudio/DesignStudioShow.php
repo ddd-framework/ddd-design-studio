@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DDD\Symfony\Commands\DesignStudio;
 
+use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardView;
 use DDD\Domain\DesignStudio\Services\DesignBoardCodesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Infrastructure\Services\DDDService;
@@ -85,12 +86,30 @@ class DesignStudioShow extends DesignStudioCommand
                     . "$designStudioBoardView->boardKey — $designStudioBoardView->title");
                 $output->writeln("  canvas $canvasDefinition->projectKey/$canvasDefinition->canvasKey");
                 $output->writeln("  version $designStudioBoardView->contentHash · {$designStudioBoardView->width}×$designStudioBoardView->height · status $designStudioBoardView->status"
-                    . ($designStudioBoardView->hasChangedSinceStatus ? ' (board changed since)' : ''));
+                    . $this->formatStatusChanges($designStudioBoardView));
+                $currentThemeHashes = [];
                 foreach ($designStudioCommentsService->findForCanvas((string)$canvasDefinition->projectKey, (string)$canvasDefinition->canvasKey)->getElements() as $designStudioComment) {
-                    if ($designStudioComment->boardKey === $boardKey) {
-                        $output->writeln('  ' . $this->formatComment($designStudioComment)
-                            . ($designStudioComment->isThreadRoot() && $designStudioComment->hasBoardChangedSince($designStudioBoardView->contentHash) ? '  (board changed since)' : ''));
+                    if ($designStudioComment->boardKey !== $boardKey) {
+                        continue;
                     }
+                    $changes = [];
+                    if ($designStudioComment->isThreadRoot()) {
+                        if ($designStudioComment->hasBoardChangedSince($designStudioBoardView->contentHash)) {
+                            $changes[] = '(board changed since)';
+                        }
+                        // the thread's theme is compared with the current style of the same theme reference
+                        $themeReference = (string)($designStudioComment->themeReference ?? '');
+                        if ($themeReference !== '' && !array_key_exists($themeReference, $currentThemeHashes)) {
+                            $currentThemeHashes[$themeReference] = $designStudioCanvasViewsService->resolveAppliedTheme($canvasDefinition, $themeReference)?->themeHash;
+                        }
+                        if ($designStudioComment->hasDependenciesOrThemeChangedSince(
+                            $designStudioBoardView->dependenciesHash,
+                            $themeReference !== '' ? $currentThemeHashes[$themeReference] : null
+                        )) {
+                            $changes[] = '(assets or theme changed since)';
+                        }
+                    }
+                    $output->writeln('  ' . $this->formatComment($designStudioComment) . ($changes ? '  ' . implode(' ', $changes) : ''));
                 }
                 return Command::SUCCESS;
             }
@@ -115,13 +134,14 @@ class DesignStudioShow extends DesignStudioCommand
                     continue;
                 }
                 $lines[] = sprintf(
-                    '  %-14s %-44s %s  %-10s %s%s',
+                    '  %-14s %-44s %s  %-10s %s%s%s',
                     $designStudioBoardView->code ?? '',
                     $designStudioBoardView->boardKey,
                     substr((string)$designStudioBoardView->contentHash, 0, 7),
                     $designStudioBoardView->status,
                     $designStudioBoardView->openThreadCount ? $designStudioBoardView->openThreadCount . ' open  ' : '',
-                    $designStudioBoardView->title
+                    $designStudioBoardView->title,
+                    $this->formatStatusChanges($designStudioBoardView)
                 );
             }
             if ($lines) {
@@ -133,5 +153,16 @@ class DesignStudioShow extends DesignStudioCommand
             $output->writeln("<comment>warning: $warning</comment>");
         }
         return Command::SUCCESS;
+    }
+
+    /**
+     * @param DesignStudioBoardView $designStudioBoardView
+     * @return string what changed since the board's status was set (` (board changed since status)`, ` (assets
+     *                changed since status)`: an asset file, a design system file), empty when nothing did
+     */
+    protected function formatStatusChanges(DesignStudioBoardView $designStudioBoardView): string
+    {
+        return ($designStudioBoardView->hasChangedSinceStatus ? ' (board changed since status)' : '')
+            . ($designStudioBoardView->hasDependenciesChangedSinceStatus ? ' (assets changed since status)' : '');
     }
 }

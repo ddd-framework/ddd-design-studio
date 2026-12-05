@@ -148,8 +148,8 @@ class DesignStudioComment extends Entity
 
     /**
      * @var string|null Dependencies hash of the board when the thread started (thread roots only): one hash over what
-     *      the delivered board pulled in (its asset files, DesignDirectoryBoard::$assetsHash); null = it pulled in
-     *      nothing, or the thread is older than this value
+     *      the delivered board pulled in (its asset files and design system files, DesignDirectoryBoard::$dependenciesHash);
+     *      null = it pulled in nothing, or the thread is older than this value
      */
     #[Length(max: 64)]
     #[DatabaseIndex(indexType: DatabaseIndex::TYPE_NONE)]

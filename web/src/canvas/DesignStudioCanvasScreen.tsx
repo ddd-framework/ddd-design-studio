@@ -56,7 +56,7 @@ import {
   type DesignReferenceInput,
 } from './designReference';
 import { boardNodeId, CanvasViewContext, type CanvasViewState, sectionNodeId } from './canvasView';
-import { buildThemeReference, splitThemeReference, type ThemeMode } from './designTheme';
+import { buildThemeReference, hasCanvasThemes, splitThemeReference, type ThemeMode } from './designTheme';
 import { type CanvasFitRequest, type CanvasTool, DesignCanvasFlow } from './DesignCanvasFlow';
 import { describeThumbnailRenderState, OPEN_RENDER_STATUSES, shouldFileRenderRequestAutomatically } from './thumbnailRenderState';
 
@@ -349,12 +349,16 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const overview = overviewData?.designStudioOverview;
   const projectSummary = overview?.projects?.elements?.find(project => project.projectKey === projectKey);
   const canvasSummary = projectSummary?.canvases?.elements?.find(item => item.canvasKey === canvasKey);
-  const hasThemes = Boolean(overview?.hasThemes);
+  // the canvas' design system may bring theme files of its own: known once the canvas is loaded
+  const [loadedCanvasHasThemes, setLoadedCanvasHasThemes] = useState(false);
+  const hasThemes = hasCanvasThemes(overview?.hasThemes, loadedCanvasHasThemes);
+  // the themes of this canvas: the application's, then the theme files of its design system
+  const themesQueryArgument = useMemo(() => ({ projectKey, canvasKey }), [projectKey, canvasKey]);
   const {
     data: themesData,
     isLoading: isLoadingThemes,
     isError: isThemesError,
-  } = api.useThemesQuery({}, { skip: !hasThemes });
+  } = api.useThemesQuery(themesQueryArgument, { skip: !hasThemes });
   const themes = useMemo(() => themesData?.designThemes.elements ?? [], [themesData]);
 
   // The look: the canvas' reference theme by default (no `theme` parameter: the backend picks it; without a reference
@@ -412,6 +416,9 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const currentCanvas = currentCanvasData?.designStudioCanvasView;
   if (canvas && (canvas.referenceTheme ?? null) !== loadedReferenceTheme) {
     setLoadedReferenceTheme(canvas.referenceTheme ?? null);
+  }
+  if (canvas && Boolean(canvas.hasThemes) !== loadedCanvasHasThemes) {
+    setLoadedCanvasHasThemes(Boolean(canvas.hasThemes));
   }
   // the look the boards on screen are really in (the reference block and the deep links name it)
   const shownLook = useMemo(() => splitThemeReference(canvas?.themeReference), [canvas?.themeReference]);

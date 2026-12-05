@@ -20,7 +20,7 @@ class DesignStudioThumbnailRenderFailure extends ValueObject
     /** @var string|null DesignDirectoryBoard::getRenderTargetKey(): the board key, `<boardKey>@<deviceKey>` for a frame */
     public ?string $renderTargetKey = null;
 
-    /** @var string|null Version of the board that failed: `<contentHash>:<assetsHash>`; a new version is tried again */
+    /** @var string|null Version of the board that failed: `<contentHash>:<dependenciesHash>`; a new version is tried again */
     public ?string $boardVersion = null;
 
     /** @var string|null Why the picture is missing */
@@ -42,11 +42,12 @@ class DesignStudioThumbnailRenderFailure extends ValueObject
 
     /**
      * @param DesignDirectoryBoard $designDirectoryBoard
-     * @return string the version a failure is recorded for: content and asset files
+     * @return string the version a failure is recorded for: content and what the board pulls in (asset files, design
+     *                system files)
      */
     public static function computeBoardVersion(DesignDirectoryBoard $designDirectoryBoard): string
     {
-        return ($designDirectoryBoard->contentHash ?? '') . ':' . ($designDirectoryBoard->assetsHash ?? '');
+        return ($designDirectoryBoard->contentHash ?? '') . ':' . ($designDirectoryBoard->dependenciesHash ?? '');
     }
 
     /**

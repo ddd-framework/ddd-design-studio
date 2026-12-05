@@ -92,6 +92,9 @@ abstract class DesignStudioCommand extends Command
             if ($designStudioComment->isDecision ?? false) {
                 $flags[] = 'decision';
             }
+            if (($designStudioComment->themeReference ?? null) !== null) {
+                $flags[] = 'theme ' . $designStudioComment->themeReference;
+            }
             if (($designStudioComment->x ?? null) !== null) {
                 $flags[] = 'at ' . round((float)$designStudioComment->x) . ',' . round((float)($designStudioComment->y ?? 0));
                 $designStudioCommentViewport = $designStudioComment->getViewport();

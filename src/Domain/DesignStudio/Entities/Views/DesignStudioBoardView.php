@@ -43,8 +43,9 @@ class DesignStudioBoardView extends ValueObject
     public ?string $contentHash = null;
 
     /**
-     * @var string|null Dependencies hash of the board: one hash over what the delivered board pulls in (in this version
-     *      its asset files, equal to the `assetsHash` of `htmlUrl`); null = it pulls in nothing
+     * @var string|null Dependencies hash of the board: one hash over what the delivered board pulls in (its asset files
+     *      and, on a canvas with a design system, the system's stylesheets and the fonts and images they reference; what
+     *      the theme references is covered by the theme hash; equal to the `assetsHash` of `htmlUrl`); null = it pulls in nothing
      */
     public ?string $dependenciesHash = null;
 
@@ -54,13 +55,16 @@ class DesignStudioBoardView extends ValueObject
     /** @var bool The board file changed after the status was set */
     public bool $hasChangedSinceStatus = false;
 
-    /** @var bool What the board pulls in (its asset files) changed after the status was set */
+    /** @var bool What the board pulls in (its asset files, its design system files) changed after the status was set */
     public bool $hasDependenciesChangedSinceStatus = false;
 
     /** @var int Comment threads on the board that are not resolved */
     public int $openThreadCount = 0;
 
-    /** @var string|null URL of the board for the sandboxed iframe (carries the content token) */
+    /**
+     * @var string|null URL of the board for the sandboxed iframe (carries the content token). Its query parameter
+     *      `assetsHash` carries the board's dependencies hash (`$dependenciesHash`), not only the assets hash
+     */
     public ?string $htmlUrl = null;
 
     /** @var string|null URL of the thumbnail in the requested look, null when there is none (yet) */

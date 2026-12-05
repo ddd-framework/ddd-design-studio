@@ -21,8 +21,8 @@ use ImagickException;
 
 /**
  * Boards as files for use outside the studio: one board version of this checkout in one look as SVG, made by the
- * renderer service (job `vector`). Needs the renderer (config `DesignStudio.renderer`, renderer 1.2.0); nothing is
- * stored.
+ * renderer service (job `vector`; needs the renderer, config `DesignStudio.renderer`, renderer 1.2.0), or as the
+ * self-contained HTML the studio delivers (no renderer needed). Nothing is stored.
  */
 class DesignStudioBoardExportsService extends Service
 {
@@ -87,25 +87,79 @@ class DesignStudioBoardExportsService extends Service
         }
         /** @var DesignBoardAssetsService $designBoardAssetsService */
         $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
-        $themeStyle = $themeReference !== null ? $designThemeProviderService->getThemeStyleForReference($themeReference) : null;
-        if ($themeReference !== null && $themeStyle === null) {
-            throw new BadRequestException("Unknown theme $themeReference (app:design-studio:theme lists the themes)");
-        }
+        $themeStyle = $this->findThemeStyle($canvasDefinition, $themeReference);
         $renderTarget = $this->findRenderTarget($designDirectoryBoard, $frameDeviceKey);
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
         $argusDesignBoardVectorExport = $this->createVectorExport();
-        // the renderer loads nothing from the network: the asset files travel inside the board
-        $argusDesignBoardVectorExport->html = $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition);
+        // the renderer loads nothing from the network: the asset files (and the design system's files) travel inside the board
+        $argusDesignBoardVectorExport->html = $designSystemDeliveryService->applyDesignSystemToDocument(
+            $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition),
+            $canvasDefinition
+        );
         $argusDesignBoardVectorExport->width = max(1, $renderTarget->width);
         $argusDesignBoardVectorExport->height = max(1, $renderTarget->height);
         $argusDesignBoardVectorExport->fullPage = $renderTarget->frameDeviceKey !== null;
         $argusDesignBoardVectorExport->runsScripts = $renderTarget->runsScripts;
-        $argusDesignBoardVectorExport->themeStyle = $themeStyle ?? '';
-        $argusDesignBoardVectorExport->themeHash = DesignThemeProviderService::computeThemeHash($themeStyle);
+        $argusDesignBoardVectorExport->themeStyle = $designSystemDeliveryService->inlineThemeStyleForDocument($themeStyle, $canvasDefinition) ?? '';
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        $argusDesignBoardVectorExport->themeHash = $designCanvasThemesService->computeThemeHashForCanvas($canvasDefinition, $themeStyle);
         $argusDesignBoardVectorExport->region = $region;
         $argusDesignBoardVectorExport->export();
         return $argusDesignBoardVectorExport;
+    }
+
+    /**
+     * A board of this checkout as the studio delivers it, as one self-contained HTML file that needs nothing outside
+     * itself: without its scripts (unless its canvas runs board scripts), its asset files and the files of the canvas'
+     * design system as `data:` URIs, the theme first in `<head>`, the design system element after it. No renderer is
+     * needed.
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @param string|null $themeReference `<themeId>[:<mode>]`; null = the board as authored
+     * @return string the HTML document
+     * @throws BadRequestException the board cannot be read or the theme is unknown
+     */
+    public function exportBoardAsHtml(
+        DesignCanvasDefinition $canvasDefinition,
+        DesignDirectoryBoard $designDirectoryBoard,
+        ?string $themeReference
+    ): string {
+        /** @var DesignDirectoryReaderService $designDirectoryReaderService */
+        $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
+        $boardContent = $designDirectoryReaderService->readBoardContent($canvasDefinition, (string)$designDirectoryBoard->boardKey);
+        if ($boardContent === null) {
+            throw new BadRequestException("Board $designDirectoryBoard->boardKey cannot be read in this checkout");
+        }
+        /** @var DesignBoardAssetsService $designBoardAssetsService */
+        $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+        $themeStyle = $designSystemDeliveryService->inlineThemeStyleForDocument($this->findThemeStyle($canvasDefinition, $themeReference), $canvasDefinition);
+        $html = $canvasDefinition->runsBoardScripts ? $boardContent : DesignBoardContentService::removeScripts($boardContent);
+        $html = DesignBoardContentService::applyTheme($designBoardAssetsService->inlineAssetReferences($html, $canvasDefinition), $themeStyle);
+        return $designSystemDeliveryService->applyDesignSystemToDocument($html, $canvasDefinition, $themeStyle);
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string|null $themeReference
+     * @return string|null the theme style of the reference on the canvas (DesignCanvasThemesService), null without one
+     * @throws BadRequestException for a reference no theme of the canvas answers
+     */
+    protected function findThemeStyle(DesignCanvasDefinition $canvasDefinition, ?string $themeReference): ?string
+    {
+        if ($themeReference === null) {
+            return null;
+        }
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        $themeStyle = $designCanvasThemesService->getThemeStyleForCanvas($canvasDefinition, $themeReference);
+        if ($themeStyle === null) {
+            throw new BadRequestException("Unknown theme $themeReference (app:design-studio:theme lists the themes)");
+        }
+        return $themeStyle;
     }
 
     /**
@@ -157,17 +211,23 @@ class DesignStudioBoardExportsService extends Service
      * @param string|null $themeReference
      * @param string|null $frameDeviceKey
      * @param DesignBoardExportRegion|null $region
-     * @return string `<board>[-<theme>][-<device>][-<region>].svg`, only letters, digits, `-` and `_`
+     * @param string $extension file extension without the dot (`svg`, `html`)
+     * @return string `<board>[-<theme>][-<device>][-<region>].<extension>`, only letters, digits, `-` and `_`
      */
-    public static function buildFileName(string $boardKey, ?string $themeReference, ?string $frameDeviceKey, ?DesignBoardExportRegion $region): string
-    {
+    public static function buildFileName(
+        string $boardKey,
+        ?string $themeReference,
+        ?string $frameDeviceKey,
+        ?DesignBoardExportRegion $region,
+        string $extension = 'svg'
+    ): string {
         $parts = [(string)preg_replace('/(\.dc)?\.html$/', '', $boardKey)];
         foreach ([$themeReference, $frameDeviceKey, $region?->toRegionText()] as $part) {
             if ($part !== null && $part !== '') {
                 $parts[] = $part;
             }
         }
-        return trim((string)preg_replace('/[^A-Za-z0-9_-]+/', '-', implode('-', $parts)), '-') . '.svg';
+        return trim((string)preg_replace('/[^A-Za-z0-9_-]+/', '-', implode('-', $parts)), '-') . '.' . $extension;
     }
 
     /**

@@ -24,3 +24,10 @@ export const splitThemeReference = (themeReference: string | null | undefined): 
 /** `<themeId>` for light, `<themeId>:dark` for dark. */
 export const buildThemeReference = (themeId: string, mode: ThemeMode): string =>
   mode === 'dark' ? `${themeId}:dark` : themeId;
+
+/**
+ * Whether a canvas offers a theme switcher: the application's provider has themes (`hasThemes` of the overview), or
+ * the canvas' design system has theme files (`hasThemes` of the canvas view, known once the canvas is loaded).
+ */
+export const hasCanvasThemes = (overviewHasThemes: boolean | null | undefined, canvasHasThemes: boolean | null | undefined): boolean =>
+  Boolean(overviewHasThemes) || Boolean(canvasHasThemes);
