@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 **Components: drawn components and templates a board uses by name (`<design-component>`).**
 
