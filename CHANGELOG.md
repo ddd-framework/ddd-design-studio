@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.2
 
 **Renderer 1.3.1: a board with code components that fails says why, and its page has a real origin.**
 
