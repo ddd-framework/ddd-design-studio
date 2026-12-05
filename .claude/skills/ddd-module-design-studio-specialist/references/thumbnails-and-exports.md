@@ -91,8 +91,9 @@ in when the limit hit, `board ready after N s` or `board not ready`, then the se
 (theme 1 of 1) for 108.3 s, board ready after 9.1 s; phase: loading the document 0.4 s; pending: …`. All lists empty
 except `phases` and the board ready: the capture took the time, not the board. Renderer 1.3.4 makes lazy images and
 frames eager before a picture and bounds the wait for fonts and images at 15 s (a `loading="lazy"` image out of view
-held the job until the 504 before); what did not load in time is missing from the picture and named in `phases`. Pictures of 1.3.2 and 1.3.3 equal
-1.3.1's, so `rendererVersion` stays `design-board-renderer-1.3.1`. A runtime that builds URLs from
+held the job until the 504 before); what did not load in time is missing from the picture and named in `phases`
+(`14 images did not decode within 15 s`, `fonts did not load within 15 s`), for thumbnails and the vector export.
+Pictures of 1.3.2 to 1.3.4 equal 1.3.1's, so `rendererVersion` stays `design-board-renderer-1.3.1`. A runtime that builds URLs from
 `location.origin` needs renderer 1.3.1: it serves the board from `https://design-board.invalid/board.html`, an older
 renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invalid base URL"). An application that overrides
 `DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for

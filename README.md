@@ -985,7 +985,10 @@ else), and reads or writes nothing else of `window.parent`.
   busy for 2 s. From renderer 1.3.3 `diagnostics` also carries `phases`: the phase the job was in when the limit hit,
   whether the board had reached its ready mark, and the seconds of each finished phase (`taking the picture (theme 1
   of 1) for 108.3 s, board ready after 9.1 s`, `loading the document 0.4 s`, …), so a 504 says whether the board or
-  the capture took the time. `lastError` names the phase first, then the pending mounts (`HTTP 504 render did not
+  the capture took the time. From renderer 1.3.4 the wait for fonts and images before a picture makes lazy images and
+  frames eager and ends after 15 s; what is not ready then is missing from the picture and named in `phases`
+  (`14 images did not decode within 15 s`), so a `loading="lazy"` image out of view no longer holds the job until the
+  504. `lastError` names the phase first, then the pending mounts (`HTTP 504 render did not
   finish within 120 s (3 s of it queued) — phase: waiting for the ready mark for 116.4 s, board not ready; …;
   pending: Component "chart"; …`). The loader marks a settled mount point `data-design-mounted="settled"` (a started
   one keeps `""`). The renderer serves the document at `https://design-board.invalid/board.html` (page
