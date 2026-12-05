@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DDD\Tests\DesignStudio\Commands;
 
+use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\Common\Entities\Accounts\Account;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComment;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioCommentViewport;
@@ -251,7 +252,7 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
         $display = $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'html', '--theme' => 'ocean', '--out' => $outPath]);
 
         $html = (string)file_get_contents($outPath);
-        $this->assertStringStartsWith('<html><head><style data-design-theme>', $html);
+        $this->assertStringStartsWith('<html><head><meta http-equiv="Content-Security-Policy" content="' . DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY . '"><style data-design-theme>', $html);
         $this->assertStringContainsString('data:font/woff2;base64,' . base64_encode('font bytes'), $html);
         $this->assertStringContainsString('with design system app', $display);
         $this->expectExceptionMessage('--region applies to --format=svg only');

@@ -26,6 +26,9 @@ use ImagickException;
  */
 class DesignStudioBoardExportsService extends Service
 {
+    /** @var string CSP of an exported HTML file without board scripts: only what the file carries inline */
+    public const string EXPORT_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:";
+
     /** @var int Quality of the WebP the export compares its SVG with (as a site would serve the raster picture) */
     public const int COMPARISON_WEBP_QUALITY = 80;
 
@@ -139,7 +142,24 @@ class DesignStudioBoardExportsService extends Service
         $themeStyle = $designSystemDeliveryService->inlineThemeStyleForDocument($this->findThemeStyle($canvasDefinition, $themeReference), $canvasDefinition);
         $html = $canvasDefinition->runsBoardScripts ? $boardContent : DesignBoardContentService::removeScripts($boardContent);
         $html = DesignBoardContentService::applyTheme($designBoardAssetsService->inlineAssetReferences($html, $canvasDefinition), $themeStyle);
-        return $designSystemDeliveryService->applyDesignSystemToDocument($html, $canvasDefinition, $themeStyle);
+        $html = $designSystemDeliveryService->applyDesignSystemToDocument($html, $canvasDefinition, $themeStyle);
+        return $canvasDefinition->runsBoardScripts ? $html : static::addExportContentSecurityPolicy($html);
+    }
+
+    /**
+     * The exported file is opened outside the studio (from disk, without the board route's CSP header and sandbox):
+     * a `<meta>` CSP as the first element of `<head>` keeps inline handlers, `javascript:` URLs and every load from
+     * outside the file blocked, as the board route does. Not added on a canvas that runs board scripts.
+     * @param string $html
+     * @return string
+     */
+    public static function addExportContentSecurityPolicy(string $html): string
+    {
+        $metaElement = '<meta http-equiv="Content-Security-Policy" content="' . static::EXPORT_CONTENT_SECURITY_POLICY . '">';
+        if (preg_match('/<head\b[^>]*>/i', $html, $matches, PREG_OFFSET_CAPTURE)) {
+            return substr_replace($html, $metaElement, $matches[0][1] + strlen($matches[0][0]), 0);
+        }
+        return $metaElement . $html;
     }
 
     /**

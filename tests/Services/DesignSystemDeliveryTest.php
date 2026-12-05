@@ -331,7 +331,7 @@ class DesignSystemDeliveryTest extends DesignSystemTestCase
 
         $html = $designStudioBoardExportsService->exportBoardAsHtml($canvasDefinition, $designStudioBoardExportsService->findBoard($canvasDefinition, 'a.html'), 'ocean:dark');
 
-        $this->assertStringStartsWith('<html><head><style data-design-theme>:root{--accent:#000080}</style><style data-design-system>@layer design-tokens, design-system;', $html);
+        $this->assertStringStartsWith('<html><head><meta http-equiv="Content-Security-Policy" content="' . DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY . '"><style data-design-theme>:root{--accent:#000080}</style><style data-design-system>@layer design-tokens, design-system;', $html);
         $this->assertStringContainsString('src="data:image/webp;base64,' . base64_encode('photo bytes') . '"', $html);
         $this->assertStringContainsString('data:font/woff2;base64,', $html);
         $this->assertStringNotContainsString('<script>', $html, 'scripts are removed as on delivery');
@@ -348,9 +348,10 @@ class DesignSystemDeliveryTest extends DesignSystemTestCase
         $canvasDefinition = $this->createCanvasDefinition(null);
         $designDirectoryBoard = $designStudioBoardExportsService->findBoard($canvasDefinition, 'a.html');
 
-        $this->assertSame($boardContent, $designStudioBoardExportsService->exportBoardAsHtml($canvasDefinition, $designDirectoryBoard, null));
+        $this->assertSame(DesignStudioBoardExportsService::addExportContentSecurityPolicy($boardContent), $designStudioBoardExportsService->exportBoardAsHtml($canvasDefinition, $designDirectoryBoard, null));
+        $this->assertStringStartsWith('<html><head><meta http-equiv="Content-Security-Policy"', $designStudioBoardExportsService->exportBoardAsHtml($canvasDefinition, $designDirectoryBoard, null));
         $this->assertSame(
-            DesignBoardContentService::applyTheme($boardContent, static::BRAND_STYLE),
+            DesignStudioBoardExportsService::addExportContentSecurityPolicy(DesignBoardContentService::applyTheme($boardContent, static::BRAND_STYLE)),
             $designStudioBoardExportsService->exportBoardAsHtml($canvasDefinition, $designDirectoryBoard, 'brand')
         );
     }
