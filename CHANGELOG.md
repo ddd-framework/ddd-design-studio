@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.3
 
 **Renderer 1.3.2: a job that runs out of time says what it waited for.**
 
