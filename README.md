@@ -203,7 +203,11 @@ security:
 Snapshots and thumbnails go to the object store named in `config/app/DesignStudio/storage.php` (default store name
 `design-studio`). Configure that store in the framework's object storage, either in the application's
 `config/app/Common/ObjectStorage.php` or through `OBJECT_STORAGE_DESIGN_STUDIO_*` environment variables (credentials
-come from the environment only):
+come from the environment only). Any driver serves: the studio only writes, reads, deletes and checks objects
+(`BasicObjectStorage`), so an application driver with the narrow contract (a gateway without listing or signed
+addresses) works too. A runtime file kept for a commented state is streamed by a store with the full `ObjectStorage`
+contract; a narrow store gets it in one request, so the store's request size limit bounds the runtime files a
+commented state can keep (`runtimeFileMaximumBytes` allows 64 MiB):
 
 ```php
 // config/app/Common/ObjectStorage.php

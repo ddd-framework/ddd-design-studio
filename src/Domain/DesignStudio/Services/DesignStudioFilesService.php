@@ -13,6 +13,7 @@ use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemStateReference;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemThemeFiles;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
+use DDD\Infrastructure\ObjectStorage\BasicObjectStorage;
 use DDD\Infrastructure\ObjectStorage\ObjectStorage;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\ObjectStorageService;
@@ -31,6 +32,10 @@ use ImagickException;
  * theme hash), the design system files of such a state (stored like asset files, with a manifest per design system
  * state and a reference per dependencies hash) and rendered thumbnails. Without a configured store nothing is kept and
  * reads answer null.
+ *
+ * The studio only writes, reads, deletes and checks objects, so every store of the framework serves it, also one
+ * whose driver implements only {@see BasicObjectStorage} (a gateway without listing or signed addresses). A file of a
+ * runtime is streamed where the store offers it ({@see ObjectStorage}) and passes through memory otherwise.
  */
 class DesignStudioFilesService extends Service
 {
@@ -135,14 +140,23 @@ class DesignStudioFilesService extends Service
             return false;
         }
         $objectKey = $this->getRuntimeSnapshotObjectKey($sha256);
-        if (!$objectStorage->objectExists($objectKey)) {
-            $objectStorage->putObjectFromFile($objectKey, $absoluteFilePath, $mediaType);
+        if ($objectStorage->objectExists($objectKey)) {
+            return true;
         }
+        if ($objectStorage instanceof ObjectStorage) {
+            $objectStorage->putObjectFromFile($objectKey, $absoluteFilePath, $mediaType);
+            return true;
+        }
+        $fileContent = @file_get_contents($absoluteFilePath);
+        if ($fileContent === false) {
+            throw new InternalErrorException(sprintf('Design studio: the runtime file "%s" could not be read', $absoluteFilePath));
+        }
+        $objectStorage->putObject($objectKey, $fileContent, $mediaType);
         return true;
     }
 
     /**
-     * Writes a kept runtime file into a local file (streamed by the store).
+     * Writes a kept runtime file into a local file (streamed where the store offers it).
      * @param string $sha256
      * @param string $targetFilePath
      * @return bool false when it was not kept or no store is configured
@@ -154,7 +168,18 @@ class DesignStudioFilesService extends Service
         if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $sha256)) {
             return false;
         }
-        return $objectStorage->saveObjectToFile($this->getRuntimeSnapshotObjectKey($sha256), $targetFilePath);
+        $objectKey = $this->getRuntimeSnapshotObjectKey($sha256);
+        if ($objectStorage instanceof ObjectStorage) {
+            return $objectStorage->saveObjectToFile($objectKey, $targetFilePath);
+        }
+        $fileContent = $objectStorage->getObjectContent($objectKey);
+        if ($fileContent === null) {
+            return false;
+        }
+        if (@file_put_contents($targetFilePath, $fileContent) === false) {
+            throw new InternalErrorException(sprintf('Design studio: the runtime file "%s" could not be written', $targetFilePath));
+        }
+        return true;
     }
 
     /**
@@ -762,14 +787,14 @@ class DesignStudioFilesService extends Service
     }
 
     /**
-     * @return ObjectStorage|null null when the store is not configured
+     * @return BasicObjectStorage|null null when the store is not configured
      * @throws InternalErrorException
      */
-    protected function getObjectStorage(): ?ObjectStorage
+    protected function getObjectStorage(): ?BasicObjectStorage
     {
         /** @var ObjectStorageService $objectStorageService */
         $objectStorageService = DDDService::instance()->getService(ObjectStorageService::class);
-        return $objectStorageService->getObjectStorage((string)(Config::get('DesignStudio.storage.store') ?? static::DEFAULT_STORE_NAME));
+        return $objectStorageService->getBasicObjectStorage((string)(Config::get('DesignStudio.storage.store') ?? static::DEFAULT_STORE_NAME));
     }
 
     /**
@@ -777,10 +802,10 @@ class DesignStudioFilesService extends Service
      * the store of everything else. A store name of its own lets the thumbnails use a short timeout with retries
      * (`timeoutSeconds: 5`, `maxRetries: 3` of the framework's object storage) — a hanging upload is retried quickly and
      * fails one picture in bounded time — while snapshots keep the defaults. Point it at the same bucket to keep the thumbnails stored before.
-     * @return ObjectStorage|null null when the store is not configured
+     * @return BasicObjectStorage|null null when the store is not configured
      * @throws InternalErrorException
      */
-    protected function getThumbnailObjectStorage(): ?ObjectStorage
+    protected function getThumbnailObjectStorage(): ?BasicObjectStorage
     {
         $thumbnailStoreName = Config::get('DesignStudio.storage.thumbnailStore') ?? static::DEFAULT_THUMBNAIL_STORE_NAME;
         if ($thumbnailStoreName === null || trim((string)$thumbnailStoreName) === '') {
@@ -788,6 +813,6 @@ class DesignStudioFilesService extends Service
         }
         /** @var ObjectStorageService $objectStorageService */
         $objectStorageService = DDDService::instance()->getService(ObjectStorageService::class);
-        return $objectStorageService->getObjectStorage((string)$thumbnailStoreName);
+        return $objectStorageService->getBasicObjectStorage((string)$thumbnailStoreName);
     }
 }

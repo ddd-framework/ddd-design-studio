@@ -100,7 +100,8 @@ The directory says what exists; the database stores only what people said.
    ```
 
 7. Configure the object store named in `DesignStudio.storage.store` (default `design-studio`): a `stores` entry in
-   `config/app/Common/ObjectStorage.php` or `OBJECT_STORAGE_DESIGN_STUDIO_*` environment variables.
+   `config/app/Common/ObjectStorage.php` or `OBJECT_STORAGE_DESIGN_STUDIO_*` environment variables. Any driver
+   serves, also one with the narrow `BasicObjectStorage` contract (runtime files then pass in one request each).
 8. Verify: `php bin/console app:design-studio:show` lists the projects with their board counts.
 
 ## Frontend

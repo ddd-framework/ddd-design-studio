@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the studio works with an object store whose driver has the narrow contract.** Snapshots, thumbnails and
+  kept runtime files went through `ObjectStorageService::getObjectStorage()`, which refuses a driver that implements
+  only `BasicObjectStorage` (put, get, delete, exists), so nothing could be stored. `DesignStudioFilesService::getObjectStorage()`
+  and `getThumbnailObjectStorage()` now return `?BasicObjectStorage` (`getBasicObjectStorage()`); a runtime file is
+  streamed where the store is an `ObjectStorage` and passes through memory otherwise (one request: the store's
+  request size bounds it). An override of the two methods may keep returning `?ObjectStorage`.
+- **Requires `mgamadeus/ddd` ^3.46.0** (`BasicObjectStorage`, `getBasicObjectStorage()`; was ^3.40.1).
+
 ## 0.12.0
 
 **Components: drawn components and templates a board uses by name (`<design-component>`).**
