@@ -1109,7 +1109,7 @@ account must pass the access policy. Boards are the files of the checkout the co
 | `app:design-studio:theme` | `[theme]` | `--search=<text>` | without argument: lists the themes of the provider; with a theme reference: prints its `<style>` element (theme files of design systems are not listed here) |
 | `app:design-studio:thumbnails` | `project canvas` | `--theme=<reference>`, `--render` | reports how many pictures (fixed boards and device frames of responsive boards) have a thumbnail in the look and the newest render request with its failed pictures; warns when the theme provider answers a different style on each call; `--render` files a request for the missing ones |
 | `app:design-studio:export` | `project canvas board` | `--format=svg\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=html` writes the delivered board (components expanded) as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused) |
-| `app:design-studio:prune` | — | `--dryRun` | deletes expired threads (or reports them) and lists the ones expiring soon |
+| `app:design-studio:prune` | — | `--dryRun` | deletes expired comment threads (or reports them) and lists the ones expiring soon; thumbnails: `app:design-studio:prune-thumbnails` |
 | `app:design-studio:prune-thumbnails` | — | `--delete`, `--graceDays=<days>` (default `7`), `--project=<key>`, `-v` | reports the thumbnails nothing shows any more (kept / prunable by reason with the bytes of their full pictures / skipped by the grace period); `--delete` deletes their pictures and rows; `-v` lists each key with its reason and status. Exit code 1 when a delete failed. See "Pruning thumbnails" |
 
 Examples:
@@ -1228,7 +1228,8 @@ prune runs without account rights.
 
 **Thumbnails.** A thumbnail belongs to a board version in a look: its key is the SHA-256 of content hash, theme hash and
 renderer version. A changed board, changed theme CSS or a new renderer version simply has no thumbnail yet; nothing is
-invalidated. Thumbnail rows can be deleted at any time and are rendered again on demand.
+invalidated. Thumbnail rows can be deleted at any time and are rendered again on demand; the old ones stay until
+`app:design-studio:prune-thumbnails` deletes them ("Pruning thumbnails").
 
 ### Pruning thumbnails
 
