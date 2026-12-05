@@ -69,8 +69,8 @@ Response (Argus batch envelope):
 
 Errors: `{ "status": <code>, "error": "<message>" }` with the same HTTP status (400 invalid body, 401, 404 unknown job,
 409 missing runtime files, 413, 429, 500, 503 runtime not ready / components failed — with `diagnostics` since 1.3.1,
-see "Ready wait and the two failures" —, 504 — with `diagnostics` and `pendingMounts` since 1.3.2, see "A job that
-runs out of time"). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
+see "Ready wait and the two failures" —, 504 — with `diagnostics` and `pendingMounts` since 1.3.2, `phases` since
+1.3.3, see "A job that runs out of time"). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
 stay as they are). The reduced thumbnail is derived by the studio from `full`.
 
 ### `POST /designBoardRenderer/vector`
@@ -258,8 +258,8 @@ mark …, board not ready` means the board never finished.
 
 Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
 treats it as "try again later"; the picture's `lastError` names `phase: …` (studio released with 1.3.3) and
-`pending: …` (1.3.2) first. The pictures of 1.3.2 and 1.3.3 are the same as 1.3.1's, so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no
-thumbnail is rendered anew for these updates).
+`pending: …` (1.3.2) first. The pictures of 1.3.2 and 1.3.3 are the same as 1.3.1's, so the studio keeps
+`rendererVersion` `design-board-renderer-1.3.1` (no thumbnail is rendered anew for these updates).
 
 ### Page origin
 
@@ -293,7 +293,8 @@ A copy that stays on contract 1 keeps working for boards without code components
 To get both, take over `renderer.js` and `app.js` of 1.3.1 and bump `rendererVersion`. A copy before 1.3.2 answers a
 timed-out job `504 aborted` without `diagnostics`; for the pending mount points take over `renderer.js` and `app.js`
 of 1.3.2 and the loader of the same studio version (it writes `data-design-mounted="settled"`; no `rendererVersion`
-bump, the pictures are the same).
+bump, the pictures are the same). For `phases` take over `renderer.js` of 1.3.3 (no `rendererVersion` bump either); a
+copy without it answers the `504` without `phases`, and `lastError` reads as with 1.3.2.
 
 ## Environment
 

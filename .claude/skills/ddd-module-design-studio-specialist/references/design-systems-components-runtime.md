@@ -122,7 +122,8 @@ code components".
   fails such pictures at once with "renderer too old for boards with a runtime". "components failed: N" and
   "runtime not ready after N s" are failed tries with that reason; from renderer 1.3.1 the picture's `lastError` adds the
   first lines of the renderer's `diagnostics` (page errors, marked boxes, blocked requests); a job past the
-  renderer's 120 s limit (`504`, renderer 1.3.2) also names the mount points still pending. The renderer page has the
+  renderer's 120 s limit (`504`, renderer 1.3.2) also names the mount points still pending, and from renderer 1.3.3
+  first the phase it was in and whether the board was ready (`phase: …`; thumbnails-and-exports.md). The renderer page has the
   origin `https://design-board.invalid` (1.3.1; before it `about:blank`, where `new URL(path, location.origin)` throws).
   The HTML export inlines the runtime (refused above
   `htmlExportRuntimeMaximumBytes`, 40 MiB).
