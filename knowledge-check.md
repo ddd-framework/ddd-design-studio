@@ -1,61 +1,84 @@
-# Knowledge check 0.12.3
+# Knowledge check 0.12.4
 
-Version: 0.12.3
-Since: v0.12.2
+Version: 0.12.4
+Since: v0.12.3
 
 ## Changelog entries
 
-- **Added: `diagnostics` in the renderer's `504`** (`render did not finish within 120 s (<n> s of it queued)` /
-  `no render slot within 120 s`, `pendingMounts`, `lastError` names `pending: …` first via
-  `DesignRendererAnswer::DIAGNOSTICS_LABELS`). — renderer/README.md "A job that runs out of time (`504`)" and the error
-  list of `POST /designBoardRenderer/thumbnails`; README.md "Thumbnails and SVG export (renderer contract 2)";
-  references/thumbnails-and-exports.md; references/design-systems-components-runtime.md; SKILL.md troubleshooting row
-  "HTTP 504 render did not finish within 120 s".
-- **Changed: the loader marks a settled mount point `data-design-mounted="settled"`** (loader hash changes, computed
-  by the studio). — README.md "Thumbnails and SVG export (renderer contract 2)"; renderer/README.md "A job that runs
-  out of time" and the section for an application's own copy of the renderer.
-- **Changed: the canvas keeps a runtime board's thumbnail until the board is ready** (loader posts
-  `{ type: "design-studio-board-ready", state }` to the embedding page; fallback 120 s). — README.md "Mount points and
-  the loader" and "Thumbnail until ready"; web/README.md (live runtime boards: `useBoardFrameReady`,
-  `boardFrameReady.ts`, `BOARD_READY_FALLBACK_MILLISECONDS`); references/design-systems-components-runtime.md.
-- **Not changed: `rendererVersion` stays `design-board-renderer-1.3.1`.** — README.md config table (default);
-  renderer/README.md "A job that runs out of time"; references/thumbnails-and-exports.md.
-- **Documented: no frames inside a board.** — README.md "What a board with a code component gets";
-  references/design-systems-components-runtime.md.
+- **Added: the console command `app:design-studio:prune-thumbnails`** (report only by default; `--delete`,
+  `--graceDays=<days>` default 7, `--project=<key>`, `-v` lists the keys; exit code 1 when a delete failed). —
+  README.md command table and "Pruning thumbnails"; SKILL.md (section after "Request thumbnails / export", description
+  names `prune-thumbnails` and "pruning thumbnails" / "old thumbnails piling up"); references/thumbnails-and-exports.md
+  "Prune old thumbnails". The command table now says `app:design-studio:prune` is for comment threads only and points
+  to the new command (kept separate on purpose).
+- **The rule** (a row is kept when a current picture of any configured canvas with the row's own theme hash reproduces
+  its key through `DesignStudioThumbnailsService::computeThumbnailKey()`, and the theme hash is offered, union over all
+  canvases; reasons; a canvas missing from the checkout stops the prune; rows stored after the start are skipped;
+  `--project` limits only the candidates). — README.md "Pruning thumbnails" › "The rule." and "Guards."; AGENTS.md
+  "Thumbnail prune" invariant (any new key input must reach `DesignStudioThumbnailKeySource` and `buildLiveState()` in
+  the same change); references/thumbnails-and-exports.md "Kept" / "Guards".
+- **Grace period** (default 7 days from the store's object age; a store with the narrow `BasicObjectStorage` contract
+  answers no age: its rows are "age unknown" and left alone unless `--graceDays=0`; no creation-time column). —
+  README.md "Guards." (`DesignStudioThumbnailPruneService::DEFAULT_GRACE_DAYS`,
+  `DesignStudioFilesService::findThumbnailLastModified()`, "The row itself has no creation time"); SKILL.md section
+  and troubleshooting row "Thumbnail store keeps growing; prune-thumbnails reports only age unknown";
+  references/thumbnails-and-exports.md "Guards".
+- **Deleting** (previews, small copy, full picture, then the row; a failed object delete keeps the row, reported, the
+  next run deletes the rest). — README.md "Deleting" (`deleteThumbnailWithPictures()`, `deleteThumbnailObjects()`);
+  AGENTS.md invariant; references/thumbnails-and-exports.md "Deleting".
+- **New symbols** (`DesignStudioThumbnailPruneService` with `pruneThumbnails()`, `findPruneReason()`,
+  `buildLiveState()`; the value objects under `Entities/Thumbnails/Pruning/`; new methods of
+  `DesignStudioThumbnailsService`, `DesignStudioFilesService`, `DesignDirectoryReaderService`). — AGENTS.md folder tree,
+  entity table and service table (all methods listed); README.md "Pruning thumbnails".
+- **No schema change, no new dependency, no config key.** — README.md "Pruning thumbnails" names no config key; the
+  config table is unchanged.
 
 ## New symbols
 
-None: no public PHP symbol is new since v0.12.2 (`pendingMounts` is a new key of the existing
-`DesignRendererAnswer::DIAGNOSTICS_LABELS`). The web canvas adds internal modules `useBoardFrameReady` /
-`boardFrameReady.ts` (not exported by the package), named in web/README.md.
+| Symbol | Declared in | Knowledge |
+|---|---|---|
+| `DesignStudioThumbnailKeySource` | src/Domain/DesignStudio/Entities/Thumbnails/Pruning/DesignStudioThumbnailKeySource.php | AGENTS.md, README.md |
+| `DesignStudioThumbnailKeySources` | src/Domain/DesignStudio/Entities/Thumbnails/Pruning/DesignStudioThumbnailKeySources.php | AGENTS.md |
+| `DesignStudioThumbnailLiveState` | src/Domain/DesignStudio/Entities/Thumbnails/Pruning/DesignStudioThumbnailLiveState.php | AGENTS.md, README.md |
+| `DesignStudioThumbnailPruneCandidate` | src/Domain/DesignStudio/Entities/Thumbnails/Pruning/DesignStudioThumbnailPruneCandidate.php | AGENTS.md |
+| `DesignStudioThumbnailPruneCandidates` | src/Domain/DesignStudio/Entities/Thumbnails/Pruning/DesignStudioThumbnailPruneCandidates.php | AGENTS.md |
+| `DesignStudioThumbnailPruneReport` | src/Domain/DesignStudio/Entities/Thumbnails/Pruning/DesignStudioThumbnailPruneReport.php | AGENTS.md |
+| `DesignStudioThumbnailPruneService` | src/Domain/DesignStudio/Services/DesignStudioThumbnailPruneService.php | AGENTS.md, README.md |
+
+New methods on existing services (`findMaximumThumbnailId()`, `findThumbnailsAfterId()`, `deleteThumbnailWithPictures()`,
+`getThumbnailObjectKey()`, `getSmallThumbnailObjectKey()`, `hasThumbnailStore()`, `deleteThumbnailObjects()`,
+`findThumbnailLastModified()`, `isCanvasInCheckout()`) are named in the AGENTS.md service table; the protected seam
+`deleteThumbnailRow()` in the changelog.
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-- Checked by: a session that did not build the change; read `git diff v0.12.2..HEAD` (renderer app.js / renderer.js,
-  loader, DesignRendererAnswer, the renderer client, web canvas files, tests) and README.md, renderer/README.md,
-  web/README.md, SKILL.md and its references; grepped for `window.parent`, `postMessage`, `504`, `aborted`,
-  `data-design-mounted`, `frame-src`, `1.3.1` / `1.3.2`.
-- Skills new or updated, their `description` triggers: no new skill. SKILL.md gains a troubleshooting row for
-  `HTTP 504 render did not finish within 120 s`; the description names "a 504" beside "components failed" (1010
-  characters, no '#').
-- References and READMEs updated: renderer/README.md (the `504` in the thumbnails error list points to the new section;
-  the own-copy section says what a copy before 1.3.2 answers and what to take over); web/README.md (thumbnail stays in
-  front of a live runtime board until the loader's message or 120 s).
-- Stale knowledge removed (renamed or removed symbols, contradictions, packages that link here): "The loader never
-  touches `window.parent`" was already replaced in README.md by the change; the remaining `window.parent` statements
-  (README.md runtime contract, reference) are about components and still hold. renderer/README.md listed `504` without
-  diagnostics; fixed.
-- Findings: `renderer/package.json` still says `1.3.1` while the changelog announces renderer 1.3.2 — bump it with the
-  release (version field, not changed in this pass).
+- Checked by: a session that did not build the change; read `git diff v0.12.3..HEAD` (command, prune service, value
+  objects, the new service methods, tests) and README.md, AGENTS.md, SKILL.md, references/thumbnails-and-exports.md;
+  grepped for "never pruned", "prune is announced", "nothing is invalidated", `design-studio:prune`, `keepAllThemes`,
+  confirmation flags and creation time. Verified against the code: `DEFAULT_GRACE_DAYS = 7`, options `--delete`,
+  `--graceDays`, `--project` (no switch to keep all themes, no confirmation flag), `REASON_*` and `STATUS_*` including
+  `AGE_UNKNOWN`; every method the changelog names exists.
+- Skills new or updated, their `description` triggers: no new skill. `ddd-module-design-studio-specialist` gains the
+  prune section and a troubleshooting row; the description names `prune-thumbnails`, "requesting or pruning thumbnails"
+  and "old thumbnails piling up" (1014 characters, no '#').
+- References and READMEs updated: references/thumbnails-and-exports.md "Prune old thumbnails"; README.md command table
+  and "Pruning thumbnails". In this pass: the command table row of `app:design-studio:prune` says comment threads and
+  points to `prune-thumbnails`; the "Thumbnails." paragraph says the old ones stay until `prune-thumbnails`; the
+  AGENTS.md entity table spells out `DesignStudioThumbnailKeySources` and `DesignStudioThumbnailPruneCandidates`
+  (were only named as `…(s)`, which the gate does not match).
+- Stale knowledge removed (renamed or removed symbols, contradictions, packages that link here): the open point
+  "thumbnails and snapshots are never pruned; their prune is announced" is done and removed. "Nothing is invalidated"
+  (AGENTS.md thumbnail key, README.md, SKILL.md) still holds: the prune is a separate command, keys are not
+  invalidated. No other statement says thumbnails are never deleted. No renamed or removed symbol.
+- Findings: SKILL.md `metadata.version` still says `0.12.3` — bump with the release (version field, not changed here).
 - Trigger questions (1–2 per feature, a fresh session picks the right skill):
-  1. "Thumbnails of a board with code components fail with HTTP 504 render did not finish within 120 s, what was it
-     waiting for?" → `ddd-module-design-studio-specialist` (troubleshooting row; `pending:` in `lastError`).
-  2. "Live boards with our component runtime show a loading spinner for a minute on the canvas, can the thumbnail stay
-     until it is ready?" → `ddd-module-design-studio-specialist` (reference design-systems-components-runtime: the
-     canvas keeps the thumbnail until `design-studio-board-ready`).
-  3. "Our chart component renders into its own blob: iframe and the board shows an empty frame" →
-     `ddd-module-design-studio-specialist` (no frames inside a board, deliberate; draw in the board's document).
+  1. "The design studio's thumbnail bucket keeps growing with old board versions, how do I clean it up safely?" →
+     `ddd-module-design-studio-specialist` (`app:design-studio:prune-thumbnails`, report first, then `--delete`).
+  2. "prune-thumbnails reports every prunable row as age unknown and deletes nothing" →
+     `ddd-module-design-studio-specialist` (troubleshooting row: narrow store contract, `--graceDays=0` when no other
+     checkout renders into the same database).
 
 ## Open points
 
-- Thumbnails and snapshots are never pruned (`app:design-studio:prune` deletes idle comment threads only); their prune is announced as a diff by the application session.
+- Snapshots of commented versions (`snapshots/…`) and objects without a row are out of the thumbnail prune's scope by
+  design (README.md "Out of scope").

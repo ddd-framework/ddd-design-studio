@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.4
 
 **Pruning thumbnails: `app:design-studio:prune-thumbnails`.**
 
