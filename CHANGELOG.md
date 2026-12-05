@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.1
 
 - **Fixed: the studio works with an object store whose driver has the narrow contract.** Snapshots, thumbnails and
   kept runtime files went through `ObjectStorageService::getObjectStorage()`, which refuses a driver that implements

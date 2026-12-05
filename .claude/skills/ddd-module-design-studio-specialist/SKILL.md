@@ -3,7 +3,7 @@ name: ddd-module-design-studio-specialist
 description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards). Covers canvas.json, board versions, assets images, design systems (shared styles, fonts, theme files, drawn and code components, the runtime), board scripts, responsive boards, the site view, config files, controller traits, content routes, commented states, object storage, renderer and worker, access policy, themes, board codes (APP ONB-W2), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, export, prune. Use when installing the studio, adding a canvas, adding photos to boards, running board JavaScript, marking a board responsive, the site view, answering comments as an agent, setting a status, requesting thumbnails, exporting as SVG or HTML, composing boards from components, showing app components in boards, sharing styles via a design system, or debugging an empty canvas, a missing board or image, a stale theme, No handler for message, missing thumbnails or a 404 on board content."
 metadata:
   author: mgamadeus
-  version: "0.12.0"
+  version: "0.12.1"
   module: mgamadeus/ddd-design-studio
 ---
 
