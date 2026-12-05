@@ -69,7 +69,8 @@ Response (Argus batch envelope):
 
 Errors: `{ "status": <code>, "error": "<message>" }` with the same HTTP status (400 invalid body, 401, 404 unknown job,
 409 missing runtime files, 413, 429, 500, 503 runtime not ready / components failed — with `diagnostics` since 1.3.1,
-see "Ready wait and the two failures" —, 504). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
+see "Ready wait and the two failures" —, 504 — with `diagnostics` and `pendingMounts` since 1.3.2, see "A job that
+runs out of time"). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
 stay as they are). The reduced thumbnail is derived by the studio from `full`.
 
 ### `POST /designBoardRenderer/vector`
@@ -273,7 +274,10 @@ components:
 A copy that stays on contract 1 keeps working for boards without code components. A copy of contract 2 from before
 1.3.1 keeps working with a newer studio: it answers without `diagnostics` (the picture's `lastError` then holds the
 `error` alone) and serves the board from `about:blank`, where a runtime that builds URLs from `location.origin` fails.
-To get both, take over `renderer.js` and `app.js` of 1.3.1 and bump `rendererVersion`.
+To get both, take over `renderer.js` and `app.js` of 1.3.1 and bump `rendererVersion`. A copy before 1.3.2 answers a
+timed-out job `504 aborted` without `diagnostics`; for the pending mount points take over `renderer.js` and `app.js`
+of 1.3.2 and the loader of the same studio version (it writes `data-design-mounted="settled"`; no `rendererVersion`
+bump, the pictures are the same).
 
 ## Environment
 

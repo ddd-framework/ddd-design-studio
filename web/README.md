@@ -95,7 +95,11 @@ A board view with `usesRuntime` (a board with a code component: it runs its desi
 loader) gets `sandbox="allow-scripts"` (never `allow-same-origin`, `boardSandbox()` in `canvas/BoardNode.tsx`), also in
 the focus view and the frames of a responsive board. Of the live iframes (`MAX_LIVE_BOARDS`, 6) at most
 `MAX_LIVE_RUNTIME_BOARDS` (3, in `canvas/boardDetail.ts`; a first value, to be measured) may be boards with a runtime;
-a further one keeps its thumbnail and a nearer board without a runtime takes the place.
+a further one keeps its thumbnail and a nearer board without a runtime takes the place. A live runtime board with a
+thumbnail renders its frame underneath and keeps the thumbnail in front until the loader in that frame posts
+`{ type: 'design-studio-board-ready', state }` (`useBoardFrameReady` in `canvas/useBoardFrameReady.ts`, the message
+check in `canvas/boardFrameReady.ts`), or `BOARD_READY_FALLBACK_MILLISECONDS` (120 s) after the frame loaded; a board
+without a thumbnail shows its frame at once.
 
 | Hook | Request (below `apiPrefix`) |
 |---|---|
