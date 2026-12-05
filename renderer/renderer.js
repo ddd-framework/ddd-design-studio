@@ -257,6 +257,83 @@ const collectDiagnostics = async (page, observed) => {
   return { mountErrors, pageErrors: [...observed.pageErrors], failedRequests: [...observed.failedRequests] };
 };
 
+/**
+ * Runs IN THE PAGE (page.evaluate): the mount points the loader started and that have not settled
+ * (`data-design-mounted=""`; a settled one carries `settled`) as `Component "<name>"`; when the loader started none
+ * although the board has mount points, one entry `loader not started: <count> mount points` (the runtime script was
+ * still loading or never ran). Uses nothing outside its argument.
+ */
+const readPendingMountsInPage = maximumEntries => {
+  const mountPoints = document.querySelectorAll('div[data-design-component]');
+  const pending = Array.prototype.filter.call(mountPoints, element => element.getAttribute('data-design-mounted') === '');
+  const started = Array.prototype.some.call(mountPoints, element => element.hasAttribute('data-design-mounted'));
+  if (!started && mountPoints.length > 0) return [`loader not started: ${mountPoints.length} mount points`];
+  return pending.slice(0, maximumEntries).map(element => `Component "${element.getAttribute('data-design-component') || ''}"`);
+};
+
+/** Longest time the diagnostics of a timed-out job may take (a page whose main thread is busy may never answer). */
+const TIMED_OUT_DIAGNOSTICS_MILLISECONDS = 2_000;
+
+/**
+ * The diagnostics of a runtime job that ran out of time (the request's limit, HTTP 504): those of a failed job and the
+ * mount points still pending (`pendingMounts`, readPendingMountsInPage). A page that does not answer within
+ * TIMED_OUT_DIAGNOSTICS_MILLISECONDS gives `pendingMounts: ['page did not answer']` and no boxes.
+ * @returns {Promise<{mountErrors: string[], pageErrors: string[], failedRequests: string[], pendingMounts: string[]}>}
+ */
+const collectTimedOutDiagnostics = async (page, observed) => {
+  let timer = null;
+  const unanswered = Symbol('unanswered');
+  const limit = new Promise(resolve => {
+    timer = setTimeout(() => resolve(unanswered), TIMED_OUT_DIAGNOSTICS_MILLISECONDS);
+  });
+  try {
+    const read = Promise.all([
+      collectDiagnostics(page, observed),
+      page.evaluate(readPendingMountsInPage, DIAGNOSTICS_MAXIMUM_ENTRIES).catch(() => []),
+    ]);
+    const answer = await Promise.race([read, limit]);
+    if (answer === unanswered) {
+      return { mountErrors: [], pageErrors: [...observed.pageErrors], failedRequests: [...observed.failedRequests], pendingMounts: ['page did not answer'] };
+    }
+    const [diagnostics, pendingMountTexts] = answer;
+    const pendingMounts = [];
+    for (const text of Array.isArray(pendingMountTexts) ? pendingMountTexts : []) addDiagnosticsEntry(pendingMounts, text);
+    return { ...diagnostics, pendingMounts };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * Watches a job's signal: on abort (the request's time limit) the diagnostics of a runtime job are read from the page
+ * that is still open, then the context closes; without a page (not yet created, or no runtime job) it closes at once.
+ * `diagnostics()` resolves with them (null when there are none) for the job's catch.
+ */
+const watchAbort = (signal, context, getPageAndObserved) => {
+  let diagnosticsPromise = null;
+  const listener = () => {
+    const { page, observed } = getPageAndObserved();
+    diagnosticsPromise = page && observed ? collectTimedOutDiagnostics(page, observed).catch(() => null) : Promise.resolve(null);
+    diagnosticsPromise.finally(() => context.close().catch(() => {}));
+  };
+  signal?.addEventListener('abort', listener, { once: true });
+  return {
+    diagnostics: () => diagnosticsPromise,
+    stop: () => signal?.removeEventListener('abort', listener),
+  };
+};
+
+/** A job's error with the diagnostics of a timed-out job attached when it ran out of time, else attachDiagnostics(). */
+const attachJobDiagnostics = async (error, page, observed, abortWatch) => {
+  const timedOutDiagnostics = abortWatch.diagnostics();
+  if (timedOutDiagnostics) {
+    const diagnostics = await timedOutDiagnostics;
+    if (diagnostics) error.diagnostics = diagnostics;
+    return error;
+  }
+  return attachDiagnostics(error, page, observed);
+};
+
 /** Attaches the diagnostics to a RenderFailure of a runtime job (other errors pass unchanged); returns the error. */
 const attachDiagnostics = async (error, page, observed) => {
   if (error instanceof RenderFailure && page && observed) error.diagnostics = await collectDiagnostics(page, observed);
@@ -398,10 +475,9 @@ const renderBoardThemes = async (browser, job, options = {}) => {
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
   // a new context per job: storage, cookies and cache of one job are never seen by the next
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
-  const abortListener = () => context.close().catch(() => {});
-  options.signal?.addEventListener('abort', abortListener, { once: true });
   let page = null;
   let observed = null;
+  const abortWatch = watchAbort(options.signal, context, () => ({ page, observed }));
   try {
     const prepared = prepareHtml(job.html, job.scripts === true, job.runtime || null);
     // no network at all: the board document is answered at BOARD_DOCUMENT_URL, everything else that is not inline /
@@ -439,9 +515,9 @@ const renderBoardThemes = async (browser, job, options = {}) => {
     }
     return images;
   } catch (error) {
-    throw await attachDiagnostics(error, page, observed);
+    throw await attachJobDiagnostics(error, page, observed, abortWatch);
   } finally {
-    options.signal?.removeEventListener('abort', abortListener);
+    abortWatch.stop();
     await context.close().catch(() => {});
   }
 };
@@ -751,11 +827,10 @@ const renderBoardVector = async (browser, job, options = {}) => {
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
   // a new context per job: storage, cookies and cache of one job are never seen by the next
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
-  const abortListener = () => context.close().catch(() => {});
-  options.signal?.addEventListener('abort', abortListener, { once: true });
   const workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'design-board-vector-'));
   let page = null;
   let observed = null;
+  const abortWatch = watchAbort(options.signal, context, () => ({ page, observed }));
   try {
     const themeStyle = job.theme && job.theme.css ? toThemeStyleElement(job.theme.css) : '';
     const prepared = insertThemeIntoHtml(prepareHtml(job.html, job.scripts === true, job.runtime || null), themeStyle);
@@ -820,9 +895,9 @@ const renderBoardVector = async (browser, job, options = {}) => {
     const { differingPixelRatio, comparison } = await compareSvgWithRaster(context, png, svg, region.width, region.height);
     return { svg, png, comparison, differingPixelRatio, width: region.width, height: region.height };
   } catch (error) {
-    throw await attachDiagnostics(error, page, observed);
+    throw await attachJobDiagnostics(error, page, observed, abortWatch);
   } finally {
-    options.signal?.removeEventListener('abort', abortListener);
+    abortWatch.stop();
     await context.close().catch(() => {});
     await fs.promises.rm(workDirectory, { recursive: true, force: true }).catch(() => {});
   }
@@ -866,6 +941,9 @@ module.exports = {
   RenderFailure,
   listenForDiagnostics,
   collectDiagnostics,
+  collectTimedOutDiagnostics,
+  readPendingMountsInPage,
+  TIMED_OUT_DIAGNOSTICS_MILLISECONDS,
   stripUrlForDiagnostics,
   describePageError,
   BOARD_DOCUMENT_URL,

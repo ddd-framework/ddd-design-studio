@@ -937,7 +937,9 @@ runtime, the loader removes them again before it starts, and the renderer accept
 the loader for that job (`window.__designStudioReadyNonce`, taken and deleted by the loader before any runtime
 script runs). A rejected mount shows a marked box with the
 error's message at that place and the board goes on; a missing `DesignStudioRuntime`, an unknown contract or no mark
-within `runtimeReadyTimeoutSeconds` fails the board. The loader never touches `window.parent`.
+within `runtimeReadyTimeoutSeconds` fails the board. In a frame the loader posts one message to the embedding page
+with its mark, `{ "type": "design-studio-board-ready", "state": "ready" | "failed" }` (target `*`; it carries nothing
+else), and reads or writes nothing else of `window.parent`.
 
 ### What a board with a code component gets
 
@@ -950,6 +952,13 @@ within `runtimeReadyTimeoutSeconds` fails the board. The loader never touches `w
   runtime route; `connect-src 'none'`; `sandbox allow-scripts`, never `allow-same-origin`. The board's own scripts
   are removed as before on a canvas without board scripts, so a board's own `<script src>` pointing at the runtime
   route runs nothing; handlers stay blocked. The studio frame gets `sandbox="allow-scripts"` for such a board.
+- **No frames inside a board.** The policy has `default-src 'none'` and no `frame-src`: a component that draws inside
+  a frame of its own (`blob:`, `data:` or any host) gets no frame; the frame stays empty and the component settles in
+  its loading state or fails its mount. This is a deliberate limit, not a missing setting: a document in such a frame
+  inherits the board's policy (`script-src` names the loader's hash and the runtime route, never `blob:`), so opening
+  `frame-src` alone would still run nothing, and opening both would let any runtime script start code the policy never
+  saw. A component draws in the board's own document (DOM, `<canvas>`, SVG); a visualization that needs its own frame
+  is shown as a static stand-in (a drawn component or a picture) on the board.
 - **Thumbnails and SVG export (renderer contract 2).** The document names the runtime's files by hash under the
   renderer's internal URL `https://design-studio-runtime.invalid/runtime-files/<sha256>/<fileName>` and carries
   `<meta data-design-theme-position>` after the runtime's stylesheets, where the renderer inserts each theme. The job
@@ -969,7 +978,13 @@ within `runtimeReadyTimeoutSeconds` fails the board. The loader never touches `w
   `DesignRendererAnswer::MAXIMUM_FAILURE_REASON_LENGTH` characters, so the 1000 characters of the column still hold the
   status and the try count): `HTTP 503 components failed: 3 — page error: TypeError: …; mount: mount-failed: Component
   "review-card": …; request: https://…/pixel.png net::ERR_BLOCKED_BY_CLIENT`. A renderer without `diagnostics` gives
-  the reason alone, as before. The renderer serves the document at `https://design-board.invalid/board.html` (page
+  the reason alone, as before. From renderer 1.3.2 a job that hits the renderer's 120 s request limit answers `504`
+  with `render did not finish within 120 s (<n> s of it queued)` and the same `diagnostics` plus `pendingMounts`: the
+  mount points the loader started and that had not settled (`Component "<name>"`), or `loader not started: <count>
+  mount points` when the runtime script had not run yet, or `page did not answer` when the page's main thread was
+  busy for 2 s; `lastError` names them first (`HTTP 504 render did not finish within 120 s (3 s of it queued) —
+  pending: Component "chart"; …`). The loader marks a settled mount point `data-design-mounted="settled"` (a started
+  one keeps `""`). The renderer serves the document at `https://design-board.invalid/board.html` (page
   origin `https://design-board.invalid`; an older renderer used `about:blank`, origin `"null"`). A board with components loses its own scripts before expansion (unless its canvas runs board
   scripts), and the renderer keeps only the loader and the runtime scripts the job names. Boards without a code
   component go through the released Argus path unchanged. A failure without an answer names the transport error;
@@ -983,6 +998,11 @@ within `runtimeReadyTimeoutSeconds` fails the board. The loader never touches `w
   escape keeps the hash). The loader is ASCII only.
 - **Live budget.** The canvas mounts at most `MAX_LIVE_BOARDS` live boards, of them at most
   `MAX_LIVE_RUNTIME_BOARDS` (3, to be measured) with a runtime.
+- **Thumbnail until ready.** A live board with a runtime renders its frame underneath and keeps its thumbnail in front
+  until the loader's message arrives from that frame (the check is the frame's window, the origin is opaque), `ready`
+  or `failed` (a failed board then shows its marked boxes), or 120 s after the frame loaded
+  (`BOARD_READY_FALLBACK_MILLISECONDS`); a board without a thumbnail shows its frame at once. Board scripts of the same
+  frame could send the message early; that only shows the frame sooner.
 
 ### State, hashes and kept versions
 

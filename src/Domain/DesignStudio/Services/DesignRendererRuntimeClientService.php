@@ -212,7 +212,8 @@ class DesignRendererRuntimeClientService extends Service
             return DesignRendererAnswer::fromFailure(null, static::describeNoAnswer($designRendererAnswer->content));
         }
         if ($statusCode !== 200) {
-            // the renderer's error, and for a board that failed (503, renderer 1.3.1) the first lines of its diagnostics
+            // the renderer's error, and for a board that failed (503, renderer 1.3.1) or ran out of time (504, renderer
+            // 1.3.2) the first lines of its diagnostics
             return DesignRendererAnswer::fromFailure($statusCode, DesignRendererAnswer::describeFailedJob($answer));
         }
         $designRendererAnswer->data = is_array($answer) && is_array($answer['data'] ?? null) ? $answer['data'] : null;

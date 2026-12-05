@@ -83,7 +83,11 @@ job is sent once more. An older renderer fails the picture at once ("renderer to
 ready after N s" (`runtimeReadyTimeoutSeconds`) are ordinary failed tries. Renderer 1.3.1 adds `diagnostics` to that
 `503` (the marked boxes, the page's uncaught errors, the blocked or failed request URLs without query string); the
 picture's `lastError` then reads `HTTP 503 components failed: 3 — page error: …; mount: …; request: …`
-(`DesignRendererAnswer::describeFailedJob()`), shown by `app:design-studio:thumbnails`. A runtime that builds URLs from
+(`DesignRendererAnswer::describeFailedJob()`), shown by `app:design-studio:thumbnails`. Renderer 1.3.2 answers a job
+that hits its 120 s request limit `504` with `diagnostics` and `pendingMounts` (the mount points still running, or
+`loader not started: N mount points`, or `page did not answer`); `lastError` then reads `HTTP 504 render did not
+finish within 120 s (3 s of it queued) — pending: Component "chart"; …`. Its pictures equal 1.3.1's, so
+`rendererVersion` stays `design-board-renderer-1.3.1`. A runtime that builds URLs from
 `location.origin` needs renderer 1.3.1: it serves the board from `https://design-board.invalid/board.html`, an older
 renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invalid base URL"). An application that overrides
 `DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for

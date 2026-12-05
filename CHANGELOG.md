@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+**Renderer 1.3.2: a job that runs out of time says what it waited for.**
+
+- **Added: `diagnostics` in the renderer's `504`.** A runtime job that hits the renderer's 120 s request limit answered
+  `504 aborted` with nothing else. It now answers `504 render did not finish within 120 s (<n> s of it queued)` (or
+  `no render slot within 120 s` for a job that never left the queue) and, when the job had a page, the `diagnostics`
+  of a failed job plus `pendingMounts`: the mount points the loader started that had not settled, `loader not started:
+  N mount points` when the runtime's script had not run, or `page did not answer` when the page's main thread stayed
+  busy for 2 s. The renderer reads them from the still open page before it closes the job's context. The picture's
+  `lastError` names `pending: …` first (`DesignRendererAnswer::DIAGNOSTICS_LABELS`). The `504` stays a "try again
+  later".
+- **Changed: the loader marks a settled mount point `data-design-mounted="settled"`** (a started one keeps `""`, as
+  before). The loader's text, and so its hash in the board's policy, changes; the studio computes the hash from the
+  file, nothing to do for an application.
+- **Changed: the canvas keeps a runtime board's thumbnail until the board is ready.** A live board with code
+  components replaced its thumbnail at once and showed the runtime's loading state until the runtime was ready (with a
+  large runtime close to a minute). The frame now renders underneath; the thumbnail stays in front until the loader
+  reports the board, or 120 s after the frame loaded. For this the loader, in a frame, posts one message with its mark
+  to the embedding page: `{ type: "design-studio-board-ready", state: "ready" | "failed" }`, target `*`, nothing else
+  of the parent frame is read or written. A board without a thumbnail shows its frame at once, as before.
+- **Not changed: `rendererVersion` stays `design-board-renderer-1.3.1`.** The pictures are the same, so no thumbnail is
+  rendered anew. Deploy the renderer image 1.3.2 to get the new `504` answer; a studio of this version works with the
+  1.3.1 image as before.
+- **Documented: no frames inside a board.** The board's policy has no `frame-src`; a component that draws in its own
+  `blob:` frame gets an empty frame. This is a deliberate limit (README, "What a board with a code component gets").
+
 ## 0.12.2
 
 **Renderer 1.3.1: a board with code components that fails says why, and its page has a real origin.**

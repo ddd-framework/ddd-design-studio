@@ -179,3 +179,25 @@ test('a failed runtime job answers 503 with the same error and its diagnostics, 
   assert.deepStrictEqual(failureLog.fields.diagnostics, diagnostics);
   assert.strictEqual(failureLog.fields.error, 'components failed: 3');
 });
+
+test('a runtime job that runs out of time answers 504 with its diagnostics and the queued time', async t => {
+  const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')) });
+  const diagnostics = { mountErrors: [], pageErrors: [], failedRequests: [], pendingMounts: ['Component "chart"'] };
+  const renderers = {
+    renderBoardThemes: (browser, job, options) => new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { diagnostics })), { once: true });
+    }),
+    renderBoardVector: async () => {
+      throw new Error('not used');
+    },
+  };
+  const logged = [];
+  const { server } = createServer({ getBrowser: () => null, store, env: {}, renderers, requestTimeoutMilliseconds: 200, log: (level, message, fields) => logged.push({ level, message, fields }) });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', runtime: {} }) });
+  assert.strictEqual(response.status, 504);
+  assert.deepStrictEqual(await response.json(), { status: 504, error: 'render did not finish within 0.2 s (0 s of it queued)', diagnostics });
+  assert.deepStrictEqual(logged.find(entry => entry.message === 'render failed').fields.diagnostics, diagnostics);
+});

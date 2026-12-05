@@ -14,6 +14,7 @@ import { BOARD_HEADER_HEIGHT, MAX_BOARD_CANVAS_HEIGHT } from './canvasLayout';
 import { withoutContentToken } from './canvasLiveUpdate';
 import { useCanvasView } from './canvasView';
 import { useCheckedContentUrl, wasContentUrlLoaded } from './useCheckedContentUrl';
+import { useBoardFrameReady } from './useBoardFrameReady';
 import { useDeferredMount } from './useDeferredMount';
 import { CanvasThumbnail } from './CanvasThumbnail';
 import {
@@ -111,6 +112,14 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
   useEffect(() => {
     if (!liveHtmlUrl) setLoadedFrameUrl(null);
   }, [liveHtmlUrl]);
+  // a board with a runtime keeps its thumbnail in front until the loader reports the board (or the fallback passed)
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const isFrameShown = useBoardFrameReady(
+    frameRef,
+    liveHtmlUrl,
+    board.usesRuntime === true && !isThumbnailMissing,
+    Boolean(liveHtmlUrl) && loadedFrameUrl === liveHtmlUrl
+  );
   const title = board.title ?? board.boardKey ?? '';
   // the board's code under the title (`APP ONB-W2`; without one, the file name without extension), so a screen can be
   // named unambiguously and opened by its code
@@ -237,6 +246,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
             showsLiveHtml={showsLiveHtml && isReady}
             htmlUrl={htmlUrl}
             runsScripts={board.runsScripts === true || board.usesRuntime === true}
+            usesRuntime={board.usesRuntime === true}
             title={title}
           />
         )}
@@ -256,6 +266,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
         )}
         {!isResponsive && showsLiveHtml && liveHtmlUrl && (
           <iframe
+            ref={frameRef}
             src={liveHtmlUrl}
             onLoad={() => setLoadedFrameUrl(liveHtmlUrl)}
             title={title || 'Board'}
@@ -264,7 +275,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
             loading="lazy"
             width={width}
             height={height}
-            className="pointer-events-none absolute inset-0 border-0 bg-transparent"
+            className={cx('pointer-events-none absolute inset-0 border-0 bg-transparent', !isFrameShown && 'opacity-0')}
           />
         )}
         {isCut && (
@@ -315,6 +326,8 @@ interface ResponsiveBoardFramesProps {
   htmlUrl: string | undefined;
   /** The board's own scripts run in each frame (a canvas with board scripts). */
   runsScripts: boolean;
+  /** The board runs its design system's runtime: each frame keeps its thumbnail until the loader reports the board. */
+  usesRuntime: boolean;
   title: string;
 }
 
@@ -330,6 +343,7 @@ const ResponsiveBoardFrames = ({
   showsLiveHtml,
   htmlUrl,
   runsScripts,
+  usesRuntime,
   title,
 }: ResponsiveBoardFramesProps) => {
   let left = 0;
@@ -349,6 +363,7 @@ const ResponsiveBoardFrames = ({
             showsLiveHtml={showsLiveHtml}
             htmlUrl={htmlUrl}
             runsScripts={runsScripts}
+            usesRuntime={usesRuntime}
             title={title}
           />
         );
@@ -366,6 +381,7 @@ interface ResponsiveBoardFrameProps {
   showsLiveHtml: boolean;
   htmlUrl: string | undefined;
   runsScripts: boolean;
+  usesRuntime: boolean;
   title: string;
 }
 
@@ -378,6 +394,7 @@ const ResponsiveBoardFrame = ({
   showsLiveHtml,
   htmlUrl,
   runsScripts,
+  usesRuntime,
   title,
 }: ResponsiveBoardFrameProps) => {
   const texts = useDesignStudioTexts();
@@ -388,6 +405,14 @@ const ResponsiveBoardFrame = ({
     thumbnailVariant === 'small' ? 'small' : thumbnailVariantForZoom(state.transform[2], frameWidth)
   );
   const liveHtmlUrl = useCheckedContentUrl(showsLiveHtml ? htmlUrl : undefined);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [loadedFrameUrl, setLoadedFrameUrl] = useState<string | null>(null);
+  const isFrameShown = useBoardFrameReady(
+    frameRef,
+    liveHtmlUrl,
+    usesRuntime && Boolean(frame.thumbnailUrl),
+    Boolean(liveHtmlUrl) && loadedFrameUrl === liveHtmlUrl
+  );
   const isCut = frameHeightMode === 'page' && (frame.pageHeight ?? 0) > frameHeight;
   return (
     <div className="absolute top-0" style={{ left, width: frameWidth }}>
@@ -418,14 +443,16 @@ const ResponsiveBoardFrame = ({
         )}
         {showsLiveHtml && liveHtmlUrl && (
           <iframe
+            ref={frameRef}
             src={liveHtmlUrl}
+            onLoad={() => setLoadedFrameUrl(liveHtmlUrl)}
             title={`${title} · ${deviceLabel}`}
             sandbox={runsScripts ? 'allow-scripts' : ''}
             referrerPolicy="no-referrer"
             loading="lazy"
             width={frameWidth}
             height={frameHeight}
-            className="pointer-events-none absolute inset-0 border-0 bg-transparent"
+            className={cx('pointer-events-none absolute inset-0 border-0 bg-transparent', !isFrameShown && 'opacity-0')}
           />
         )}
         {isCut && (

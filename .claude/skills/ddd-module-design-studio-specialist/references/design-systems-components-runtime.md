@@ -121,9 +121,15 @@ code components".
 - Thumbnails and SVG need renderer contract 2 (`/healthz` with `"contract": 2, "runtime": true`); an older renderer
   fails such pictures at once with "renderer too old for boards with a runtime". "components failed: N" and
   "runtime not ready after N s" are failed tries with that reason; from renderer 1.3.1 the picture's `lastError` adds the
-  first lines of the renderer's `diagnostics` (page errors, marked boxes, blocked requests). The renderer page has the
+  first lines of the renderer's `diagnostics` (page errors, marked boxes, blocked requests); a job past the
+  renderer's 120 s limit (`504`, renderer 1.3.2) also names the mount points still pending. The renderer page has the
   origin `https://design-board.invalid` (1.3.1; before it `about:blank`, where `new URL(path, location.origin)` throws).
   The HTML export inlines the runtime (refused above
   `htmlExportRuntimeMaximumBytes`, 40 MiB).
+- In a frame the loader posts `{ type: 'design-studio-board-ready', state }` to the embedding page with its mark
+  (nothing else of the parent); the canvas keeps a runtime board's thumbnail in front until then (fallback 120 s).
+- No frames inside a board: the policy has no `frame-src`, so a component that draws in its own `blob:` / `data:` /
+  host frame gets an empty frame and settles in its loading state. Deliberate (the frame would inherit the board's
+  `script-src` anyway); a component draws in the board's document (DOM, `<canvas>`, SVG).
 - Debugging: `app:design-studio:show` prints the runtime warning and the boxes; the canvas view lists code components
   (`kind: code`, `examples`, `sourceReference`) and `usesRuntime` per board; at most 3 such boards are live at once.

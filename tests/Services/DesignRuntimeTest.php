@@ -703,6 +703,15 @@ class DesignRuntimeTest extends DesignSystemTestCase
         $this->assertStringStartsWith(str_repeat('e', DesignRendererAnswer::MAXIMUM_ERROR_LENGTH) . ' — page error: ' . str_repeat('y', DesignRendererAnswer::MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH) . ';', $capped);
         $this->assertSame(str_repeat('e', DesignRendererAnswer::MAXIMUM_ERROR_LENGTH), DesignRendererAnswer::describeFailedJob(['error' => str_repeat('e', 600)]));
         $this->assertSame('unexpected answer', DesignRendererAnswer::describeFailedJob(null));
+        // a job that ran out of time (504, renderer 1.3.2) names the mount points still pending first
+        $this->assertSame(
+            'render did not finish within 120 s (3 s of it queued) — pending: Component "chart"; request: https://example.com/data.json net::ERR_BLOCKED_BY_CLIENT',
+            DesignRendererAnswer::describeFailedJob([
+                'status' => 504,
+                'error' => 'render did not finish within 120 s (3 s of it queued)',
+                'diagnostics' => ['mountErrors' => [], 'pageErrors' => [], 'failedRequests' => ['https://example.com/data.json net::ERR_BLOCKED_BY_CLIENT'], 'pendingMounts' => ['Component "chart"']],
+            ])
+        );
     }
 
     public function testTheRendererClientFollowsNoRedirectAndNamesTheTransportError(): void

@@ -64,7 +64,7 @@ const tokenDigest = token => crypto.createHash('sha256').update(token).digest();
  * }} options
  * @returns {{server: import('http').Server, lanes: object, isAuthEnabled: boolean, queueMax: number}}
  */
-const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, renderers = require('./renderer') }) => {
+const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, renderers = require('./renderer'), requestTimeoutMilliseconds = REQUEST_TIMEOUT_MS }) => {
   // ---- callers: token → class (prod / dev), constant-time compare; no tokens configured = auth off (local runs)
   const tokens = ['PROD', 'DEV'].flatMap(callerClass =>
     (env[`RENDER_TOKENS_${callerClass}`] ?? '')
@@ -175,8 +175,9 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
     const { callerClass, lane } = admitted;
     const startedAt = Date.now();
     const abortController = new AbortController();
-    const timer = setTimeout(() => abortController.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => abortController.abort(), requestTimeoutMilliseconds);
     let hasSlot = false;
+    let slotAcquiredAt = 0;
     let releaseFiles = () => {};
     try {
       const body = JSON.parse(await readBody(request));
@@ -192,15 +193,22 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
       }
       await acquireSlot(lane, abortController.signal);
       hasSlot = true;
-      const queuedMs = Date.now() - startedAt;
+      slotAcquiredAt = Date.now();
+      const queuedMs = slotAcquiredAt - startedAt;
       const data = await job.render(validJob, abortController.signal);
       sendJson(response, 200, { status: 200, data });
       log('info', 'rendered', { job: jobName, callerClass, queuedMs, totalMs: Date.now() - startedAt, images: data.images?.length ?? 1, runtime: Boolean(validJob.runtime) });
     } catch (error) {
-      const statusCode = abortController.signal.aborted ? 504 : (error.statusCode ?? (error instanceof SyntaxError ? 400 : 500));
-      const message = String(error.message ?? error);
-      // a failed runtime job (503) carries what the page reported: marked boxes, uncaught errors, failed request URLs
-      const diagnostics = statusCode === 503 && error.diagnostics ? error.diagnostics : null;
+      const isTimedOut = abortController.signal.aborted;
+      const statusCode = isTimedOut ? 504 : (error.statusCode ?? (error instanceof SyntaxError ? 400 : 500));
+      const message = isTimedOut
+        ? (hasSlot
+          ? `render did not finish within ${requestTimeoutMilliseconds / 1000} s (${Math.round((slotAcquiredAt - startedAt) / 1000)} s of it queued)`
+          : `no render slot within ${requestTimeoutMilliseconds / 1000} s`)
+        : String(error.message ?? error);
+      // a failed runtime job (503) carries what the page reported: marked boxes, uncaught errors, failed request URLs;
+      // a runtime job that ran out of time (504) also the mount points still pending
+      const diagnostics = (statusCode === 503 || statusCode === 504) && error.diagnostics ? error.diagnostics : null;
       log(statusCode >= 500 ? 'error' : 'warn', 'render failed', { job: jobName, callerClass, statusCode, error: message, ...(diagnostics ? { diagnostics } : {}) });
       if (!response.headersSent) {
         if (diagnostics) sendJson(response, statusCode, { status: statusCode, error: message, diagnostics });

@@ -27,11 +27,12 @@ class DesignRendererAnswer extends ValueObject
     public const int MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH = 200;
 
     /**
-     * @var string[] The lists of a failed job's `diagnostics` (renderer 1.3.1) => their label in a failure reason, in
-     *      the order they are named: the page's uncaught errors usually name the cause, the marked boxes and the
-     *      failed requests follow from it
+     * @var string[] The lists of a failed job's `diagnostics` (renderer 1.3.1; `pendingMounts` of a timed-out job,
+     *      renderer 1.3.2) => their label in a failure reason, in the order they are named: the mount points still
+     *      pending name what a timed-out job waited for, the page's uncaught errors usually name the cause, the marked
+     *      boxes and the failed requests follow from it
      */
-    public const array DIAGNOSTICS_LABELS = ['pageErrors' => 'page error', 'mountErrors' => 'mount', 'failedRequests' => 'request'];
+    public const array DIAGNOSTICS_LABELS = ['pendingMounts' => 'pending', 'pageErrors' => 'page error', 'mountErrors' => 'mount', 'failedRequests' => 'request'];
 
     /** @var int|null HTTP status; null when there was no answer */
     public ?int $statusCode = null;
@@ -75,7 +76,7 @@ class DesignRendererAnswer extends ValueObject
      * The failure reason of a job the renderer answered with an error status: its `error` (at most
      * MAXIMUM_ERROR_LENGTH characters) and, when the answer carries `diagnostics`, their first entries
      * (summarizeDiagnostics()); at most MAXIMUM_FAILURE_REASON_LENGTH characters. An answer without `diagnostics`
-     * (a renderer before 1.3.1, any status but 503) gives the `error` alone, as before.
+     * (a renderer before 1.3.1, a status other than 503 / 504) gives the `error` alone, as before.
      * @param mixed $answer the decoded JSON body of the answer
      * @return string `components failed: 3 — page error: …; mount: …; request: …`
      */
@@ -91,8 +92,8 @@ class DesignRendererAnswer extends ValueObject
     }
 
     /**
-     * @param mixed $diagnostics the `diagnostics` of a failed job: lists of texts (`pageErrors`, `mountErrors`,
-     *        `failedRequests`); anything else in it is ignored
+     * @param mixed $diagnostics the `diagnostics` of a failed job: lists of texts (`pendingMounts`, `pageErrors`,
+     *        `mountErrors`, `failedRequests`); anything else in it is ignored
      * @return string|null one line: the first DIAGNOSTICS_ENTRIES_PER_LIST entries of each list with its label
      *                     (DIAGNOSTICS_LABELS), each flattened to one line and cut at MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH,
      *                     separated by `; `; null when there is no entry

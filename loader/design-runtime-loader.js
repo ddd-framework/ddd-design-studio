@@ -12,9 +12,12 @@
  *    data-design-board-ready ("ready" or "failed") on the html element (the thumbnail renderer waits for it).
  *    The loader removes both attributes before anything else: only its own mark counts. A renderer that set
  *    window.__designStudioReadyNonce before the page loaded gets it back as data-design-ready-nonce with the mark
- *    (the loader takes the value and deletes the global before any runtime script runs).
+ *    (the loader takes the value and deletes the global before any runtime script runs);
+ * 5. with the mark, in a frame only: one message to the embedding page, { type: "design-studio-board-ready",
+ *    state: "ready" | "failed" } (target "*": it carries nothing but the state); the studio's canvas keeps the
+ *    board's thumbnail until it arrives. Nothing else of the parent frame is read or written.
  *
- * Plain ES2018, no dependency, no network, never touches the parent frame. Required from node (tests) it only exports its
+ * Plain ES2018, no dependency, no network. Required from node (tests) it only exports its
  * functions; it runs only in a document as a script.
  */
 (function () {
@@ -30,6 +33,7 @@
   var FAILED_MOUNTS_ATTRIBUTE = 'data-design-failed-mounts';
   var NONCE_ATTRIBUTE = 'data-design-ready-nonce';
   var NONCE_GLOBAL_NAME = '__designStudioReadyNonce';
+  var READY_MESSAGE_TYPE = 'design-studio-board-ready';
   var PROBLEM_STYLE = 'display:inline-block;box-sizing:border-box;max-width:100%;margin:2px;padding:4px 8px;'
     + 'border:2px dashed #c62828;border-radius:4px;background:#fff4f4;color:#b71c1c;'
     + 'font:12px/1.4 system-ui,-apple-system,sans-serif;white-space:normal;text-align:left';
@@ -231,6 +235,17 @@
     doc.documentElement.setAttribute(READY_ATTRIBUTE, failedCount > 0 ? 'failed' : 'ready');
   }
 
+  /** In a frame: tells the embedding page the board's mark (READY_MESSAGE_TYPE); a top-level page posts nothing. */
+  function reportBoardMark(win, failedCount) {
+    try {
+      if (win.parent && win.parent !== win) {
+        win.parent.postMessage({ type: READY_MESSAGE_TYPE, state: failedCount > 0 ? 'failed' : 'ready' }, '*');
+      }
+    } catch (error) {
+      // a parent that cannot be reached changes nothing on the board
+    }
+  }
+
   /**
    * Mounts every mount point of the board in rounds and marks the board. `readyTimeoutMilliseconds` is the board's
    * limit, `remainingMilliseconds` (default: the whole limit) what is left of it. Resolves with the number of failed
@@ -257,6 +272,7 @@
       board.isDone = true;
       win.clearTimeout(board.timer);
       markBoard(doc, board.failedCount, nonce);
+      reportBoardMark(win, board.failedCount);
       board.resolve(board.failedCount);
     }
     function onTimeout() {
@@ -281,7 +297,10 @@
       var openCount = entries.length;
       entries.forEach(function (entry) {
         startMount(win.DesignStudioRuntime, entry.element, doc).then(
-          function () { entry.isSettled = true; },
+          function () {
+            if (!entry.isSettled) entry.element.setAttribute(HANDLED_ATTRIBUTE, 'settled');
+            entry.isSettled = true;
+          },
           function (reason) { fail(entry, reason); }
         ).then(function () {
           openCount--;

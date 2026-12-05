@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   waitForBoardReady, renderBoardThemes, renderBoardVector, prepareHtml, removeScripts, applyThemeInPage, RenderFailure, THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR,
-  BOARD_DOCUMENT_URL, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
+  BOARD_DOCUMENT_URL, collectTimedOutDiagnostics, TIMED_OUT_DIAGNOSTICS_MILLISECONDS, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
 } = require('../renderer');
 const { RUNTIME_FILES_BASE_URL } = require('../runtime-files');
 
@@ -58,7 +58,7 @@ test('a mark without the job nonce is no mark: a board cannot fake readiness', a
  * the recorded route handler (as Chromium does); `pageEvents` ([event, payload]) are emitted when the board loaded,
  * `problemBoxes` is what the page's marked boxes read.
  */
-const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [] } = {}) => {
+const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [], pendingMounts = [], pageAnswersAfterMilliseconds = null } = {}) => {
   const record = { routes: [], contents: [], navigations: [], evaluations: [], routed: [], closed: 0, nonce: undefined, listeners: {} };
   /** sends a fake request through the recorded route handler */
   const request = async (url, method = 'GET', { isNavigation = false, isMainFrame = true } = {}) => {
@@ -93,6 +93,11 @@ const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files 
       if (String(fn).includes('data-design-board-ready')) {
         record.evaluations.push(['readiness']);
         return { ...readiness, nonce: forgesMark ? null : record.nonce ?? null };
+      }
+      if (String(fn).includes('loader not started')) {
+        record.evaluations.push(['pending mounts', argument]);
+        if (pageAnswersAfterMilliseconds !== null) await new Promise(resolve => setTimeout(resolve, pageAnswersAfterMilliseconds));
+        return pendingMounts.slice(0, argument);
       }
       if (String(fn).includes('data-design-component-problem')) {
         record.evaluations.push(['problem boxes', argument]);
@@ -286,4 +291,39 @@ test('a failure that is not the board\'s (an aborted job, a failed load) carries
   const aborted = await renderBoardThemes(browser, { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: RUNTIME_WITHOUT_FILES }, { runtimeFiles, signal: controller.signal }).then(() => null, error => error);
   assert.strictEqual(aborted.message, 'aborted');
   assert.strictEqual(aborted.diagnostics, undefined);
+});
+
+test('a runtime job that runs out of time carries its diagnostics with the mount points still pending', async () => {
+  const { browser, runtimeFiles, record } = fakeBrowser({
+    readiness: { ready: null, failedMounts: null },
+    pageEvents: [['requestfailed', failedRequest('https://example.com/data.json?key=1', 'net::ERR_BLOCKED_BY_CLIENT')]],
+    pendingMounts: ['Component "chart"'],
+  });
+  const controller = new AbortController();
+  const job = { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: { ...RUNTIME_WITHOUT_FILES, readyTimeoutMilliseconds: 60_000 } };
+  setTimeout(() => controller.abort(), 120);
+  const failure = await renderBoardThemes(browser, job, { runtimeFiles, signal: controller.signal }).then(() => null, error => error);
+  assert.strictEqual(failure.message, 'aborted');
+  assert.deepStrictEqual(failure.diagnostics, {
+    mountErrors: [],
+    pageErrors: [],
+    failedRequests: ['https://example.com/data.json net::ERR_BLOCKED_BY_CLIENT'],
+    pendingMounts: ['Component "chart"'],
+  });
+  assert.deepStrictEqual(record.evaluations.find(([kind]) => kind === 'pending mounts'), ['pending mounts', DIAGNOSTICS_MAXIMUM_ENTRIES]);
+  assert.ok(record.closed >= 1, 'the context closes after the diagnostics');
+});
+
+test('a timed-out page that does not answer gives what was observed and "page did not answer"', async () => {
+  const { browser, runtimeFiles } = fakeBrowser({
+    readiness: { ready: null, failedMounts: null },
+    pageEvents: [['pageerror', pageError('Error', 'stuck', 'x (https://design-board.invalid/board.html:1:1)')]],
+    pageAnswersAfterMilliseconds: TIMED_OUT_DIAGNOSTICS_MILLISECONDS + 1_000,
+  });
+  const page = await (await browser.newContext()).newPage();
+  const observed = { pageErrors: ['Error: stuck'], failedRequests: [] };
+  const startedAt = Date.now();
+  const diagnostics = await collectTimedOutDiagnostics(page, observed);
+  assert.ok(Date.now() - startedAt < TIMED_OUT_DIAGNOSTICS_MILLISECONDS + 500);
+  assert.deepStrictEqual(diagnostics, { mountErrors: [], pageErrors: ['Error: stuck'], failedRequests: [], pendingMounts: ['page did not answer'] });
 });

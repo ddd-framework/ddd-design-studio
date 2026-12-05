@@ -219,6 +219,31 @@ A runtime that blocks the page's main thread (an endless loop in a script) does 
 page never reaches `load`, so the job fails with the load error of the board document (its 60 s limit) or the
 request's own time limit (`504`), whichever comes first.
 
+### A job that runs out of time (`504`)
+
+The request's own limit is 120 s, queueing included; the board's `readyTimeoutMilliseconds` may be as long, so a slow
+runtime can hit it before the loader marks the board. The answer (1.3.2) is
+
+```json
+{ "status": 504, "error": "render did not finish within 120 s (3 s of it queued)", "diagnostics": { … } }
+```
+
+(`no render slot within 120 s` when the job never left the queue; that answer has no `diagnostics`). For a runtime job
+that had a page, `diagnostics` holds the three lists above and `pendingMounts`, read from the still open page before
+its context closes:
+
+- `Component "<name>"` per mount point the loader started that has not settled (`data-design-mounted=""`; the loader
+  writes `settled` when a mount resolves, a failed one becomes a marked box);
+- `loader not started: <count> mount points` when the board has mount points and the loader touched none (the
+  runtime's script was still loading or never ran);
+- `page did not answer` when the page did not answer within 2 s (a busy main thread); the lists then hold what the
+  page reported up to then and no boxes.
+
+Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
+treats it as "try again later"; from the studio released with 1.3.2 the picture's `lastError` names `pending: …` first.
+The pictures are the same as 1.3.1's, so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no
+thumbnail is rendered anew for this update).
+
 ### Page origin
 
 The board document is answered by the page's own request interception at `https://design-board.invalid/board.html`

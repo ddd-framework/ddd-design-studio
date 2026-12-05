@@ -347,8 +347,19 @@ test('a mount point inside slot content is mounted in a later round', async () =
   const mounted = document.querySelectorAll('div[data-design-component]');
   assert.strictEqual(mounted.length, 2);
   assert.strictEqual(mounted[1].textContent, 'inner ok');
-  assert.ok(mounted.every(element => element.hasAttribute('data-design-mounted')));
+  assert.ok(mounted.every(element => element.getAttribute('data-design-mounted') === 'settled'));
   assert.deepStrictEqual(boardMarks(document), { ready: 'ready', failedMounts: '0' });
+});
+
+test('a mount point still running carries data-design-mounted="" until it settles', async () => {
+  const document = new FakeDocument();
+  document.body.appendChild(mountPoint('slow'));
+  const runtime = renderingRuntime({ slow: 60 });
+  const finished = loader.mountBoard(fakeWindow(runtime), document, 1000);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.strictEqual(document.querySelectorAll('div[data-design-component]')[0].getAttribute('data-design-mounted'), '');
+  assert.strictEqual(await finished, 0);
+  assert.strictEqual(document.querySelectorAll('div[data-design-component]')[0].getAttribute('data-design-mounted'), 'settled');
 });
 
 test('the time limit marks pending mounts failed; a mount settled in time stays', async () => {
@@ -361,6 +372,7 @@ test('the time limit marks pending mounts failed; a mount settled in time stays'
   assert.deepStrictEqual(problemBoxes(document).map(box => box.textContent), ['Component "slow": did not settle within 0.2 s']);
   assert.strictEqual(document.querySelectorAll('div[data-design-component]')[0].textContent, 'fast ok');
   assert.deepStrictEqual(boardMarks(document), { ready: 'failed', failedMounts: '1' });
+  assert.strictEqual(document.querySelectorAll('div[data-design-component]')[0].getAttribute('data-design-mounted'), 'settled');
   await new Promise(resolve => setTimeout(resolve, 400)); // the late resolve changes nothing
   assert.deepStrictEqual(boardMarks(document), { ready: 'failed', failedMounts: '1' });
   assert.strictEqual(problemBoxes(document).length, 1);
@@ -421,6 +433,34 @@ test('the file can be inlined into a script element', () => {
   const content = fs.readFileSync(path.join(__dirname, 'design-runtime-loader.js'), 'utf8');
   assert.doesNotMatch(content, /<\/script/i);
   assert.doesNotMatch(content, /<!--|<script/i);
-  assert.doesNotMatch(content, /\b(eval|Function|fetch|XMLHttpRequest|postMessage|parent|opener|innerHTML)\s*\(/);
-  assert.doesNotMatch(content, /window\.(parent|top|opener)|\.innerHTML/);
+  // the one call into the parent frame: the board's mark, posted by reportBoardMark (nothing else of the parent)
+  const withoutReadyMessage = content.replace("win.parent.postMessage({ type: READY_MESSAGE_TYPE, state: failedCount > 0 ? 'failed' : 'ready' }, '*');", '');
+  assert.strictEqual(content.split('postMessage(').length - 1, 1, 'exactly one postMessage');
+  assert.doesNotMatch(withoutReadyMessage, /\b(eval|Function|fetch|XMLHttpRequest|postMessage|parent|opener|innerHTML)\s*\(/);
+  assert.doesNotMatch(withoutReadyMessage, /window\.(parent|top|opener)|\.innerHTML|\.parent\.(?!postMessage)/);
+});
+
+test('in a frame the mark is posted to the embedding page once; a top-level page posts nothing', async () => {
+  const posted = [];
+  const parent = { postMessage: (message, targetOrigin) => posted.push({ message, targetOrigin }) };
+  const framed = new FakeDocument();
+  framed.body.appendChild(mountPoint('a'));
+  assert.strictEqual(await loader.mountBoard({ ...fakeWindow(renderingRuntime()), parent }, framed, 1000), 0);
+  assert.deepStrictEqual(posted, [{ message: { type: 'design-studio-board-ready', state: 'ready' }, targetOrigin: '*' }]);
+  const failing = new FakeDocument();
+  failing.body.appendChild(mountPoint('a'));
+  posted.length = 0;
+  assert.strictEqual(await loader.mountBoard({ ...fakeWindow(undefined), parent }, failing, 1000), 1);
+  assert.deepStrictEqual(posted.map(entry => entry.message.state), ['failed']);
+  const topLevelWindow = fakeWindow(renderingRuntime());
+  topLevelWindow.parent = topLevelWindow;
+  topLevelWindow.postMessage = () => assert.fail('a top-level page posts nothing');
+  const topLevel = new FakeDocument();
+  topLevel.body.appendChild(mountPoint('a'));
+  assert.strictEqual(await loader.mountBoard(topLevelWindow, topLevel, 1000), 0);
+  const unreachable = new FakeDocument();
+  unreachable.body.appendChild(mountPoint('a'));
+  const throwingParent = { postMessage: () => { throw new Error('blocked'); } };
+  assert.strictEqual(await loader.mountBoard({ ...fakeWindow(renderingRuntime()), parent: throwingParent }, unreachable, 1000), 0);
+  assert.deepStrictEqual(boardMarks(unreachable), { ready: 'ready', failedMounts: '0' });
 });
