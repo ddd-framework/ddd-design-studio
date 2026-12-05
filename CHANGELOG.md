@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 **Design systems: shared stylesheets, fonts, images and theme files for many canvases.**
 
@@ -40,6 +40,9 @@
   `app:design-studio:theme` still lists the provider's themes only.
 - **HTML export.** `app:design-studio:export --format=html` writes the delivered board as one self-contained file
   without the renderer (`DesignStudioBoardExportsService::exportBoardAsHtml()`; `buildFileName()` takes the extension).
+  On a canvas without board scripts the file carries a `<meta>` CSP (`EXPORT_CONTENT_SECURITY_POLICY`,
+  `addExportContentSecurityPolicy()`): handlers and `javascript:` URLs left in the markup do not run when it is opened
+  from disk.
 - **Resolved state.** `DesignDirectoryBoard::$dependenciesHash` (new) covers asset files and design system files and
   replaces the assets hash in the URL parameter `assetsHash` (the name stays; it carries the dependencies hash), the thumbnail key, the render failure version, the
   revision, a thread's and a status' `dependenciesHash`. On a canvas without a design system it equals the assets hash.
