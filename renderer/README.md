@@ -112,6 +112,10 @@ Nothing else; no secrets in the image.
 
 ## Build and run
 
+A built image is published per release: `ghcr.io/ddd-framework/ddd-design-board-renderer:<package version>`
+(linux/amd64; workflow `.github/workflows/renderer-image.yml`, on the release tag or by hand for an existing tag). Pin
+it by digest. To build it yourself:
+
 ```bash
 docker build -t design-board-renderer renderer/
 docker run --rm -p 8080:8080 -e RENDER_TOKENS_PROD=<token> --tmpfs /tmp design-board-renderer

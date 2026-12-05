@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Added:** the example renderer is published as an image, `ghcr.io/ddd-framework/ddd-design-board-renderer:<version>`
+  (linux/amd64), by the workflow `renderer-image.yml` on every release tag; 0.9.3 was built by hand from the tag v0.9.3.
+
 ## 0.9.1
 
 **Thumbnails: the console shows where each picture stands, and a picture no consumer took is dispatched again.**
