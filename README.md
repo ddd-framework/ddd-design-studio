@@ -264,7 +264,9 @@ token is read from the environment variable named in `tokenEnv` and sent as `X-R
 bearer token is never sent to the renderer.
 
 The module posts JSON `{ "html", "width", "height", "themes": [{ "themeHash", "css" }] }` and reads `images[]` from the
-answer, each with `themeHash` and a base64 PNG in `full`.
+answer, each with `themeHash` and a base64 PNG in `full`. A board with a code component that fails in the renderer is
+answered `503` with `error` and, from renderer 1.3.1, `diagnostics`; the picture's `lastError` keeps both (see "What a
+board with a code component gets").
 
 **b) Register the Messenger handlers.** They are not registered automatically. Add to `services.yaml`:
 
@@ -471,7 +473,7 @@ that is already in the store is not uploaded again.
 | `endpointEnv` | name of an environment variable with an absolute URL that replaces the endpoint; `null` = none | `DESIGN_BOARD_RENDERER_ENDPOINT` |
 | `tokenEnv` | name of the environment variable with the caller token (`X-Render-Token`); `null` or empty variable = no header | `DESIGN_BOARD_RENDERER_TOKEN` |
 | `timeoutSeconds` | seconds one render call may take; a slower answer counts as unanswered and the picture is tried again later | `60` |
-| `rendererVersion` | part of every thumbnail key; change it when the renderer's output changes and every thumbnail is rendered anew (a new default renders every thumbnail once more) | `design-board-renderer-1.3.0` |
+| `rendererVersion` | part of every thumbnail key; change it when the renderer's output changes and every thumbnail is rendered anew (a new default renders every thumbnail once more; fallback `DesignStudioThumbnailsService::DEFAULT_RENDERER_VERSION`) | `design-board-renderer-1.3.1` |
 | `runtimeReadyTimeoutSeconds` | seconds the loader (browser, export) and the renderer wait for a board with a code component to report ready (fallback `DesignRuntimeService::DEFAULT_READY_TIMEOUT_SECONDS`) | `10` |
 | `healthCacheSeconds` | seconds the renderer's health answer "contract 2 with runtimes" is trusted before it is asked again (fallback `DesignRendererRuntimeClientService::DEFAULT_HEALTH_CACHE_SECONDS`) | `60` |
 
@@ -904,6 +906,10 @@ declare global { interface Window { DesignStudioRuntime?: DesignStudioRuntime } 
 - Before the first runtime script, the loader installs in-memory stand-ins for `localStorage`, `sessionStorage` and
   `document.cookie`. They are empty at the start of every board and nothing is kept. No IndexedDB, no Cache API.
 - Images: `data:` and `blob:` URLs. Fonts: `data:` URLs and the design system's fonts the theme names.
+- `location.origin` is a real origin wherever the board runs: the studio's content route in the frame, the file's own
+  location for the HTML export, and in thumbnails and the SVG export the renderer page has origin
+  https://design-board.invalid (renderer 1.3.1; the board is `https://design-board.invalid/board.html`). A runtime may
+  build URLs from it (`new URL(path, location.origin)`); nothing is ever loaded from that host.
 - `window.parent` must not be used. Navigation, `window.open`, forms that submit: nothing happens.
 
 ### Mount points and the loader
@@ -952,7 +958,19 @@ within `runtimeReadyTimeoutSeconds` fails the board. The loader never touches `w
   picture fails at once with "renderer too old for boards with a runtime" and is neither retried nor stored. On `409`
   the studio uploads the missing files (`PUT /runtime-files/<sha256>`, streamed from the file) and sends the job once
   more. "components failed: N" and "runtime not ready after N s" come back as `503`: a failed try with that reason,
-  never a picture. A board with components loses its own scripts before expansion (unless its canvas runs board
+  never a picture. From renderer 1.3.1 the `503` also carries `diagnostics` — `mountErrors` (the marked boxes),
+  `pageErrors` (uncaught errors of the page), `failedRequests` (aborted or failed request URLs without query string),
+  each at most 10 entries of 300 characters, no bodies or headers ([renderer README](renderer/README.md), "Ready wait
+  and the two failures"). The picture's `lastError` keeps the reason and the first entries of each list
+  (`DesignRendererAnswer::describeFailedJob()`, `summarizeDiagnostics()`: the `error` up to
+  `DesignRendererAnswer::MAXIMUM_ERROR_LENGTH`, then `DesignRendererAnswer::DIAGNOSTICS_ENTRIES_PER_LIST` entries per
+  list in the order of `DesignRendererAnswer::DIAGNOSTICS_LABELS`, each up to
+  `DesignRendererAnswer::MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH`; the whole reason at most
+  `DesignRendererAnswer::MAXIMUM_FAILURE_REASON_LENGTH` characters, so the 1000 characters of the column still hold the
+  status and the try count): `HTTP 503 components failed: 3 — page error: TypeError: …; mount: mount-failed: Component
+  "review-card": …; request: https://…/pixel.png net::ERR_BLOCKED_BY_CLIENT`. A renderer without `diagnostics` gives
+  the reason alone, as before. The renderer serves the document at `https://design-board.invalid/board.html` (page
+  origin `https://design-board.invalid`; an older renderer used `about:blank`, origin `"null"`). A board with components loses its own scripts before expansion (unless its canvas runs board
   scripts), and the renderer keeps only the loader and the runtime scripts the job names. Boards without a code
   component go through the released Argus path unchanged. A failure without an answer names the transport error;
   redirects are never followed.
@@ -1363,6 +1381,8 @@ vendor/bin/phpunit
 
 `renderer/test/real-render.manual.js` renders a board with a fake runtime in a real Chromium (Playwright from
 `PLAYWRIGHT_MODULE`, the browser from `CHROMIUM_EXECUTABLE`); it is not part of the automatic tests.
+`renderer/test/browser.test.js` is: it renders in a real Chromium with the same two variables and is skipped when
+Playwright cannot be loaded.
 
 The suite runs without an application kernel and without a database (`tests/bootstrap.php` installs a minimal
 container and registers the module's config directory).

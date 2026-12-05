@@ -120,7 +120,10 @@ code components".
   the mark only with its per-job nonce. The HTML export refuses a runtime script holding `<!--` and `<script`.
 - Thumbnails and SVG need renderer contract 2 (`/healthz` with `"contract": 2, "runtime": true`); an older renderer
   fails such pictures at once with "renderer too old for boards with a runtime". "components failed: N" and
-  "runtime not ready after N s" are failed tries with that reason. The HTML export inlines the runtime (refused above
+  "runtime not ready after N s" are failed tries with that reason; from renderer 1.3.1 the picture's `lastError` adds the
+  first lines of the renderer's `diagnostics` (page errors, marked boxes, blocked requests). The renderer page has the
+  origin `https://design-board.invalid` (1.3.1; before it `about:blank`, where `new URL(path, location.origin)` throws).
+  The HTML export inlines the runtime (refused above
   `htmlExportRuntimeMaximumBytes`, 40 MiB).
 - Debugging: `app:design-studio:show` prints the runtime warning and the boxes; the canvas view lists code components
   (`kind: code`, `examples`, `sourceReference`) and `usesRuntime` per board; at most 3 such boards are live at once.

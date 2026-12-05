@@ -73,13 +73,19 @@ short timeout: `DesignStudio.storage.thumbnailStore` naming a store on the same 
 thumbnail key is derived from content hash, theme hash, `rendererVersion` and, when the board pulls in files, its
 dependencies hash (asset files, design system files): changing `rendererVersion` makes every thumbnail render anew.
 
-Boards with a code component (the runtime): the module default `rendererVersion` is `design-board-renderer-1.3.0`
-since 0.12.0 (every thumbnail renders once more unless the application sets its own). Such a board goes through
+Boards with a code component (the runtime): the module default `rendererVersion` is `design-board-renderer-1.3.1`
+(1.3.0 since 0.12.0; every new default renders every thumbnail once more unless the application sets its own). Such a
+board goes through
 `DesignRendererRuntimeClientService` and needs renderer contract 2 (`/healthz` reports `"contract": 2, "runtime": true`,
 checked and cached for `DesignStudio.renderer.healthCacheSeconds`); the runtime files are uploaded on a `409` and the
 job is sent once more. An older renderer fails the picture at once ("renderer too old for boards with a runtime",
 `DesignBoardRenderedThumbnails::$isFinalFailure`: never retried, never stored); "components failed: N" and "runtime not
-ready after N s" (`runtimeReadyTimeoutSeconds`) are ordinary failed tries. An application that overrides
+ready after N s" (`runtimeReadyTimeoutSeconds`) are ordinary failed tries. Renderer 1.3.1 adds `diagnostics` to that
+`503` (the marked boxes, the page's uncaught errors, the blocked or failed request URLs without query string); the
+picture's `lastError` then reads `HTTP 503 components failed: 3 — page error: …; mount: …; request: …`
+(`DesignRendererAnswer::describeFailedJob()`), shown by `app:design-studio:thumbnails`. A runtime that builds URLs from
+`location.origin` needs renderer 1.3.1: it serves the board from `https://design-board.invalid/board.html`, an older
+renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invalid base URL"). An application that overrides
 `DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for
 such a board) and overrides `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` to change the document
 (`readBoardContentForRender()` / `applyDesignSystemForRender()` no longer do).

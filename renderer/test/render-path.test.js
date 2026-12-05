@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   waitForBoardReady, renderBoardThemes, renderBoardVector, prepareHtml, removeScripts, applyThemeInPage, RenderFailure, THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR,
+  BOARD_DOCUMENT_URL, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
 } = require('../renderer');
 const { RUNTIME_FILES_BASE_URL } = require('../runtime-files');
 
@@ -53,12 +54,37 @@ test('a mark without the job nonce is no mark: a board cannot fake readiness', a
 
 /**
  * A fake browser that records what a render does. `readiness` is what the page's ready mark reads; it carries the
- * nonce the render installed unless `forgesMark` (a board that wrote the mark itself).
+ * nonce the render installed unless `forgesMark` (a board that wrote the mark itself). The page opens the board through
+ * the recorded route handler (as Chromium does); `pageEvents` ([event, payload]) are emitted when the board loaded,
+ * `problemBoxes` is what the page's marked boxes read.
  */
-const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false } = {}) => {
-  const record = { routes: [], contents: [], evaluations: [], routed: [], closed: 0, nonce: undefined };
+const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [] } = {}) => {
+  const record = { routes: [], contents: [], navigations: [], evaluations: [], routed: [], closed: 0, nonce: undefined, listeners: {} };
+  /** sends a fake request through the recorded route handler */
+  const request = async (url, method = 'GET', { isNavigation = false, isMainFrame = true } = {}) => {
+    const outcome = {};
+    await record.routes[0].handler({
+      request: () => ({
+        url: () => url,
+        method: () => method,
+        isNavigationRequest: () => isNavigation,
+        frame: () => ({ parentFrame: () => (isMainFrame ? null : {}) }),
+      }),
+      abort: async reason => void (outcome.aborted = reason),
+      fulfill: async response => void (outcome.fulfilled = response),
+    });
+    return outcome;
+  };
   const page = {
-    setContent: async html => void record.contents.push(html),
+    goto: async (url, options) => {
+      record.navigations.push({ url, options });
+      const outcome = await request(url, 'GET', { isNavigation: true });
+      if (!outcome.fulfilled) throw new Error(`net::ERR_BLOCKED_BY_CLIENT at ${url}`);
+      record.contents.push(outcome.fulfilled.body);
+      record.documentHeaders = outcome.fulfilled.headers;
+      for (const [event, payload] of pageEvents) for (const listener of record.listeners[event] ?? []) listener(payload);
+    },
+    on: (event, listener) => void (record.listeners[event] ??= []).push(listener),
     evaluate: async (fn, argument) => {
       if (fn === applyThemeInPage) {
         record.evaluations.push(['theme', ...argument]);
@@ -67,6 +93,10 @@ const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files 
       if (String(fn).includes('data-design-board-ready')) {
         record.evaluations.push(['readiness']);
         return { ...readiness, nonce: forgesMark ? null : record.nonce ?? null };
+      }
+      if (String(fn).includes('data-design-component-problem')) {
+        record.evaluations.push(['problem boxes', argument]);
+        return problemBoxes.slice(0, argument);
       }
       record.evaluations.push(['other']);
       return 0;
@@ -82,16 +112,6 @@ const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files 
     close: async () => void record.closed++,
   };
   const browser = { newContext: async () => context };
-  /** sends a fake request through the recorded route handler */
-  const request = async (url, method = 'GET') => {
-    const outcome = {};
-    await record.routes[0].handler({
-      request: () => ({ url: () => url, method: () => method }),
-      abort: async reason => void (outcome.aborted = reason),
-      fulfill: async response => void (outcome.fulfilled = response),
-    });
-    return outcome;
-  };
   const runtimeFiles = { read: async sha256 => Buffer.from(files[sha256] ?? '') };
   return { browser, record, request, runtimeFiles };
 };
@@ -107,6 +127,13 @@ test('a job without runtime renders exactly as before: everything aborted, scrip
   assert.strictEqual(record.routes[0].pattern, '**/*');
   assert.deepStrictEqual(await request(`${RUNTIME_FILES_BASE_URL}${SHA_A}/runtime.js`), { aborted: 'blockedbyclient' });
   assert.deepStrictEqual(record.contents, [prepareHtml(BOARD, false)]);
+  // the board is the document at BOARD_DOCUMENT_URL, answered by the route; other requests to it are aborted
+  assert.deepStrictEqual(record.navigations, [{ url: BOARD_DOCUMENT_URL, options: { waitUntil: 'load', timeout: 60_000 } }]);
+  assert.strictEqual(record.documentHeaders['Content-Type'], 'text/html; charset=utf-8');
+  assert.deepStrictEqual(await request(BOARD_DOCUMENT_URL), { aborted: 'blockedbyclient' });
+  assert.deepStrictEqual(await request(BOARD_DOCUMENT_URL, 'GET', { isNavigation: true, isMainFrame: false }), { aborted: 'blockedbyclient' });
+  assert.deepStrictEqual(await request(BOARD_DOCUMENT_URL, 'POST', { isNavigation: true }), { aborted: 'blockedbyclient' });
+  assert.deepStrictEqual(Object.keys(record.listeners), [], 'a job without runtime listens to nothing');
   assert.ok(!record.evaluations.some(([kind]) => kind === 'readiness'));
   assert.deepStrictEqual(record.evaluations.filter(([kind]) => kind === 'theme'), [
     ['theme', THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR, '<style data-design-theme>:root{--a:1}</style>'],
@@ -171,4 +198,92 @@ test('a runtime job whose board failed returns no picture', async () => {
   await assert.rejects(renderBoardVector(browser, { html: BOARD, width: 100, height: 50, theme: null, runtime }, { runtimeFiles }), {
     statusCode: 503, message: 'components failed: 1',
   });
+});
+
+/** An uncaught error as Playwright hands it to `pageerror`. */
+const pageError = (name, message, stackFrame) => Object.assign(new Error(message), {
+  name,
+  stack: `${name}: ${message}\n    at ${stackFrame}\n    at more (https://design-board.invalid/board.html:9:9)`,
+});
+
+/** A request as Playwright hands it to `requestfailed`. */
+const failedRequest = (url, errorText) => ({ url: () => url, failure: () => ({ errorText }) });
+
+const RUNTIME_WITHOUT_FILES = { scripts: [], styles: [], readyTimeoutMilliseconds: 1000 };
+
+test('a failed runtime job carries its diagnostics: marked boxes, uncaught errors, failed requests without query string', async () => {
+  const { browser, runtimeFiles, record } = fakeBrowser({
+    readiness: { ready: 'failed', failedMounts: '1' },
+    pageEvents: [
+      ['pageerror', pageError('TypeError', "Failed to construct 'URL': Invalid base URL", `start (${RUNTIME_FILES_BASE_URL}${SHA_A}/runtime.js:1:2345)`)],
+      ['requestfailed', failedRequest('https://example.com/pixel.png?token=secret#part', 'net::ERR_BLOCKED_BY_CLIENT')],
+      // the same picture tried once more (another query): one entry
+      ['requestfailed', failedRequest('https://example.com/pixel.png?token=other', 'net::ERR_BLOCKED_BY_CLIENT')],
+      ['requestfailed', failedRequest('data:image/png;base64,AAAA', 'net::ERR_INVALID_URL')],
+    ],
+    problemBoxes: ['mount-failed: Component "hello": no DesignStudioRuntime'],
+  });
+  const job = { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: RUNTIME_WITHOUT_FILES };
+  const failure = await renderBoardThemes(browser, job, { runtimeFiles }).then(() => null, error => error);
+  assert.ok(failure instanceof RenderFailure);
+  assert.strictEqual(failure.message, 'components failed: 1', 'the reason stays as it was');
+  assert.deepStrictEqual(failure.diagnostics, {
+    mountErrors: ['mount-failed: Component "hello": no DesignStudioRuntime'],
+    pageErrors: [`TypeError: Failed to construct 'URL': Invalid base URL (at start (${RUNTIME_FILES_BASE_URL}${SHA_A}/runtime.js:1:2345))`],
+    failedRequests: ['https://example.com/pixel.png net::ERR_BLOCKED_BY_CLIENT', 'data:image/png;base64 net::ERR_INVALID_URL'],
+  });
+  assert.ok(!JSON.stringify(failure.diagnostics).includes('secret'));
+  assert.deepStrictEqual(Object.keys(record.listeners).sort(), ['pageerror', 'requestfailed']);
+  // the same for a board without a ready mark, and for the vector job
+  const notReady = fakeBrowser({ readiness: { ready: null, failedMounts: null }, pageEvents: [['pageerror', pageError('Error', 'boom', 'x (https://design-board.invalid/board.html:1:1)')]] });
+  const notReadyFailure = await renderBoardThemes(notReady.browser, { ...job }, { runtimeFiles }).then(() => null, error => error);
+  assert.strictEqual(notReadyFailure.message, 'runtime not ready after 1 s');
+  assert.deepStrictEqual(notReadyFailure.diagnostics.pageErrors, ['Error: boom (at x (https://design-board.invalid/board.html:1:1))']);
+  const vector = fakeBrowser({ readiness: { ready: 'failed', failedMounts: '1' }, problemBoxes: ['mount-failed: Component "a": x'] });
+  const vectorFailure = await renderBoardVector(vector.browser, { html: BOARD, width: 100, height: 50, theme: null, runtime: RUNTIME_WITHOUT_FILES }, { runtimeFiles }).then(() => null, error => error);
+  assert.deepStrictEqual(vectorFailure.diagnostics, { mountErrors: ['mount-failed: Component "a": x'], pageErrors: [], failedRequests: [] });
+});
+
+test('diagnostics keep the first entries of each list, each cut to its length', async () => {
+  const longText = 'x'.repeat(DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH + 200);
+  const pageEvents = [];
+  for (let index = 0; index < 15; index++) {
+    pageEvents.push(['pageerror', pageError('Error', `error ${index} ${longText}`, 'f (https://design-board.invalid/board.html:1:1)')]);
+    pageEvents.push(['requestfailed', failedRequest(`https://example.com/${index}/${longText}?q=1`, 'net::ERR_BLOCKED_BY_CLIENT')]);
+  }
+  const problemBoxes = Array.from({ length: 15 }, (unused, index) => `mount-failed: Component "c${index}": ${longText}`);
+  const { browser, runtimeFiles, record } = fakeBrowser({ readiness: { ready: 'failed', failedMounts: '15' }, pageEvents, problemBoxes });
+  const failure = await renderBoardThemes(browser, { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: RUNTIME_WITHOUT_FILES }, { runtimeFiles }).then(() => null, error => error);
+  for (const listName of ['mountErrors', 'pageErrors', 'failedRequests']) {
+    const entries = failure.diagnostics[listName];
+    assert.strictEqual(entries.length, DIAGNOSTICS_MAXIMUM_ENTRIES, listName);
+    for (const entry of entries) assert.ok(entry.length <= DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, `${listName}: ${entry.length}`);
+  }
+  assert.ok(failure.diagnostics.pageErrors[0].startsWith('Error: error 0 '));
+  assert.ok(failure.diagnostics.failedRequests[9].startsWith('https://example.com/9/'));
+  assert.ok(failure.diagnostics.mountErrors[0].startsWith('mount-failed: Component "c0"'));
+  // the page is asked for no more boxes than a list keeps
+  assert.deepStrictEqual(record.evaluations.find(([kind]) => kind === 'problem boxes'), ['problem boxes', DIAGNOSTICS_MAXIMUM_ENTRIES]);
+});
+
+test('a URL in the diagnostics: no query string, no fragment, a data: URL only up to its media type', () => {
+  assert.strictEqual(stripUrlForDiagnostics('https://example.com/a/b.js?token=secret&x=1#frag'), 'https://example.com/a/b.js');
+  assert.strictEqual(stripUrlForDiagnostics('data:text/javascript;base64,c2VjcmV0'), 'data:text/javascript;base64');
+  assert.strictEqual(stripUrlForDiagnostics('data:no-comma-at-all'), 'data:');
+  assert.strictEqual(stripUrlForDiagnostics('not a url?token=1'), 'not a url');
+  assert.strictEqual(describePageError('thrown string'), 'thrown string');
+  assert.strictEqual(describePageError(Object.assign(new Error('bad'), { name: 'Uncaught TypeError', stack: '' })), 'TypeError: bad');
+  assert.strictEqual(
+    describePageError(pageError('TypeError', 'x is not a function', 'g (https://design-board.invalid/board.html?token=1:3:4)')),
+    'TypeError: x is not a function (at g (https://design-board.invalid/board.html))'
+  );
+});
+
+test('a failure that is not the board\'s (an aborted job, a failed load) carries no diagnostics', async () => {
+  const { browser, runtimeFiles } = fakeBrowser();
+  const controller = new AbortController();
+  controller.abort();
+  const aborted = await renderBoardThemes(browser, { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: RUNTIME_WITHOUT_FILES }, { runtimeFiles, signal: controller.signal }).then(() => null, error => error);
+  assert.strictEqual(aborted.message, 'aborted');
+  assert.strictEqual(aborted.diagnostics, undefined);
 });

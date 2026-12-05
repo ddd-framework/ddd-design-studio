@@ -38,8 +38,8 @@ class DesignStudioThumbnailsService extends EntitiesService
 {
     public const DEFAULT_ENTITY_CLASS = DesignStudioThumbnail::class;
 
-    /** @var string Fallback of the config `DesignStudio.renderer.rendererVersion` */
-    public const string DEFAULT_RENDERER_VERSION = '1';
+    /** @var string Fallback of the config `DesignStudio.renderer.rendererVersion` (the module default) */
+    public const string DEFAULT_RENDERER_VERSION = 'design-board-renderer-1.3.1';
 
     /**
      * @return bool thumbnails are rendered and shown

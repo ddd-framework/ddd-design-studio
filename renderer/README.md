@@ -5,7 +5,8 @@ The design studio shows thumbnails on a zoomed-out canvas when a renderer is con
 below; this folder is a working example: a stateless Node + Playwright/Chromium service with no database and no
 secrets besides the caller tokens. It needs **no network access** — every request a page makes is aborted, so boards
 must be self-contained (fonts are bundled, see `renderer.js`). The only files it keeps are the runtime files of code
-components that the studio uploads (contract 2, below).
+components that the studio uploads (contract 2, below). The page gets the board from the renderer itself, at the fixed
+address `https://design-board.invalid/board.html` (renderer 1.3.1, see "Page origin"), in a new browser context per job.
 
 The module calls it through `ArgusDesignBoardRenderedThumbnails` from the Messenger handler
 `RenderDesignStudioThumbnailsHandler`. Without a renderer the canvas shows frames with titles when zoomed out and the
@@ -67,7 +68,8 @@ Response (Argus batch envelope):
 ```
 
 Errors: `{ "status": <code>, "error": "<message>" }` with the same HTTP status (400 invalid body, 401, 404 unknown job,
-409 missing runtime files, 413, 429, 500, 503 runtime not ready / components failed, 504). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
+409 missing runtime files, 413, 429, 500, 503 runtime not ready / components failed — with `diagnostics` since 1.3.1,
+see "Ready wait and the two failures" —, 504). The studio treats 401 / 429 / 502 / 504 and transport errors as "try again later" (thumbnails
 stay as they are). The reduced thumbnail is derived by the studio from `full`.
 
 ### `POST /designBoardRenderer/vector`
@@ -188,12 +190,47 @@ loader's `ready`. Then:
 - `failed` → the job fails with `components failed: <data-design-failed-mounts>`;
 - no mark in time → the job fails with `runtime not ready after <N> s`.
 
-Both failures answer `503 { "status": 503, "error": "<reason>" }` and return no image. The studio treats `503` as a
-failed try that may be repeated and never stores a picture from it.
+Both failures answer `503 { "status": 503, "error": "<reason>", "diagnostics": { … } }` and return no image. The
+studio treats `503` as a failed try that may be repeated and never stores a picture from it.
+
+`diagnostics` (renderer 1.3.1) says what the page reported, in three lists of texts, each at most 10 entries (the
+first ones, without repeats) of at most 300 characters:
+
+```json
+"diagnostics": {
+  "mountErrors": ["mount-failed: Component \"review-card\": no DesignStudioRuntime"],
+  "pageErrors": ["TypeError: Failed to construct 'URL': Invalid base URL (at <anonymous> (https://design-studio-runtime.invalid/runtime-files/<sha256>/runtime.js:1:1))"],
+  "failedRequests": ["https://example.com/pixel.png net::ERR_BLOCKED_BY_CLIENT"]
+}
+```
+
+- `mountErrors`: the marked boxes of the board (`[data-design-component-problem]`, read when the job fails),
+  `<reason>: <text>` — the loader's failed mounts (`mount-failed`) and the studio's own boxes;
+- `pageErrors`: the page's uncaught errors (`pageerror`), `<name>: <message>` and the first stack frame;
+- `failedRequests`: requests that were aborted or failed (`requestfailed`), the URL without query string and fragment
+  (a `data:` URL only up to its media type) and the browser's reason.
+
+No request or response body, no header and no query string is reported. The same object is written to the renderer's
+log line `render failed`. The `503` status and the `error` text are the same as before 1.3.1, so a studio that does
+not read `diagnostics` keeps working; the studio released with renderer 1.3.1 puts their first lines into the
+picture's `lastError`.
 
 A runtime that blocks the page's main thread (an endless loop in a script) does not end as "runtime not ready": the
-page never reaches `load`, so the job fails with the page-load error of `setContent` (its 60 s limit) or the request's
-own time limit (`504`), whichever comes first.
+page never reaches `load`, so the job fails with the load error of the board document (its 60 s limit) or the
+request's own time limit (`504`), whichever comes first.
+
+### Page origin
+
+The board document is answered by the page's own request interception at `https://design-board.invalid/board.html`
+(renderer 1.3.1; before it the page was `about:blank` with the origin `"null"`). The renderer page has origin
+`https://design-board.invalid`: `location.origin` is that string and `new URL('/x', location.origin)` works, as in the
+studio's frame and the HTML export. The address lies on the reserved top-level domain `.invalid` and is never resolved;
+every other request to it is aborted. Every job, with or without `runtime`, is served this way, and the document is byte
+for byte the one before 1.3.1. A board without scripts renders the same picture; a board whose scripts run (`scripts`)
+now has `localStorage`, `sessionStorage` and cookies of that origin (on `about:blank` they threw). Each job gets a new
+browser context, so nothing a job stores is seen by the next. A runtime job keeps the loader's in-memory stand-ins for
+storage and cookies. A `<meta http-equiv="Content-Security-Policy">` in the document (the HTML export carries one)
+applies as before: the loader runs by its hash, other inline scripts do not.
 
 ### An application with its own renderer copy
 
@@ -208,7 +245,10 @@ components:
    `RENDER_RUNTIME_FILES_MAX_BYTES`;
 4. bump `rendererVersion` in the studio's `renderer.php` so thumbnails are rendered anew.
 
-A copy that stays on contract 1 keeps working for boards without code components.
+A copy that stays on contract 1 keeps working for boards without code components. A copy of contract 2 from before
+1.3.1 keeps working with a newer studio: it answers without `diagnostics` (the picture's `lastError` then holds the
+`error` alone) and serves the board from `about:blank`, where a runtime that builds URLs from `location.origin` fails.
+To get both, take over `renderer.js` and `app.js` of 1.3.1 and bump `rendererVersion`.
 
 ## Environment
 
@@ -256,8 +296,11 @@ Without Docker (Playwright installed, e.g. `npm install` in this folder and an i
 node server.js --port=18080 --channel=chrome   # auth off without RENDER_TOKENS_*
 ```
 
-Tests (`node:test`, no Chromium needed): `npm test` (= `node --test "test/*.test.js"`). A real render of a tiny fake
-runtime through `renderer.js` (needs an installed Playwright and Chromium):
+Tests (`node:test`, no Chromium needed): `npm test` (= `node --test "test/*.test.js"`). `test/browser.test.js` renders
+in a real Chromium (page origin, meta policy and loader hash, diagnostics, a new context per job) when Playwright can
+be loaded (`PLAYWRIGHT_MODULE=<path of playwright>`, optionally `CHROMIUM_EXECUTABLE=<browser binary>`); without it
+its tests are skipped. A real render of a tiny fake runtime through `renderer.js` (needs an installed Playwright and
+Chromium):
 
 ```bash
 PLAYWRIGHT_MODULE=<path of playwright> [CHROMIUM_EXECUTABLE=<browser binary>] node test/real-render.manual.js <out.png>

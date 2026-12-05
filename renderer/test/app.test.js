@@ -149,3 +149,33 @@ test('a render failure of the board answers 503 with the reason', async t => {
   assert.strictEqual(vector.status, 503);
   assert.deepStrictEqual(await vector.json(), { status: 503, error: 'runtime not ready after 10 s' });
 });
+
+test('a failed runtime job answers 503 with the same error and its diagnostics, and logs them', async t => {
+  const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')) });
+  const { RenderFailure } = require('../renderer');
+  const diagnostics = {
+    mountErrors: ['mount-failed: Component "hello": no DesignStudioRuntime'],
+    pageErrors: ["TypeError: Failed to construct 'URL': Invalid base URL"],
+    failedRequests: ['https://example.com/pixel.png net::ERR_BLOCKED_BY_CLIENT'],
+  };
+  const renderers = {
+    renderBoardThemes: async () => {
+      throw Object.assign(new RenderFailure('components failed: 3'), { diagnostics });
+    },
+    renderBoardVector: async () => {
+      throw new Error('not used');
+    },
+  };
+  const logged = [];
+  const { server } = createServer({ getBrowser: () => null, store, env: {}, renderers, log: (level, message, fields) => logged.push({ level, message, fields }) });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', runtime: {} }) });
+  assert.strictEqual(response.status, 503);
+  assert.deepStrictEqual(await response.json(), { status: 503, error: 'components failed: 3', diagnostics });
+  const failureLog = logged.find(entry => entry.message === 'render failed');
+  assert.strictEqual(failureLog.level, 'error');
+  assert.deepStrictEqual(failureLog.fields.diagnostics, diagnostics);
+  assert.strictEqual(failureLog.fields.error, 'components failed: 3');
+});

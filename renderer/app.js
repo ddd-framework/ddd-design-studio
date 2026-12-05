@@ -198,8 +198,14 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
       log('info', 'rendered', { job: jobName, callerClass, queuedMs, totalMs: Date.now() - startedAt, images: data.images?.length ?? 1, runtime: Boolean(validJob.runtime) });
     } catch (error) {
       const statusCode = abortController.signal.aborted ? 504 : (error.statusCode ?? (error instanceof SyntaxError ? 400 : 500));
-      log(statusCode >= 500 ? 'error' : 'warn', 'render failed', { job: jobName, callerClass, statusCode, error: String(error.message ?? error) });
-      if (!response.headersSent) sendError(response, statusCode, String(error.message ?? error));
+      const message = String(error.message ?? error);
+      // a failed runtime job (503) carries what the page reported: marked boxes, uncaught errors, failed request URLs
+      const diagnostics = statusCode === 503 && error.diagnostics ? error.diagnostics : null;
+      log(statusCode >= 500 ? 'error' : 'warn', 'render failed', { job: jobName, callerClass, statusCode, error: message, ...(diagnostics ? { diagnostics } : {}) });
+      if (!response.headersSent) {
+        if (diagnostics) sendJson(response, statusCode, { status: statusCode, error: message, diagnostics });
+        else sendError(response, statusCode, message);
+      }
     } finally {
       clearTimeout(timer);
       releaseFiles();

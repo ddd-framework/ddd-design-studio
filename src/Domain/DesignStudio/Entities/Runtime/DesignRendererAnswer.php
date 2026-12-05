@@ -11,6 +11,28 @@ use DDD\Domain\Base\Entities\ValueObject;
  */
 class DesignRendererAnswer extends ValueObject
 {
+    /** @var int Longest part of the renderer's `error` a failure reason keeps */
+    public const int MAXIMUM_ERROR_LENGTH = 500;
+
+    /**
+     * @var int Longest failure reason of a job: a picture's lastError (1000 characters) still holds `HTTP <status> `
+     *      in front and ` (after <n> tries)` behind it
+     */
+    public const int MAXIMUM_FAILURE_REASON_LENGTH = 900;
+
+    /** @var int Entries of each diagnostics list a failure reason names (the first ones) */
+    public const int DIAGNOSTICS_ENTRIES_PER_LIST = 2;
+
+    /** @var int Longest diagnostics entry a failure reason names */
+    public const int MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH = 200;
+
+    /**
+     * @var string[] The lists of a failed job's `diagnostics` (renderer 1.3.1) => their label in a failure reason, in
+     *      the order they are named: the page's uncaught errors usually name the cause, the marked boxes and the
+     *      failed requests follow from it
+     */
+    public const array DIAGNOSTICS_LABELS = ['pageErrors' => 'page error', 'mountErrors' => 'mount', 'failedRequests' => 'request'];
+
     /** @var int|null HTTP status; null when there was no answer */
     public ?int $statusCode = null;
 
@@ -47,6 +69,50 @@ class DesignRendererAnswer extends ValueObject
         $designRendererAnswer->statusCode = $statusCode;
         $designRendererAnswer->failureReason = $failureReason;
         return $designRendererAnswer;
+    }
+
+    /**
+     * The failure reason of a job the renderer answered with an error status: its `error` (at most
+     * MAXIMUM_ERROR_LENGTH characters) and, when the answer carries `diagnostics`, their first entries
+     * (summarizeDiagnostics()); at most MAXIMUM_FAILURE_REASON_LENGTH characters. An answer without `diagnostics`
+     * (a renderer before 1.3.1, any status but 503) gives the `error` alone, as before.
+     * @param mixed $answer the decoded JSON body of the answer
+     * @return string `components failed: 3 — page error: …; mount: …; request: …`
+     */
+    public static function describeFailedJob(mixed $answer): string
+    {
+        $error = is_array($answer) && isset($answer['error']) ? (string)$answer['error'] : 'unexpected answer';
+        $failureReason = mb_substr($error, 0, static::MAXIMUM_ERROR_LENGTH);
+        $diagnosticsSummary = is_array($answer) ? static::summarizeDiagnostics($answer['diagnostics'] ?? null) : null;
+        if ($diagnosticsSummary !== null) {
+            $failureReason .= ' — ' . $diagnosticsSummary;
+        }
+        return mb_substr($failureReason, 0, static::MAXIMUM_FAILURE_REASON_LENGTH);
+    }
+
+    /**
+     * @param mixed $diagnostics the `diagnostics` of a failed job: lists of texts (`pageErrors`, `mountErrors`,
+     *        `failedRequests`); anything else in it is ignored
+     * @return string|null one line: the first DIAGNOSTICS_ENTRIES_PER_LIST entries of each list with its label
+     *                     (DIAGNOSTICS_LABELS), each flattened to one line and cut at MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH,
+     *                     separated by `; `; null when there is no entry
+     */
+    public static function summarizeDiagnostics(mixed $diagnostics): ?string
+    {
+        if (!is_array($diagnostics)) {
+            return null;
+        }
+        $summaryParts = [];
+        foreach (static::DIAGNOSTICS_LABELS as $listName => $label) {
+            $entries = is_array($diagnostics[$listName] ?? null) ? array_values(array_filter($diagnostics[$listName], 'is_string')) : [];
+            foreach (array_slice($entries, 0, static::DIAGNOSTICS_ENTRIES_PER_LIST) as $entry) {
+                $entryLine = trim((string)preg_replace('/\s+/u', ' ', $entry));
+                if ($entryLine !== '') {
+                    $summaryParts[] = $label . ': ' . mb_substr($entryLine, 0, static::MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH);
+                }
+            }
+        }
+        return $summaryParts === [] ? null : implode('; ', $summaryParts);
     }
 
     /**

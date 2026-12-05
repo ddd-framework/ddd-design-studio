@@ -23,7 +23,7 @@ return [
     'timeoutSeconds' => 60,
     // part of every thumbnail key: change it when the renderer's output changes (browser, fonts) and every thumbnail
     // is rendered anew
-    'rendererVersion' => 'design-board-renderer-1.3.0',
+    'rendererVersion' => 'design-board-renderer-1.3.1',
     // seconds the loader and the renderer wait for a board with a code component to report ready (renderer contract 2)
     'runtimeReadyTimeoutSeconds' => 10,
     // seconds a renderer's health answer "contract 2 with runtimes" is trusted before it is asked again

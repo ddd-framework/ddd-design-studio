@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+**Renderer 1.3.1: a board with code components that fails says why, and its page has a real origin.**
+
+- **Fixed: a runtime that builds URLs from `location.origin` failed in thumbnails and the SVG export.** The renderer
+  loaded the board with `setContent()`, so the page was `about:blank`, `location.origin` the string `"null"` and
+  `new URL(path, location.origin)` threw (`TypeError: Failed to construct 'URL': Invalid base URL`); the runtime never
+  defined `window.DesignStudioRuntime`, every mount failed and the job ended `503 components failed: N`. The studio's frame
+  and the HTML export have a real URL, so only the renderer was affected. The renderer now serves the board document
+  itself at `https://design-board.invalid/board.html` (the reserved top-level domain `.invalid`, never resolved): the
+  page has the origin `https://design-board.invalid`. Every job takes this path, also boards without a runtime; the
+  document is byte for byte the same, every other request is handled as before (runtime files from the store,
+  everything else aborted), and each job still gets a new browser context. A board without scripts renders the same
+  picture. A board whose scripts run (canvas with board scripts) now reaches `localStorage`, `sessionStorage` and
+  cookies of that origin, which threw on `about:blank`; nothing carries over between jobs. A meta policy in the
+  document (the HTML export's) applies as before.
+- **Added: `diagnostics` in the renderer's `503` of a runtime job** (`components failed: N`, `runtime not ready after
+  N s`): `mountErrors` (the board's marked boxes, the loader's `mount-failed` among them), `pageErrors` (uncaught errors
+  of the page with their first stack frame), `failedRequests` (aborted or failed requests: URL without query string and
+  fragment, a `data:` URL only up to its media type, and the browser's reason). Each list at most 10 entries of 300
+  characters, repeats dropped; no request or response body, no header. The renderer writes the same object to its log
+  line `render failed`. Status `503` and the `error` text are unchanged. The loader is unchanged (its hash too): the
+  renderer reads the marked boxes the loader already writes.
+- **Added: the picture's `lastError` names the first lines of the diagnostics**:
+  `HTTP 503 components failed: 3 — page error: TypeError: …; mount: mount-failed: Component "…": …; request: …`
+  (`DesignRendererAnswer::describeFailedJob()` and `summarizeDiagnostics()`: the error at most 500 characters as
+  before, the first two entries of each list at most 200 characters each, the whole reason at most
+  `DesignRendererAnswer::MAXIMUM_FAILURE_REASON_LENGTH` = 900 characters so the column's 1000 still hold the status and
+  the try count). An answer without `diagnostics` gives the reason exactly as before. No schema change.
+- **Thumbnails render once more.** The renderer's output can change (board scripts, runtimes that failed before), so
+  the module default `DesignStudio.renderer.rendererVersion` is now `design-board-renderer-1.3.1`, and so is the
+  fallback `DesignStudioThumbnailsService::DEFAULT_RENDERER_VERSION` (was `1`, used when an application's
+  `renderer.php` names no `rendererVersion`). An application that sets its own `rendererVersion` changes it when it
+  deploys renderer 1.3.1. The renderer's `package.json` is 1.3.1.
+- **Nothing to do for an application with its own renderer copy:** a renderer before 1.3.1 keeps working with this
+  studio (no `diagnostics`: `lastError` holds the reason alone; its page stays `about:blank`). To get both, take over
+  `renderer.js` and `app.js` (renderer README, "An application with its own renderer copy").
+- **Tests:** renderer `test/browser.test.js` renders in a real Chromium (page origin, `new URL('/x', location.origin)`,
+  the meta policy with the loader's hash, the three diagnostics lists, a new context per job); it is skipped when
+  Playwright cannot be loaded (`PLAYWRIGHT_MODULE`, `CHROMIUM_EXECUTABLE`). The fake-browser tests cover the board
+  document route, each list and the caps; PHP tests cover the failure reason and the picture's `lastError`.
+
 ## 0.12.1
 
 - **Fixed: the studio works with an object store whose driver has the narrow contract.** Snapshots, thumbnails and

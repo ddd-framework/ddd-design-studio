@@ -9,7 +9,12 @@
 //
 // Runtime jobs (contract 2, `job.runtime`): the board carries the studio's loader and references the runtime's files
 // under RUNTIME_FILES_BASE_URL; exactly the listed files are answered from the file store (runtime-files.js), every
-// other request stays aborted. The picture is taken only when the loader marked the board `ready`.
+// other request stays aborted. The picture is taken only when the loader marked the board `ready`; a board that ends
+// `failed` or without a mark fails with a RenderFailure that carries what the page reported (`diagnostics`).
+//
+// Page origin: every board is served by the page's own request interception at BOARD_DOCUMENT_URL (a host on the
+// reserved TLD `.invalid`, never resolvable), so `location.origin` is `https://design-board.invalid` and URLs built
+// from it are valid. Every job gets a new browser context: nothing a page stores is seen by the next job.
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -23,6 +28,16 @@ const THEME_STYLE_SELECTOR = 'style[data-design-theme]';
 const THEME_POSITION_SELECTOR = '[data-design-theme-position]';
 const THEME_POSITION_TAG_PATTERN = /<([a-z][a-z0-9-]*)\b[^>]*\sdata-design-theme-position(?=[\s=/>])[^>]*>/i;
 const VOID_ELEMENT_NAMES = new Set(['meta', 'link', 'base', 'br', 'hr', 'img', 'input', 'source', 'wbr']);
+
+/** Where the board document is served from (the page's origin is `https://design-board.invalid`). */
+const BOARD_DOCUMENT_URL = 'https://design-board.invalid/board.html';
+/** Longest time the board document may take to reach `load`. */
+const BOARD_LOAD_TIMEOUT_MILLISECONDS = 60_000;
+
+/** Entries per list of a failure's diagnostics (the first ones: they name the cause). */
+const DIAGNOSTICS_MAXIMUM_ENTRIES = 10;
+/** Characters per entry of a failure's diagnostics. */
+const DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH = 300;
 
 let fontFaceCss = null;
 /** @returns {string} `<style>` with the bundled Montserrat weights as data: URLs (built once per process) */
@@ -135,13 +150,118 @@ const applyThemeInPage = ([themeSelector, markerSelector, styleHtml]) => {
   else document.head.insertAdjacentHTML('afterbegin', styleHtml);
 };
 
-/** A failed render the studio may try again (HTTP 503): a runtime that did not get ready, or failed components. */
+/**
+ * A failed render the studio may try again (HTTP 503): a runtime that did not get ready, or failed components.
+ * `diagnostics` is what the page reported (collectDiagnostics), null until a render attached it.
+ */
 class RenderFailure extends Error {
   constructor(message) {
     super(message);
     this.statusCode = 503;
+    this.diagnostics = null;
   }
 }
+
+/** One line of at most DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH characters. */
+const toDiagnosticsEntry = text => {
+  const line = String(text).replace(/\s+/g, ' ').trim();
+  return line.length > DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH ? line.slice(0, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH) : line;
+};
+
+/**
+ * Adds an entry while the list holds fewer than DIAGNOSTICS_MAXIMUM_ENTRIES; an entry the list already holds is not
+ * repeated (Chromium may try a blocked picture twice).
+ */
+const addDiagnosticsEntry = (entries, text) => {
+  const entry = toDiagnosticsEntry(text);
+  if (entries.length < DIAGNOSTICS_MAXIMUM_ENTRIES && !entries.includes(entry)) entries.push(entry);
+};
+
+/**
+ * A URL as diagnostics name it: without query string and fragment (they may carry tokens); a `data:` URL only up to its
+ * media type (never its content).
+ */
+const stripUrlForDiagnostics = url => {
+  const text = String(url);
+  if (/^data:/i.test(text)) return text.slice(0, Math.max(5, text.indexOf(',')));
+  try {
+    const parsed = new URL(text);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.href;
+  } catch {
+    return text.split(/[?#]/)[0];
+  }
+};
+
+/**
+ * An uncaught error of the page: `<name>: <message>` and where it was thrown (the first frame, URL without query).
+ * Chromium names an error thrown by a script file `Uncaught <name>`; the prefix is left out.
+ */
+const describePageError = error => {
+  const name = error && typeof error.name === 'string' ? error.name.replace(/^Uncaught\s+/, '') : '';
+  const message = error && error.message !== undefined ? String(error.message) : String(error);
+  const text = name && !message.startsWith(name) ? `${name}: ${message}` : message;
+  const firstFrame = error && typeof error.stack === 'string' ? error.stack.split('\n').find(line => /^\s+at\s/.test(line)) : undefined;
+  return firstFrame ? `${text} (${firstFrame.trim().replace(/https?:\/\/[^\s)]+/g, stripUrlForDiagnostics)})` : text;
+};
+
+/** A request of the page that was aborted or failed: its URL without query string, and the browser's reason. */
+const describeFailedRequest = request => {
+  let reason = 'failed';
+  try {
+    reason = request.failure()?.errorText || reason;
+  } catch {
+    // a request without failure details keeps the generic reason
+  }
+  return `${stripUrlForDiagnostics(request.url())} ${reason}`;
+};
+
+/**
+ * Runs IN THE PAGE (page.evaluate): the marked boxes of the board, `<reason>: <text>` (the loader's failed mounts are
+ * `mount-failed: Component "<name>": <message>`; the studio's boxes name their reason too). Uses nothing outside its
+ * argument.
+ */
+const readProblemBoxesInPage = maximumEntries =>
+  Array.prototype.slice.call(document.querySelectorAll('[data-design-component-problem]'), 0, maximumEntries).map(
+    element => `${element.getAttribute('data-design-component-problem') || 'problem'}: ${element.textContent || ''}`
+  );
+
+/**
+ * Starts listening to a page for the diagnostics of a failed runtime job: uncaught errors (`pageerror`) and requests
+ * that were aborted or failed (`requestfailed`). No request or response body, no header is read.
+ * @returns {{pageErrors: string[], failedRequests: string[]}}
+ */
+const listenForDiagnostics = page => {
+  const observed = { pageErrors: [], failedRequests: [] };
+  page.on('pageerror', error => addDiagnosticsEntry(observed.pageErrors, describePageError(error)));
+  page.on('requestfailed', request => addDiagnosticsEntry(observed.failedRequests, describeFailedRequest(request)));
+  return observed;
+};
+
+/**
+ * What a failed runtime job reports: the marked boxes of the board (`mountErrors`), the page's uncaught errors
+ * (`pageErrors`) and the aborted or failed requests (`failedRequests`); each list at most DIAGNOSTICS_MAXIMUM_ENTRIES
+ * entries of at most DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH characters. A page that cannot be read any more gives no boxes.
+ * @returns {Promise<{mountErrors: string[], pageErrors: string[], failedRequests: string[]}>}
+ */
+const collectDiagnostics = async (page, observed) => {
+  let problemBoxes = [];
+  try {
+    problemBoxes = await page.evaluate(readProblemBoxesInPage, DIAGNOSTICS_MAXIMUM_ENTRIES);
+  } catch {
+    // the page is gone (aborted job, crashed renderer process)
+  }
+  const mountErrors = [];
+  for (const problemBox of Array.isArray(problemBoxes) ? problemBoxes : []) addDiagnosticsEntry(mountErrors, problemBox);
+  return { mountErrors, pageErrors: [...observed.pageErrors], failedRequests: [...observed.failedRequests] };
+};
+
+/** Attaches the diagnostics to a RenderFailure of a runtime job (other errors pass unchanged); returns the error. */
+const attachDiagnostics = async (error, page, observed) => {
+  if (error instanceof RenderFailure && page && observed) error.diagnostics = await collectDiagnostics(page, observed);
+  return error;
+};
 
 const formatSeconds = milliseconds => String(Math.round(milliseconds / 100) / 10);
 
@@ -211,19 +331,37 @@ const runtimeFileUrls = runtime => {
   return files;
 };
 
+/** The page's navigation to the board document (GET BOARD_DOCUMENT_URL in the main frame). */
+const isBoardDocumentRequest = request => {
+  try {
+    return request.method() === 'GET'
+      && request.url() === BOARD_DOCUMENT_URL
+      && request.isNavigationRequest()
+      && request.frame().parentFrame() === null;
+  } catch {
+    return false;
+  }
+};
+
+/** Answers the board document request with the prepared board. */
+const fulfillBoardDocument = (route, boardDocument) =>
+  route.fulfill({ status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: boardDocument });
+
 /**
- * The page's network for a job: without a runtime every request is aborted (as before contract 2); with one, the
- * listed runtime files are answered from the store (`runtimeFiles.read(sha256)`), everything else is aborted.
+ * The page's network for a job: the main frame's navigation to BOARD_DOCUMENT_URL is answered with `boardDocument`;
+ * without a runtime every other request is aborted (as before contract 2); with one, the listed runtime files are
+ * answered from the store (`runtimeFiles.read(sha256)`), everything else is aborted.
  */
-const routeBoardRequests = async (context, job, runtimeFiles) => {
+const routeBoardRequests = async (context, job, runtimeFiles, boardDocument) => {
   if (!job.runtime) {
-    await context.route('**/*', route => route.abort('blockedbyclient'));
+    await context.route('**/*', route => (isBoardDocumentRequest(route.request()) ? fulfillBoardDocument(route, boardDocument) : route.abort('blockedbyclient')));
     return;
   }
   if (!runtimeFiles) throw new Error('a job with a runtime needs the runtime file store');
   const files = runtimeFileUrls(job.runtime);
   await context.route('**/*', async route => {
     const request = route.request();
+    if (isBoardDocumentRequest(request)) return fulfillBoardDocument(route, boardDocument);
     const file = request.method() === 'GET' ? files.get(request.url()) : undefined;
     if (!file) return route.abort('blockedbyclient');
     try {
@@ -234,6 +372,9 @@ const routeBoardRequests = async (context, job, runtimeFiles) => {
     }
   });
 };
+
+/** Opens the board document (answered by routeBoardRequests) and waits for its `load`. */
+const loadBoardDocument = page => page.goto(BOARD_DOCUMENT_URL, { waitUntil: 'load', timeout: BOARD_LOAD_TIMEOUT_MILLISECONDS });
 
 /** Highest picture of a whole page (`fullPage`): a longer page is cut there. */
 const MAXIMUM_FULL_PAGE_HEIGHT = 20000;
@@ -248,25 +389,30 @@ const SCRIPT_SETTLE_MILLISECONDS = 300;
  *   MAXIMUM_FULL_PAGE_HEIGHT); without it exactly `width` × `height`. `scripts`: the board's own scripts run (still
  *   without network) and get SCRIPT_SETTLE_MILLISECONDS before each picture; without it they are removed
  *   `runtime` (contract 2): the board's runtime files are served from `options.runtimeFiles`, its scripts are kept, and
- *   the picture waits until the loader marked the board `ready` (else a RenderFailure)
+ *   the picture waits until the loader marked the board `ready` (else a RenderFailure with `diagnostics`)
  * @param {{signal?: AbortSignal, runtimeFiles?: {read: (sha256: string) => Promise<Buffer>}}} [options]
  * @returns {Promise<{themeHash: string, full: Buffer, width: number, height: number}[]>}
  */
 const renderBoardThemes = async (browser, job, options = {}) => {
   const width = Math.max(1, Math.min(4000, Math.round(job.width || 390)));
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
+  // a new context per job: storage, cookies and cache of one job are never seen by the next
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   const abortListener = () => context.close().catch(() => {});
   options.signal?.addEventListener('abort', abortListener, { once: true });
+  let page = null;
+  let observed = null;
   try {
-    // no network at all: everything that is not inline / data: is aborted (a runtime job: except its runtime files)
-    await routeBoardRequests(context, job, options.runtimeFiles);
+    const prepared = prepareHtml(job.html, job.scripts === true, job.runtime || null);
+    // no network at all: the board document is answered at BOARD_DOCUMENT_URL, everything else that is not inline /
+    // data: is aborted (a runtime job: except its runtime files)
+    await routeBoardRequests(context, job, options.runtimeFiles, prepared);
     const nonce = job.runtime ? await installReadyNonce(context) : undefined;
-    const page = await context.newPage();
+    page = await context.newPage();
+    if (job.runtime) observed = listenForDiagnostics(page);
     // each theme is inserted where the delivery endpoint puts it: after the theme position marker, else first in <head>
     const themes = job.themes.length ? job.themes : [{ themeHash: '', css: '' }];
-    const prepared = prepareHtml(job.html, job.scripts === true, job.runtime || null);
-    await page.setContent(prepared, { waitUntil: 'load', timeout: 60_000 });
+    await loadBoardDocument(page);
     if (job.runtime) await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
     const images = [];
     for (const theme of themes) {
@@ -292,6 +438,8 @@ const renderBoardThemes = async (browser, job, options = {}) => {
       images.push({ themeHash: theme.themeHash, full, width, height: pictureHeight });
     }
     return images;
+  } catch (error) {
+    throw await attachDiagnostics(error, page, observed);
   } finally {
     options.signal?.removeEventListener('abort', abortListener);
     await context.close().catch(() => {});
@@ -601,17 +749,21 @@ const downscaleOversizedPictures = page =>
 const renderBoardVector = async (browser, job, options = {}) => {
   const width = Math.max(1, Math.min(4000, Math.round(job.width || 390)));
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
+  // a new context per job: storage, cookies and cache of one job are never seen by the next
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   const abortListener = () => context.close().catch(() => {});
   options.signal?.addEventListener('abort', abortListener, { once: true });
   const workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'design-board-vector-'));
+  let page = null;
+  let observed = null;
   try {
-    await routeBoardRequests(context, job, options.runtimeFiles);
-    const nonce = job.runtime ? await installReadyNonce(context) : undefined;
-    const page = await context.newPage();
     const themeStyle = job.theme && job.theme.css ? toThemeStyleElement(job.theme.css) : '';
     const prepared = insertThemeIntoHtml(prepareHtml(job.html, job.scripts === true, job.runtime || null), themeStyle);
-    await page.setContent(prepared, { waitUntil: 'load', timeout: 60_000 });
+    await routeBoardRequests(context, job, options.runtimeFiles, prepared);
+    const nonce = job.runtime ? await installReadyNonce(context) : undefined;
+    page = await context.newPage();
+    if (job.runtime) observed = listenForDiagnostics(page);
+    await loadBoardDocument(page);
     if (job.runtime) await waitForBoardReady(page, job.runtime.readyTimeoutMilliseconds, { signal: options.signal, nonce });
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -667,6 +819,8 @@ const renderBoardVector = async (browser, job, options = {}) => {
     const svg = sizeSvgToRegion(compactSvgNumbers(await fs.promises.readFile(svgPath, 'utf8')), region, pageBackgroundColor);
     const { differingPixelRatio, comparison } = await compareSvgWithRaster(context, png, svg, region.width, region.height);
     return { svg, png, comparison, differingPixelRatio, width: region.width, height: region.height };
+  } catch (error) {
+    throw await attachDiagnostics(error, page, observed);
   } finally {
     options.signal?.removeEventListener('abort', abortListener);
     await context.close().catch(() => {});
@@ -710,6 +864,13 @@ module.exports = {
   assertBoardStillReady,
   runtimeFileUrls,
   RenderFailure,
+  listenForDiagnostics,
+  collectDiagnostics,
+  stripUrlForDiagnostics,
+  describePageError,
+  BOARD_DOCUMENT_URL,
+  DIAGNOSTICS_MAXIMUM_ENTRIES,
+  DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH,
   sizeSvgToRegion,
   compactSvgNumbers,
   clampRegion,

@@ -660,6 +660,51 @@ class DesignRuntimeTest extends DesignSystemTestCase
         $this->assertTrue($notReady->isRetryableFailure());
     }
 
+    public function testAFailedBoardKeepsTheFirstLinesOfTheRenderersDiagnosticsAndAnAnswerWithoutThemAsBefore(): void
+    {
+        $board = new DesignBoardRenderedThumbnails();
+        $board->html = '<html></html>';
+        $board->themeHash = 'theme-hash';
+        $designRuntime = (new DesignRuntimeService())->readRuntime($this->createDesignSystemDefinition());
+        $health = [200, '{"status":"ok","contract":2,"runtime":true}'];
+        $diagnostics = [
+            'mountErrors' => ['mount-failed: Component "review-card": no DesignStudioRuntime', 'mount-failed: Component "button": no DesignStudioRuntime', 'mount-failed: third'],
+            'pageErrors' => ["TypeError: Failed to construct 'URL': Invalid base URL (at start (https://design-studio-runtime.invalid/runtime-files/abc/runtime.js:1:2))"],
+            'failedRequests' => ["https://example.com/pixel.png\nnet::ERR_BLOCKED_BY_CLIENT"],
+            'unknownList' => ['ignored'],
+        ];
+
+        $failed = $this->createRendererClient([$health, [503, (string)json_encode(['status' => 503, 'error' => 'components failed: 3', 'diagnostics' => $diagnostics])]])
+            ->renderThumbnail(clone $board, $designRuntime, $this->createDesignSystemDefinition());
+        $this->assertSame(
+            "components failed: 3 — page error: TypeError: Failed to construct 'URL': Invalid base URL (at start (https://design-studio-runtime.invalid/runtime-files/abc/runtime.js:1:2)); "
+            . 'mount: mount-failed: Component "review-card": no DesignStudioRuntime; mount: mount-failed: Component "button": no DesignStudioRuntime; '
+            . 'request: https://example.com/pixel.png net::ERR_BLOCKED_BY_CLIENT',
+            $failed->failureReason,
+            'the error first, then the first two entries of each list, page errors first, each on one line'
+        );
+        $this->assertSame(503, $failed->failureStatusCode);
+        $this->assertTrue($failed->isRetryableFailure(), 'still a failed try that may be repeated');
+        $this->assertNull($failed->png);
+
+        // an answer without diagnostics (a renderer before 1.3.1), or with an unusable value: the error alone, as before
+        foreach (['{"status":503,"error":"components failed: 3"}', '{"status":503,"error":"components failed: 3","diagnostics":"x"}', '{"status":503,"error":"components failed: 3","diagnostics":{"pageErrors":[1,""]}}'] as $answerBody) {
+            $asBefore = $this->createRendererClient([$health, [503, $answerBody]])->renderThumbnail(clone $board, $designRuntime, $this->createDesignSystemDefinition());
+            $this->assertSame('components failed: 3', $asBefore->failureReason, $answerBody);
+        }
+
+        // the caps: the error at 500 characters, every entry at 200, the whole reason at 900 (lastError holds 1000)
+        $longEntries = array_fill(0, 10, str_repeat('y', 300));
+        $capped = DesignRendererAnswer::describeFailedJob([
+            'error' => str_repeat('e', 600),
+            'diagnostics' => ['pageErrors' => $longEntries, 'mountErrors' => $longEntries, 'failedRequests' => $longEntries],
+        ]);
+        $this->assertSame(DesignRendererAnswer::MAXIMUM_FAILURE_REASON_LENGTH, mb_strlen($capped));
+        $this->assertStringStartsWith(str_repeat('e', DesignRendererAnswer::MAXIMUM_ERROR_LENGTH) . ' — page error: ' . str_repeat('y', DesignRendererAnswer::MAXIMUM_DIAGNOSTICS_ENTRY_LENGTH) . ';', $capped);
+        $this->assertSame(str_repeat('e', DesignRendererAnswer::MAXIMUM_ERROR_LENGTH), DesignRendererAnswer::describeFailedJob(['error' => str_repeat('e', 600)]));
+        $this->assertSame('unexpected answer', DesignRendererAnswer::describeFailedJob(null));
+    }
+
     public function testTheRendererClientFollowsNoRedirectAndNamesTheTransportError(): void
     {
         $requestOptions = [];

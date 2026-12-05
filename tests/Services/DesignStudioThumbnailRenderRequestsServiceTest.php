@@ -10,6 +10,10 @@ use DDD\Domain\Base\Entities\DefaultObject;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoards;
+use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemDefinition;
+use DDD\Domain\DesignStudio\Entities\Runtime\DesignRendererAnswer;
+use DDD\Domain\DesignStudio\Entities\Runtime\DesignRuntime;
+use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignBoardRenderedThumbnails;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnails;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderRequest;
@@ -19,6 +23,7 @@ use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\Pictures\DesignSt
 use DDD\Domain\DesignStudio\Repo\Argus\Thumbnails\ArgusDesignBoardRenderedThumbnails;
 use DDD\Domain\DesignStudio\Services\DesignDirectoryReaderService;
 use DDD\Domain\DesignStudio\Services\DesignProjectDefinitionsService;
+use DDD\Domain\DesignStudio\Services\DesignRendererRuntimeClientService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailRenderPicturesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailRenderRequestsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailsService;
@@ -296,6 +301,9 @@ class DesignStudioThumbnailRenderRequestsServiceTest extends TestCase
             /** @var int[] board key => HTTP status the renderer answers for it (400: refused, 429: busy) */
             public array $rendererFailureStatusByBoardKey = [];
 
+            /** a renderer client of contract 2: every board is rendered as a board with a code component through it */
+            public ?DesignRendererRuntimeClientService $runtimeClient = null;
+
             public function find($entityId, bool $useEntityRegistrCache = true): ?DesignStudioThumbnailRenderRequest
             {
                 return $this->renderRequests[(int)$entityId] ?? null;
@@ -381,9 +389,15 @@ class DesignStudioThumbnailRenderRequestsServiceTest extends TestCase
                 DesignDirectoryBoard $designDirectoryBoard,
                 string $themeHash,
                 ?string $themeStyle
-            ): ?ArgusDesignBoardRenderedThumbnails {
+            ): ?DesignBoardRenderedThumbnails {
                 if ($this->readBoardContentForRender($canvasDefinition, $designDirectoryBoard) === null) {
                     return null;
+                }
+                if ($this->runtimeClient !== null) {
+                    $designBoardRenderedThumbnails = new DesignBoardRenderedThumbnails();
+                    $designBoardRenderedThumbnails->html = '<html></html>';
+                    $designBoardRenderedThumbnails->themeHash = $themeHash;
+                    return $this->runtimeClient->renderThumbnail($designBoardRenderedThumbnails, new DesignRuntime(), new DesignSystemDefinition());
                 }
                 $renderer = (new ReflectionClass(ArgusDesignBoardRenderedThumbnails::class))->newInstanceWithoutConstructor();
                 $renderer->themeHash = $themeHash;
@@ -787,5 +801,93 @@ class DesignStudioThumbnailRenderRequestsServiceTest extends TestCase
             DesignStudioThumbnailRenderRequestsService::PICTURE_TIME_LIMIT_SECONDS,
             ArgusDesignBoardRenderedThumbnails::getConfiguredTimeoutSeconds() + ArgusDesignBoardRenderedThumbnails::WRITE_REQUESTS_SECONDS
         );
+    }
+
+    /**
+     * A renderer of contract 2 that answers every job of a board with a code component with $failedJobAnswer.
+     * @param array $failedJobAnswer the JSON body of the 503 answer
+     */
+    protected function createFailingRuntimeClient(array $failedJobAnswer): DesignRendererRuntimeClientService
+    {
+        return new class($failedJobAnswer) extends DesignRendererRuntimeClientService {
+            /** @var string A renderer of its own per client: the health answer is cached by base URL */
+            protected string $baseUrl;
+
+            public function __construct(protected array $failedJobAnswer)
+            {
+                $this->baseUrl = 'http://renderer-' . bin2hex(random_bytes(6));
+            }
+
+            public function getRendererBaseUrl(): ?string
+            {
+                return $this->baseUrl;
+            }
+
+            protected function sendRequest(string $method, string $url, array $headers, mixed $body, float $timeoutSeconds): DesignRendererAnswer
+            {
+                return str_ends_with($url, '/healthz')
+                    ? DesignRendererAnswer::fromResponse(200, '{"status":"ok","contract":2,"runtime":true}')
+                    : DesignRendererAnswer::fromResponse(503, (string)json_encode($this->failedJobAnswer));
+            }
+        };
+    }
+
+    public function testTheLastErrorOfABoardThatFailedNamesTheFirstLinesOfTheRenderersDiagnostics(): void
+    {
+        $this->writeBoards(['home.html']);
+        $service = $this->createService();
+        $service->runtimeClient = $this->createFailingRuntimeClient([
+            'status' => 503,
+            'error' => 'components failed: 3',
+            'diagnostics' => [
+                'mountErrors' => ['mount-failed: Component "review-card": no DesignStudioRuntime'],
+                'pageErrors' => ["TypeError: Failed to construct 'URL': Invalid base URL"],
+                'failedRequests' => ['https://example.com/pixel.png net::ERR_BLOCKED_BY_CLIENT'],
+            ],
+        ]);
+        $renderRequest = $this->fileRequest($service);
+        $expectedError = "HTTP 503 components failed: 3 — page error: TypeError: Failed to construct 'URL': Invalid base URL; "
+            . 'mount: mount-failed: Component "review-card": no DesignStudioRuntime; request: https://example.com/pixel.png net::ERR_BLOCKED_BY_CLIENT';
+
+        // a failed try: retried later, the reason with the diagnostics on the picture
+        $service->runNextMessage();
+        $this->assertSame(1, $this->storedPictures['1|home.html']->attempts);
+        $this->assertSame($expectedError, $this->storedPictures['1|home.html']->lastError);
+        $this->assertSame(2, $service->dispatchedMessages[0][2]);
+
+        // after the last try: failed with the reason, the request names it
+        $service->runAllMessages();
+        $this->assertSame(DesignStudioThumbnailRenderPicture::STATUS_FAILED, $this->storedPictures['1|home.html']->status);
+        $this->assertSame($expectedError . ' (after 5 tries)', $this->storedPictures['1|home.html']->lastError);
+        $this->assertSame(DesignStudioThumbnailRenderRequest::STATUS_FAILED, $renderRequest->status);
+        $this->assertStringStartsWith('1 picture(s) failed: home.html: HTTP 503 components failed: 3 — page error: TypeError', (string)$renderRequest->lastError);
+    }
+
+    public function testTheLastErrorOfABoardThatFailedStaysWithinItsColumnWithLongDiagnostics(): void
+    {
+        $this->writeBoards(['home.html']);
+        $service = $this->createService();
+        $longEntries = array_fill(0, 10, str_repeat('z', 300));
+        $service->runtimeClient = $this->createFailingRuntimeClient([
+            'status' => 503,
+            'error' => 'components failed: 10',
+            'diagnostics' => ['mountErrors' => $longEntries, 'pageErrors' => $longEntries, 'failedRequests' => $longEntries],
+        ]);
+        $this->fileRequest($service);
+        $service->runAllMessages();
+        $lastError = (string)$this->storedPictures['1|home.html']->lastError;
+        $this->assertLessThanOrEqual(1000, mb_strlen($lastError), 'the column holds 1000 characters');
+        $this->assertStringStartsWith('HTTP 503 components failed: 10 — page error: zzz', $lastError);
+        $this->assertStringEndsWith(' (after 5 tries)', $lastError, 'the try count is not cut off');
+    }
+
+    public function testTheLastErrorOfABoardThatFailedWithoutDiagnosticsIsAsBefore(): void
+    {
+        $this->writeBoards(['home.html']);
+        $service = $this->createService();
+        $service->runtimeClient = $this->createFailingRuntimeClient(['status' => 503, 'error' => 'components failed: 3']);
+        $this->fileRequest($service);
+        $service->runNextMessage();
+        $this->assertSame('HTTP 503 components failed: 3', $this->storedPictures['1|home.html']->lastError);
     }
 }
