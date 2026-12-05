@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.6
 
 **A lazy image no longer holds a render until the 504 (renderer 1.3.4).**
 
