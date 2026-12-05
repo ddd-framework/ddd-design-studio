@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   waitForBoardReady, renderBoardThemes, renderBoardVector, prepareHtml, removeScripts, applyThemeInPage, RenderFailure, THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR,
-  BOARD_DOCUMENT_URL, collectTimedOutDiagnostics, createPhaseLog, TIMED_OUT_DIAGNOSTICS_MILLISECONDS, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
+  BOARD_DOCUMENT_URL, collectTimedOutDiagnostics, createPhaseLog, settlePictureInPage, SETTLE_PICTURE_MILLISECONDS, TIMED_OUT_DIAGNOSTICS_MILLISECONDS, DIAGNOSTICS_MAXIMUM_ENTRIES, DIAGNOSTICS_MAXIMUM_ENTRY_LENGTH, stripUrlForDiagnostics, describePageError,
 } = require('../renderer');
 const { RUNTIME_FILES_BASE_URL } = require('../runtime-files');
 
@@ -58,7 +58,7 @@ test('a mark without the job nonce is no mark: a board cannot fake readiness', a
  * the recorded route handler (as Chromium does); `pageEvents` ([event, payload]) are emitted when the board loaded,
  * `problemBoxes` is what the page's marked boxes read.
  */
-const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [], pendingMounts = [], pageAnswersAfterMilliseconds = null, screenshotAfterMilliseconds = 0 } = {}) => {
+const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files = {}, forgesMark = false, pageEvents = [], problemBoxes = [], pendingMounts = [], pageAnswersAfterMilliseconds = null, screenshotAfterMilliseconds = 0, settled = null } = {}) => {
   const record = { routes: [], contents: [], navigations: [], evaluations: [], routed: [], closed: 0, nonce: undefined, listeners: {} };
   /** sends a fake request through the recorded route handler */
   const request = async (url, method = 'GET', { isNavigation = false, isMainFrame = true } = {}) => {
@@ -98,6 +98,10 @@ const fakeBrowser = ({ readiness = { ready: 'ready', failedMounts: '0' }, files 
         record.evaluations.push(['pending mounts', argument]);
         if (pageAnswersAfterMilliseconds !== null) await new Promise(resolve => setTimeout(resolve, pageAnswersAfterMilliseconds));
         return pendingMounts.slice(0, argument);
+      }
+      if (fn === settlePictureInPage) {
+        record.evaluations.push(['settle', argument]);
+        return settled ?? { undecodedImages: 0, fontsLoading: false };
       }
       if (String(fn).includes('data-design-component-problem')) {
         record.evaluations.push(['problem boxes', argument]);
@@ -170,7 +174,7 @@ test('a runtime job: listed files served, everything else aborted, only loader a
   assert.deepStrictEqual(await request(`${RUNTIME_FILES_BASE_URL}${SHA_A}/runtime.js`, 'POST'), { aborted: 'blockedbyclient' });
   assert.deepStrictEqual(await request('https://example.com/x.js'), { aborted: 'blockedbyclient' });
   // the wait after load, then one check after each theme swap
-  assert.deepStrictEqual(record.evaluations.filter(([kind]) => kind !== 'other').map(([kind]) => kind), ['readiness', 'theme', 'readiness', 'theme', 'readiness']);
+  assert.deepStrictEqual(record.evaluations.filter(([kind]) => kind !== 'other' && kind !== 'settle').map(([kind]) => kind), ['readiness', 'theme', 'readiness', 'theme', 'readiness']);
 });
 
 test('a runtime job whose board wrote the ready mark itself waits for the loader and fails without a picture', async () => {
@@ -365,4 +369,40 @@ test('a runtime job that runs out of time while taking the picture says so, with
     'waiting for the ready mark',
     `fonts and images (theme 1 of ${THEMES.length})`,
   ]);
+});
+
+test('the wait before a picture makes lazy images and frames eager and is bounded: an image that never decodes does not hold the job', async () => {
+  const lazyImage = { loading: 'lazy', complete: false, decode: () => new Promise(() => {}) };
+  const loadedImage = { complete: false, decode: async () => { loadedImage.complete = true; } };
+  const lazyFrame = { loading: 'lazy' };
+  const saved = { document: global.document, requestAnimationFrame: global.requestAnimationFrame };
+  global.document = {
+    querySelectorAll: selector => (selector === 'img[loading], iframe[loading]' ? [lazyImage, lazyFrame] : []),
+    images: [lazyImage, loadedImage],
+    fonts: { ready: Promise.resolve() },
+  };
+  global.requestAnimationFrame = callback => setTimeout(callback, 0);
+  try {
+    const startedAt = Date.now();
+    const settled = await settlePictureInPage(100);
+    assert.ok(Date.now() - startedAt < 1_000);
+    assert.strictEqual(lazyImage.loading, 'eager');
+    assert.strictEqual(lazyFrame.loading, 'eager');
+    assert.deepStrictEqual(settled, { undecodedImages: 1, fontsLoading: false });
+  } finally {
+    global.document = saved.document;
+    global.requestAnimationFrame = saved.requestAnimationFrame;
+  }
+});
+
+test('images that did not decode in time are noted in the phases, and the picture is still taken', async () => {
+  const { browser, runtimeFiles, record } = fakeBrowser({ settled: { undecodedImages: 14, fontsLoading: true }, screenshotAfterMilliseconds: 5_000 });
+  const controller = new AbortController();
+  const job = { html: BOARD, width: 100, height: 50, themes: THEMES, runtime: { ...RUNTIME_WITHOUT_FILES, readyTimeoutMilliseconds: 60_000 } };
+  setTimeout(() => controller.abort(), 150);
+  const failure = await renderBoardThemes(browser, job, { runtimeFiles, signal: controller.signal }).then(() => null, error => error);
+  assert.deepStrictEqual(record.evaluations.find(([kind]) => kind === 'settle'), ['settle', SETTLE_PICTURE_MILLISECONDS]);
+  assert.ok(failure.diagnostics.phases.includes('14 images did not decode within 15 s'));
+  assert.ok(failure.diagnostics.phases.includes('fonts did not load within 15 s'));
+  assert.match(failure.diagnostics.phases[0], /^taking the picture/);
 });

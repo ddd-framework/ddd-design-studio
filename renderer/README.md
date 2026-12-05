@@ -256,10 +256,20 @@ SVG with the picture`. Every mount settled, nothing failed and `taking the pictu
 board was done and the capture took the time (a very tall full-page document, for instance); `waiting for the ready
 mark …, board not ready` means the board never finished.
 
+### Fonts and images before a picture
+
+Before each picture (1.3.4) the renderer makes every `loading="lazy"` image and frame of the board eager — a lazy
+image out of view never starts loading, and the wait for its decode never ended (before 1.3.4 such a board ran into
+the `504` with every mount settled) — then waits for the fonts and the decode of every image not yet complete, at most
+15 s (`SETTLE_PICTURE_MILLISECONDS`), and two animation frames. What is not ready by then stays missing from the
+picture; a job that later runs out of time names it in `phases` (`14 images did not decode within 15 s`, `fonts did
+not load within 15 s`). This holds for every job, with or without a runtime.
+
 Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
 treats it as "try again later"; the picture's `lastError` names `phase: …` (studio released with 1.3.3) and
-`pending: …` (1.3.2) first. The pictures of 1.3.2 and 1.3.3 are the same as 1.3.1's, so the studio keeps
-`rendererVersion` `design-board-renderer-1.3.1` (no thumbnail is rendered anew for these updates).
+`pending: …` (1.3.2) first. The pictures of 1.3.2 to 1.3.4 are the same as 1.3.1's (1.3.4 only adds pictures of
+boards that never finished before), so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no thumbnail
+is rendered anew for these updates).
 
 ### Page origin
 

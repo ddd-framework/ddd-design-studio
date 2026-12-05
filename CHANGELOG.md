@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+**A lazy image no longer holds a render until the 504 (renderer 1.3.4).**
+
+- **Fixed: a board with a `loading="lazy"` image out of view ran into the 120 s limit** with every mount settled and
+  empty diagnostics: the image never started loading, so the wait for its decode never ended. Before each picture the
+  renderer now makes every lazy image and frame eager, and the wait for fonts and images is bounded at 15 s
+  (`SETTLE_PICTURE_MILLISECONDS`); what is not ready by then stays missing from the picture and is named in a 504's
+  `phases` (`14 images did not decode within 15 s`, `fonts did not load within 15 s`). For every job, with or without a
+  runtime, and for the vector export.
+- Renderer `1.3.4`; pictures that rendered before are unchanged, `rendererVersion` stays `design-board-renderer-1.3.1`.
+
 ## 0.12.5
 
 **A render that runs out of time says where the time went (renderer 1.3.3).**

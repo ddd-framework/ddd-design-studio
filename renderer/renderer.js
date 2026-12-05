@@ -274,7 +274,7 @@ const readPendingMountsInPage = maximumEntries => {
 /**
  * The phases of a runtime job, for the diagnostics of a job that runs out of time. `enter(name)` ends the phase before
  * (its seconds are kept) and starts `name`; `markBoardReady()` notes when the loader marked the board ready (seconds
- * since the job started). `describe()` lists the phase the job is in first — `<phase> for N s, board ready after N s`
+ * since the job started); `note(text)` adds a remark after the finished phases so far. `describe()` lists the phase the job is in first — `<phase> for N s, board ready after N s`
  * (or `, board not ready`) — then each finished phase as `<phase> N s`, at most DIAGNOSTICS_MAXIMUM_ENTRIES entries.
  */
 const createPhaseLog = (now = Date.now) => {
@@ -287,6 +287,9 @@ const createPhaseLog = (now = Date.now) => {
       const enteredAt = now();
       if (current) finished.push(`${current.name} ${formatSeconds(enteredAt - current.startedAt)} s`);
       current = { name, startedAt: enteredAt };
+    },
+    note(text) {
+      finished.push(text);
     },
     markBoardReady() {
       boardReadyAfterMilliseconds = now() - startedAt;
@@ -374,6 +377,41 @@ const attachJobDiagnostics = async (error, page, observed, abortWatch) => {
 const attachDiagnostics = async (error, page, observed) => {
   if (error instanceof RenderFailure && page && observed) error.diagnostics = await collectDiagnostics(page, observed);
   return error;
+};
+
+/** Longest wait for the fonts and the images of a page before its picture; what is not ready by then stays missing. */
+const SETTLE_PICTURE_MILLISECONDS = 15_000;
+
+/**
+ * Runs IN THE PAGE (page.evaluate): makes every lazy image and frame eager (a `loading="lazy"` image out of view never
+ * starts loading, so its decode() would never settle), then waits for the fonts and the decode of every image that is
+ * not complete — at most `limitMilliseconds` — and two animation frames. Answers the number of images still not
+ * decoded and whether the fonts were still loading when the wait ended. Uses nothing outside its argument.
+ */
+const settlePictureInPage = async limitMilliseconds => {
+  for (const element of document.querySelectorAll('img[loading], iframe[loading]')) element.loading = 'eager';
+  let fontsLoaded = false;
+  const decoded = new Set();
+  const images = [...document.images].filter(image => !image.complete);
+  const work = Promise.all([
+    document.fonts.ready.then(() => { fontsLoaded = true; }),
+    ...images.map(image => image.decode().catch(() => null).then(() => decoded.add(image))),
+  ]);
+  await Promise.race([work, new Promise(resolve => setTimeout(resolve, limitMilliseconds))]);
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return { undecodedImages: images.filter(image => !decoded.has(image) && !image.complete).length, fontsLoading: !fontsLoaded };
+};
+
+/**
+ * Waits for the fonts and images of the page before a picture (settlePictureInPage, SETTLE_PICTURE_MILLISECONDS); what
+ * was not ready in time is noted in the job's phase log, and the picture is taken without it.
+ */
+const settlePicture = async (page, phaseLog) => {
+  const settled = await page.evaluate(settlePictureInPage, SETTLE_PICTURE_MILLISECONDS);
+  if (!settled || typeof settled !== 'object') return;
+  const limit = `within ${formatSeconds(SETTLE_PICTURE_MILLISECONDS)} s`;
+  if (settled.undecodedImages > 0) phaseLog.note(`${settled.undecodedImages} images did not decode ${limit}`);
+  if (settled.fontsLoading) phaseLog.note(`fonts did not load ${limit}`);
 };
 
 const formatSeconds = milliseconds => String(Math.round(milliseconds / 100) / 10);
@@ -538,11 +576,7 @@ const renderBoardThemes = async (browser, job, options = {}) => {
       const themeLabel = `theme ${themeIndex + 1} of ${themes.length}`;
       phaseLog.enter(`fonts and images (${themeLabel})`);
       await page.evaluate(applyThemeInPage, [THEME_STYLE_SELECTOR, THEME_POSITION_SELECTOR, theme.css ? toThemeStyleElement(theme.css) : '']);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].map(image => (image.complete ? null : image.decode().catch(() => null))));
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
+      await settlePicture(page, phaseLog);
       if (job.scripts === true) await page.waitForTimeout(SCRIPT_SETTLE_MILLISECONDS);
       if (job.runtime) await assertBoardStillReady(page, nonce);
       phaseLog.enter(`taking the picture (${themeLabel})`);
@@ -892,11 +926,7 @@ const renderBoardVector = async (browser, job, options = {}) => {
       phaseLog.markBoardReady();
     }
     phaseLog.enter('fonts and images');
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all([...document.images].map(image => (image.complete ? null : image.decode().catch(() => null))));
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    });
+    await settlePicture(page, phaseLog);
     if (job.scripts === true) await page.waitForTimeout(SCRIPT_SETTLE_MILLISECONDS);
     phaseLog.enter('taking the picture');
     let pictureHeight = height;
@@ -926,9 +956,7 @@ const renderBoardVector = async (browser, job, options = {}) => {
     // after the raster picture: the comparison shows what the replacement changes
     await rasterizeConicGradientBackgrounds(context, page);
     if ((await downscaleOversizedPictures(page)) > 0) {
-      await page.evaluate(async () => {
-        await Promise.all([...document.images].map(image => (image.complete ? null : image.decode().catch(() => null))));
-      });
+      await settlePicture(page, phaseLog);
     }
     // the page exactly as large as the board: without it Chromium rounds the paper size up to a hundredth of an inch
     phaseLog.enter('printing the PDF');
@@ -1000,6 +1028,8 @@ module.exports = {
   collectDiagnostics,
   collectTimedOutDiagnostics,
   createPhaseLog,
+  settlePictureInPage,
+  SETTLE_PICTURE_MILLISECONDS,
   readPendingMountsInPage,
   TIMED_OUT_DIAGNOSTICS_MILLISECONDS,
   stripUrlForDiagnostics,
