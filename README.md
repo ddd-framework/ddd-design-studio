@@ -1342,8 +1342,8 @@ files a new one.
   gets no row. Comment, status and decision rights are checked by the services.
 - **Content token.** The two content routes are public at the firewall. They require the `token` query parameter: a JWT
   of the purpose `designstudio.content` (`DesignBoardContentService::CONTENT_TOKEN_PURPOSE`; Core's `JWTPayload`, key
-  derived from `JWT_HASH_KEY`) with the account id, created for the viewer of the canvas view. A login token or a token
-  of another purpose is refused. Issue time and
+  derived from `JWT_HASH_KEY`, which must be a secret of at least 16 characters, never a public key) with the account
+  id, created for the viewer of the canvas view. A login token or a token of another purpose is refused. Issue time and
   expiry are quantised to half-hour windows (a token is valid for 30 to 60 minutes and is the same for every request of
   a window, so URLs stay stable and the browser cache works). The token's account is loaded and must still pass
   `canView()`. Every failure answers 404.

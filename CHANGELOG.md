@@ -6,12 +6,18 @@
   `designstudio.content`, `DesignBoardContentService::CONTENT_TOKEN_PURPOSE`; Core's signed-token standard). Its key is
   derived from `JWT_HASH_KEY`, so a login token or a token of another purpose no longer opens board content, and a
   content token never passes as a login token. The claims (`accountId`, `time`, `expiresAt`) and the half-hour windows
-  are unchanged, so URLs stay stable within a window and the web canvas still reads `expiresAt`. New:
-  `DesignBoardContentService::findAccountIdOfContentToken()`. `CONTENT_TOKEN_SCOPE` is deprecated and no longer written
-  or read. Host steps: require `mgamadeus/ddd` 3.59.0 or later; `JWT_HASH_KEY` must hold at least 16 characters and be
-  a secret, not a public key (otherwise the content routes fail with a configuration error instead of a 404). At the
-  switch, board iframes and thumbnails of a canvas opened before the update answer 404 (the web canvas keeps a URL
-  while its token's `expiresAt` lies ahead): a reload of the page brings new URLs; without one, at most 60 minutes.
+  are unchanged, so URLs stay stable within a window and the web canvas still reads `expiresAt` (no change on the npm
+  side). New: `DesignBoardContentService::findAccountIdOfContentToken()` (the account id of a valid content token, else
+  null). `CONTENT_TOKEN_SCOPE` is deprecated and no longer written or read.
+  Host steps:
+  - Update `mgamadeus/ddd` to 3.59.0 or later.
+  - Set `JWT_HASH_KEY` to a secret of at least 16 characters, never a public key; otherwise the content routes fail
+    with a configuration error instead of a 404.
+  - Host code that read a content token itself (`JWTPayload::getParametersFromJWT()` and the `scope` claim) calls
+    `findAccountIdOfContentToken()` or `authenticateContentToken()` instead.
+  - Expect open canvases to fail once at the switch: board iframes and thumbnails of a canvas opened before the update
+    answer 404 until the page is reloaded (new URLs), or for up to 60 minutes without a reload (the web canvas keeps a
+    URL while its token's `expiresAt` lies ahead).
 
 ## 0.12.6
 
