@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.7
 
 - **Changed: the content token of the board and asset URLs is a purpose JWT of Core** (`JWTPayload` with the purpose
   `designstudio.content`, `DesignBoardContentService::CONTENT_TOKEN_PURPOSE`; Core's signed-token standard). Its key is
