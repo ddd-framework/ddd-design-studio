@@ -20,9 +20,10 @@ use DDD\Infrastructure\Services\Service;
 
 /**
  * Delivery of board files to the browser. A board is shown in a sandboxed `<iframe src>` (and its thumbnail in an
- * `<img src>`), which cannot send the Authorization header, so the delivery URLs carry a content token: a JWT with
- * the scope `designStudioContent` and the account, issued AND expiring on half-hour boundaries (valid 30–60 minutes,
- * the same token for every request of a window, so URLs stay the same and the browser cache works).
+ * `<img src>`), which cannot send the Authorization header, so the delivery URLs carry a content token: a JWT of the
+ * purpose {@see CONTENT_TOKEN_PURPOSE} ({@see JWTPayload}) with the account, issued AND expiring on half-hour boundaries
+ * (valid 30–60 minutes, the same token for every request of a window, so URLs stay the same and the browser cache
+ * works). A login token or a token of another purpose is no content token.
  *
  * The board file comes from the canvas folder of the running checkout. A version that is no longer there (the board
  * changed after a comment was written on it) comes from the snapshot the comment kept; a theme hash that is not the
@@ -66,7 +67,13 @@ class DesignBoardContentService extends Service
 })();
 JS;
 
-    /** @var string Scope claim of a content token */
+    /** @var string The JWT purpose of a content token ({@see JWTPayload}): its signing key is derived from it */
+    public const string CONTENT_TOKEN_PURPOSE = 'designstudio.content';
+
+    /**
+     * @var string The scope claim a content token carried before it became a purpose token; no longer written or read
+     * @deprecated use {@see CONTENT_TOKEN_PURPOSE}; the content token is a JWT of that purpose
+     */
     public const string CONTENT_TOKEN_SCOPE = 'designStudioContent';
 
     /** @var int Validity of a content token in seconds */
@@ -81,6 +88,7 @@ JS;
     /**
      * @param Account $account an account that may view the studio
      * @return string the content token
+     * @throws InternalErrorException when the JWT key is not configured for purpose tokens
      */
     public function createContentToken(Account $account): string
     {
@@ -92,9 +100,26 @@ JS;
         $expiresAt->setTimestamp($windowStart + static::CONTENT_TOKEN_VALIDITY_SECONDS);
         return JWTPayload::createJWTFromParameters([
             'accountId' => $account->id,
-            'scope' => static::CONTENT_TOKEN_SCOPE,
             'time' => $windowStart,
-        ], null, $expiresAt);
+        ], null, $expiresAt, static::CONTENT_TOKEN_PURPOSE);
+    }
+
+    /**
+     * The account id a content token names: null for a missing, forged, expired or foreign token (a login token, a
+     * token of another purpose) and for a token without an account id.
+     *
+     * @param string|null $contentToken
+     * @return int|null
+     * @throws InternalErrorException when the JWT key is not configured for purpose tokens
+     */
+    public function findAccountIdOfContentToken(?string $contentToken): ?int
+    {
+        $parameters = $contentToken ? JWTPayload::getParametersFromJWT($contentToken, static::CONTENT_TOKEN_PURPOSE) : false;
+        $accountId = is_array($parameters) ? ($parameters['accountId'] ?? null) : null;
+        if (!is_int($accountId) && !(is_string($accountId) && ctype_digit($accountId))) {
+            return null;
+        }
+        return (int)$accountId;
     }
 
     /**
@@ -103,15 +128,12 @@ JS;
      * @param string|null $contentToken
      * @return Account
      * @throws NotFoundException
+     * @throws InternalErrorException when the JWT key is not configured for purpose tokens
      */
     public function authenticateContentToken(?string $contentToken): Account
     {
-        $parameters = $contentToken ? JWTPayload::getParametersFromJWT($contentToken) : false;
-        if (
-            !is_array($parameters)
-            || ($parameters['scope'] ?? null) !== static::CONTENT_TOKEN_SCOPE
-            || !isset($parameters['accountId'])
-        ) {
+        $accountId = $this->findAccountIdOfContentToken($contentToken);
+        if ($accountId === null) {
             throw new NotFoundException('Design content not found');
         }
         DDDService::instance()->deactivateEntityRightsRestrictions();
@@ -119,7 +141,7 @@ JS;
             /** @var AccountsService $accountsService */
             $accountsService = DDDService::instance()->getService(AccountsService::class);
             /** @var Account|null $account */
-            $account = $accountsService->find((int)$parameters['accountId']);
+            $account = $accountsService->find($accountId);
         } finally {
             DDDService::instance()->restoreEntityRightsRestrictionsStateSnapshot();
         }

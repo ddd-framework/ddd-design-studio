@@ -30,5 +30,9 @@ $testCacheDir = sys_get_temp_dir() . '/ddd_design_studio_phpunit_cache';
 
 Config::addConfigDirectory($moduleRoot . '/config/app', isModule: true);
 
+// the base key of the purpose tokens (the content token): a throwaway value, valid nowhere, at least 16 characters
+$_ENV['JWT_HASH_KEY'] ??= 'test-not-a-secret-content-token';
+$_ENV['JWT_HASH_METHOD'] ??= 'HS256';
+
 // what an application kernel sets: lazy relations (a render picture's request) load from the database repos
 (new ReflectionProperty(DDD\Domain\Base\Entities\LazyLoad\LazyLoadRepo::class, 'defaultRepoType'))->setValue(null, DDD\Domain\Base\Entities\LazyLoad\LazyLoadRepo::DB);

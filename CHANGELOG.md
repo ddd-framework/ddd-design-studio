@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Changed: the content token of the board and asset URLs is a purpose JWT of Core** (`JWTPayload` with the purpose
+  `designstudio.content`, `DesignBoardContentService::CONTENT_TOKEN_PURPOSE`; Core's signed-token standard). Its key is
+  derived from `JWT_HASH_KEY`, so a login token or a token of another purpose no longer opens board content, and a
+  content token never passes as a login token. The claims (`accountId`, `time`, `expiresAt`) and the half-hour windows
+  are unchanged, so URLs stay stable within a window and the web canvas still reads `expiresAt`. New:
+  `DesignBoardContentService::findAccountIdOfContentToken()`. `CONTENT_TOKEN_SCOPE` is deprecated and no longer written
+  or read. Host steps: require `mgamadeus/ddd` 3.59.0 or later; `JWT_HASH_KEY` must hold at least 16 characters and be
+  a secret, not a public key (otherwise the content routes fail with a configuration error instead of a 404). At the
+  switch, board iframes and thumbnails of a canvas opened before the update answer 404 (the web canvas keeps a URL
+  while its token's `expiresAt` lies ahead): a reload of the page brings new URLs; without one, at most 60 minutes.
+
 ## 0.12.6
 
 **A lazy image no longer holds a render until the 504 (renderer 1.3.4).**
