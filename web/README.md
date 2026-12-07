@@ -80,7 +80,8 @@ const designStudioApi = createDesignStudioApi({ baseApi, apiPrefix: '/api/admin/
 ```
 
 `createDesignStudioApi` calls `baseApi.enhanceEndpoints({ addTagTypes: ['DesignStudio'] }).injectEndpoints(…)` once and
-returns the hooks. One cache tag: every query provides it, every mutation invalidates it.
+returns the hooks. One cache tag: every query provides it, every mutation invalidates it — except a recorded visit, a
+preference change and an SVG export, which invalidate nothing.
 
 The canvas screen asks `useThemesQuery` for the shown canvas and shows the theme switcher when the overview's
 `hasThemes` (the provider's) or the canvas view's `hasThemes` (`DesignStudioCanvasView.hasThemes`) (also true for theme files of the canvas' design system)
@@ -119,6 +120,13 @@ without a thumbnail shows its frame at once.
 | `useResolveCommentMutation` | `POST /comments/{designStudioCommentId}/resolve` |
 | `useReopenCommentMutation` | `POST /comments/{designStudioCommentId}/reopen` |
 | `useKeepCommentMutation` | `POST /comments/{designStudioCommentId}/keep` |
+| `useViewerPreferencesQuery` | `GET /viewerPreferences` (optional in an `api` an application builds itself, like the next three) |
+| `usePatchViewerPreferencesMutation` | `PATCH /viewerPreferences`; body `{ overviewView?, overviewSort?, collapsedGroupKeys?, pinnedCanvasKeys? }` |
+| `useRecordVisitMutation` | `POST /canvases/{projectKey}/{canvasKey}/visits`; body `{ boardKey? }` |
+| `useClearRecentVisitsMutation` | `DELETE /recentVisits` |
+
+Without the four viewer hooks the start page keeps view and order in the URL only, offers no pins and no "Clear" of
+the recent visits, and the canvas screen records no visits.
 
 Request bodies are passed as `body`; the canvas, revision, comments and render-request operations take the optional
 `theme` query parameter (`<themeId>[:<mode>]`). The revision must be asked for in the look the canvas is shown in (the
@@ -139,7 +147,7 @@ Pass one stable object (a module constant) to `DesignStudioProvider`. Entries na
 | `router.Link` | component `{ href, className, children }` | in-app link |
 | `router.useSearchParams` | `() => { get(key) }` | the current search parameters (reactive); the canvas reads `?board=` and `?code=`, the overview `?code=` |
 | `router.useSearchParamsWriter` | `() => (updates) => void` | replaces search parameters of the current page: no history entry, no scroll jump, other parameters kept, same-tick writes merged; `null` removes one |
-| `router.useUrlState` | `(keys, { stateId, debounceMs, uncounted }) => { values, debounced, setValue }` | the canvas state (`q`, `section`, `status`, `theme`, `mode`, `vp`) in the URL, restored from what the application remembered under `stateId` when the URL has none of the keys |
+| `router.useUrlState` | `(keys, { stateId, debounceMs, uncounted }) => { values, debounced, setValue }` | the canvas state (`q`, `section`, `status`, `theme`, `mode`, `vp`; `stateId` `designCanvas.<projectKey>.<canvasKey>`) and the start page state (`q`, `status`, `comments`, `type`, `view`, `sort`; `stateId` `designOverview`) in the URL, restored from what the application remembered under `stateId` when the URL has none of the keys |
 | `router.useNavigate` (optional) | `() => (href) => void` | client navigation to an in-app path (query allowed, with a history entry); the overview uses it to open a board code; without it the overview shows a link to click |
 | `paths` | `overview()`, `project(projectKey)`, `canvas(projectKey, canvasKey)`, optional `site(projectKey, canvasKey, route)` | in-app paths of the studio's pages |
 | `components` | `DesignStudioComponents` | UI slots: `Button`, `Badge`, `Card`, `CardHeader`, `CardTitle`, `CardContent`, `Skeleton`, `Checkbox`, `Label`, `Textarea`, `Dialog`, `DialogContent`, `DialogTitle`, `DialogDescription`, `Popover`, `PopoverTrigger`, `PopoverContent`, `Tooltip`, `TooltipTrigger`, `TooltipContent`, `DropdownMenu`, `DropdownMenuTrigger`, `DropdownMenuContent`, `DropdownMenuItem`, `DropdownMenuSeparator`, `Combobox`, `SearchField`, `QuickFilterPills`, `StatusBadge`, `PageHeader`, `StatusCallout`, `CardGrid`, `PageSections` — each typed with only the props the studio passes ([`src/provider/types.ts`](src/provider/types.ts), interface `DesignStudioComponents`) |
@@ -159,7 +167,7 @@ Inside the package, components read it with `useDesignStudio()` or the narrower 
 
 ## Texts (`DesignStudioTexts`)
 
-`environment.texts` replaces UI texts of the canvas; an entry left out keeps its English default
+`environment.texts` replaces UI texts of the canvas and the start page; an entry left out keeps its English default
 (`DEFAULT_DESIGN_STUDIO_TEXTS`, [`src/provider/texts.ts`](src/provider/texts.ts)). Entries with parameters are functions.
 
 | Entry | Default |
@@ -200,6 +208,34 @@ Inside the package, components read it with `useDesignStudio()` or the narrower 
 | `statusDependenciesChangedSince` | `assets changed since` (next to the status chips) |
 | `statusDependenciesChangedSinceTitle` | `An image or script the board loads changed after this status was set` |
 
+The start page's texts (0.13.0), all in [`src/provider/texts.ts`](src/provider/texts.ts):
+
+| Entry | Default |
+|---|---|
+| `overviewLoadFailed`, `retry` | `The overview could not be loaded`, `Retry` |
+| `noProjectsTitle`, `noProjectsDescription` | `No design projects configured`, `Projects and canvases are configured in the backend; …` |
+| `noMatchesTitle`, `noMatchesDescription`, `clearFilters` | `No canvas matches`, `Try other words, or clear the filters.`, `Clear filters` |
+| `metricCanvases`, `metricCanvasesDetail(archivedCount)` | `Canvases`, `2 archived` (empty for 0) |
+| `metricInReview`, `metricInReviewDetail(approvedCount, builtCount)` | `In review`, `4 approved · 1 built` |
+| `metricOpenThreads`, `metricOpenThreadsDetail(canvasCount, oldestAge)` | `Open threads`, `on 3 canvases · oldest 5 days ago` |
+| `metricWaitingDecisions` | `Decisions waiting` |
+| `metricWeeklyChanges`, `metricWeeklyChangesDetail(canvasCount)`, `metricWeeklyChangesUnavailable` | `Changed this week`, `boards on 2 canvases`, `No change history yet` |
+| `continueWhereYouLeftOff`, `clearRecentVisits` | `Continue where you left off`, `Clear` |
+| `visitAction(action)` | `Opened` / `Commented` / `Status set` / `Decided` |
+| `searchPlaceholder`, `openBoardByCode(code)` | `Search canvases and boards  ( / )`, `Open board <code>` |
+| `sortLabel`, `sortOption(sort)` | `Order`; `Last change` / `Name` / `Open threads` / `Boards` / `Config order` |
+| `viewLabel`, `viewOption(view)` | `View`; `Tiles` / `Small tiles` / `List` |
+| `canvasStatus(status)`, `canvasArchived`, `canvasStatusDerived` | `Draft` / `In review` / `Approved` / `Built`, `Archived`, `Derived from the board statuses` |
+| `filterAll`, `filterStatus`, `filterComments`, `filterType` | `All`, `Status`, `Comments`, `Type` |
+| `commentFilter(filter)`, `typeFilter(filter)` | `Open threads` / `Decisions waiting` / `No open threads`; `Generated` / `Drawn` |
+| `filtersButton(activeCount)` | `Filters` / `Filters (2)` (phone layout) |
+| `ungroupedCanvases`, `pinnedCanvases`, `pinCanvas`, `unpinCanvas`, `toggleGroup(isCollapsed)` | `Other canvases`, `Pinned`, `Pin`, `Unpin`, `Fold` / `Unfold` |
+| `timeAgo(minutes)` | `just now`, `5 min ago`, `3 h ago`, `yesterday`, `4 days ago` |
+| `lastChange(change, age)` | `Board changed 3 h ago · Jane Doe` / `Comment …` / `Status …` |
+| `boardCount`, `openThreadCount`, `waitingDecisionCount`, `weeklyChangedBoardCount`, `matchingBoards` (each `(count)`) | `12 boards`, `3 open`, `1 decision waiting`, `2 changed this week`, `2 matching boards` |
+| `previewSections`, `previewOpenThreads`, `noBoardsYet` | `Sections`, `Open threads`, `No boards yet` |
+| `expiringThreads(count, idleDays)` | `2 threads expire soon (threads idle for 30 days are deleted) — …` |
+
 ```ts
 const ENVIRONMENT: DesignStudioEnvironment = {
   // …
@@ -216,14 +252,38 @@ The package has no router. The application creates one page per screen and tells
 
 | Page | Screen | `paths` entry |
 |---|---|---|
-| overview of the projects | `DesignStudioOverviewScreen` | `overview()` |
+| the start page | `DesignStudioOverviewScreen` | `overview()` |
 | one project and its canvases | `DesignStudioProjectScreen` (`projectKey`) | `project(projectKey)` |
 | one canvas | `DesignStudioCanvasScreen` (`projectKey`, `canvasKey`) from `/canvas` | `canvas(projectKey, canvasKey)` |
 | a canvas as a website (optional) | `DesignStudioSiteScreen` (`projectKey`, `canvasKey`, `route`: the rest of the path, e.g. `/pricing`) | `site(projectKey, canvasKey, route)`; without it the canvas offers no "Open as website" |
 | reviews (optional; an empty state in this version) | `DesignStudioReviewsScreen` | none: linked by the application's own navigation |
 
 The canvas page keeps its state in search parameters: `board` (the focus view), `q`, `section`, `status`, `theme`,
-`mode`, `vp`. `code` opens a board by its code (see Board codes) and is removed from the URL once handled. Project and canvas keys in a URL should be validated by the application before a screen is rendered.
+`mode`, `vp`. `code` opens a board by its code (see Board codes) and is removed from the URL once handled. The canvas
+page notes the viewer's visits (the canvas when it opens, a board when it opens in the focus view; one per place a
+minute).
+
+The start page keeps `q` (search), `status` (`DRAFT`, `IN_REVIEW`, `APPROVED`, `BUILT`, `ARCHIVED`), `comments`
+(`OPEN`, `DECISIONS`, `QUIET`), `type` (`GENERATED`, `MANUAL`), `view` (`SMALL_TILES`, `LIST`; tiles without it) and
+`sort` in search parameters; `?code=` opens a board as before. What it shows:
+
+- the summary row (canvases, in review, open threads with the oldest one's age, waiting decisions, boards changed this
+  week), "Continue where you left off" (the viewer's last places, newest first);
+- a search over canvas names, codes, descriptions, groups and every board's code and title (case and accents do not
+  matter, every word must match; boards that match are linked under their canvas); `/` focuses it, Enter on a full
+  board code opens that board;
+- filters (status, comments, and type when a project has a generated group), the order, and the view: **tiles**
+  (covers, status, description, figures, last change and its author), **small tiles** (one picture, status, open
+  threads; as many columns as fit, `smallTileColumnCount()`), **list** (one row per canvas);
+- canvases by project and group (folding a group is a preference), pinned canvases first, archived ones dimmed and last;
+- a hover preview after 400 ms resting on a canvas (larger pictures, sections, the two newest open threads), not on
+  touch screens;
+- skeletons while loading, an error with Retry, an empty state for no projects and for a search without results;
+- below 1024 px the filters move into a sheet (`Dialog`) and there is no hover preview.
+
+View, order, folded groups and pins are saved per viewer (`PATCH /viewerPreferences`) and also follow the URL (a URL
+`view` wins). No new UI slots are needed: the start page uses `StatusBadge`, `QuickFilterPills`, `Combobox`,
+`SearchField`, `Dialog`, `Skeleton`, `StatusCallout`, `Button`, `PageHeader` and `PageSections`. Project and canvas keys in a URL should be validated by the application before a screen is rendered.
 
 ## Wiring with the Next.js App Router
 
@@ -341,7 +401,7 @@ The package has no router. The application creates one page per screen and tells
 
 | Page | Screen | `paths` entry |
 |---|---|---|
-| overview of the projects | `DesignStudioOverviewScreen` | `overview()` |
+| the start page | `DesignStudioOverviewScreen` | `overview()` |
 | one project and its canvases | `DesignStudioProjectScreen` (`projectKey`) | `project(projectKey)` |
 | one canvas | `DesignStudioCanvasScreen` (`projectKey`, `canvasKey`) from `/canvas` | `canvas(projectKey, canvasKey)` |
 | a canvas as a website (optional) | `DesignStudioSiteScreen` (`projectKey`, `canvasKey`, `route`: the rest of the path, e.g. `/pricing`) | `site(projectKey, canvasKey, route)`; without it the canvas offers no "Open as website" |

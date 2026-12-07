@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace DDD\Domain\DesignStudio\Services;
 
 use DDD\Domain\Common\Entities\Accounts\Account;
+use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
+use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
 use DDD\Infrastructure\Services\Service;
 
 /**
@@ -21,6 +23,30 @@ class DesignAccessPolicyService extends Service
     public function canView(?Account $account): bool
     {
         return (bool)($account?->roles?->isAdmin());
+    }
+
+    /**
+     * Narrows canView() to projects. The start page lists only the projects an account may view, and every canvas of
+     * a project it may not view counts as not found (the studio asks canViewProject() before canViewCanvas()).
+     * @param Account|null $account
+     * @param DesignProjectDefinition $projectDefinition
+     * @return bool may see the project (default: canView())
+     */
+    public function canViewProject(?Account $account, DesignProjectDefinition $projectDefinition): bool
+    {
+        return $this->canView($account);
+    }
+
+    /**
+     * Narrows canView() to canvases. A canvas an account may not view is left out of the start page, its search and its
+     * recent visits, and its routes answer 404 (DesignStudioCanvasViewsService::getCanvasDefinition()).
+     * @param Account|null $account
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @return bool may see the canvas (default: canView())
+     */
+    public function canViewCanvas(?Account $account, DesignCanvasDefinition $canvasDefinition): bool
+    {
+        return $this->canView($account);
     }
 
     /**

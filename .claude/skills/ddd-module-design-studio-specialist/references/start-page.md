@@ -1,0 +1,115 @@
+# Start page
+
+Part of the skill `ddd-module-design-studio-specialist`. Complete reference: the module README ("projects.php",
+"Canvas folder format", "API routes") and `web/README.md` ("Routes the application creates").
+
+## Config (all optional)
+
+```php
+// config/app/DesignStudio/projects.php
+[
+    'key' => 'app',
+    'description' => 'Screens of the mobile app',          // one line, at most 160 characters
+    'groups' => [                                          // display order
+        ['key' => 'flows', 'label' => 'Flows', 'description' => 'Journeys from start to end'],
+        ['key' => 'reference', 'label' => 'Reference', 'generated' => true],   // type filter "Generated"
+    ],
+    'canvases' => [
+        [
+            'key' => 'onboarding',
+            'folder' => 'design/onboarding',
+            'group' => 'flows',                            // a key of `groups`
+            'description' => 'From the first start to the first ride',
+            'status' => 'in_review',                       // draft, in_review, approved, built; omitted = derived
+            'archived' => false,                           // true: "Archived", dimmed, last in its group
+            'coverBoards' => ['welcome.html', 'ONB-W2'],   // 1-3 file names or codes
+        ],
+    ],
+],
+```
+
+`canvas.json` may carry `description` (cut at 160 with a warning) and `coverBoards` (after the third left out with a
+warning); the config wins. A board's author: `<meta name="design-author" content="Jane Doe">` in the file, else
+`"author"` of its `boards` entry.
+
+## Status
+
+A configured `status` wins. Otherwise it is derived from the board statuses with the module's default keys: no board →
+DRAFT, a board IN_REVIEW → IN_REVIEW, every board CHOSEN or REJECTED and at least one CHOSEN → APPROVED, else DRAFT.
+BUILT is never derived. Archived is a flag beside the status: the summary counts an archived canvas only as archived.
+
+## Last change and weekly changes
+
+The studio notes when it first saw each board version (`DesignStudioBoardVersions`; the start page and the canvas
+page note what they read). The first versions of a canvas are its baseline. Last change = the newest of a new board
+version (author from the board), a comment or reply (its author) and a status change (who set it). "Changed this week"
+counts boards with a non-baseline version first seen in the last seven days.
+
+## Per viewer
+
+`DesignStudioViewerStates`: one row per account with `preferences` (view TILES / SMALL_TILES / LIST, order, folded
+groups `<projectKey>/<groupKey>`, pins `<projectKey>/<canvasKey>`) and `recentVisits` (at most 12, newest first, one
+per board). Only the account reads its row. Visits come from the routes people use: opening a canvas or a board in the
+canvas screen (`POST …/visits`, once per place a minute), writing a comment or reply, resolving, deciding, setting a
+status. Console commands record none.
+
+Routes: `GET` / `PATCH /viewerPreferences`, `POST /canvases/{projectKey}/{canvasKey}/visits` (body `boardKey?`),
+`DELETE /recentVisits`.
+
+## Before the tables exist
+
+Both tables degrade: no board history (`hasBoardVersionHistory` false, "No change history yet"), default preferences
+(`isStored` false), visits not kept; one warning per process in the issues log; never an error. Create them with the
+schema diff.
+
+## Who sees what
+
+`DesignAccessPolicyService::canViewProject()` and `canViewCanvas()` (default `canView()`) decide per project and canvas:
+a canvas that fails is missing from the start page, its search, the summary and the recent visits, and every route
+of it answers 404 for the signed-in account.
+
+## Symbols
+
+Config side:
+
+- `DesignProjectDefinition::$description`, `DesignProjectDefinition::$groupDefinitions` (a `DesignCanvasGroupDefinitions`).
+- `DesignCanvasDefinition::$groupKey`, `DesignCanvasDefinition::$description`, `DesignCanvasDefinition::$status`
+  (one of `DesignCanvasDefinition::STATUSES`: `DesignCanvasDefinition::STATUS_DRAFT`,
+  `DesignCanvasDefinition::STATUS_IN_REVIEW`, `DesignCanvasDefinition::STATUS_APPROVED`,
+  `DesignCanvasDefinition::STATUS_BUILT`), `DesignCanvasDefinition::$isArchived`,
+  `DesignCanvasDefinition::$coverBoardReferences`.
+- Limits: `DesignProjectDefinitionsService::DESCRIPTION_MAXIMUM_LENGTH` (160),
+  `DesignProjectDefinitionsService::COVER_BOARDS_MAXIMUM_COUNT` (3).
+
+Directory side:
+
+- `DesignDirectoryCanvas::$description`, `DesignDirectoryCanvas::$coverBoardReferences` (from canvas.json),
+  `DesignDirectoryCanvas::$coverBoardKeys` (resolved against the boards).
+- `DesignDirectoryBoard::$authorName`; `DesignDirectoryReaderService::AUTHOR_META_NAME` (`design-author`),
+  `DesignDirectoryReaderService::AUTHOR_MAXIMUM_LENGTH` (80), `DesignDirectoryReaderService::normalizeAuthorName()`.
+
+Answer of `GET /overview` (`DesignStudioOverview`):
+
+- `DesignStudioOverview::$summary`, `DesignStudioOverview::$recentVisits` (`DesignStudioRecentVisitViews`),
+  `DesignStudioOverview::$viewerPreferences`, `DesignStudioOverview::$hasBoardVersionHistory`.
+- `DesignStudioProjectSummary::$code`, `DesignStudioProjectSummary::$description`, `DesignStudioProjectSummary::$groups`
+  (`DesignStudioGroupSummaries`).
+- `DesignStudioCanvasSummary::$groupKey`, `DesignStudioCanvasSummary::$description`, `DesignStudioCanvasSummary::$status`,
+  `DesignStudioCanvasSummary::$isStatusDerived`, `DesignStudioCanvasSummary::$isArchived`,
+  `DesignStudioCanvasSummary::$waitingDecisionCount`, `DesignStudioCanvasSummary::$weeklyChangedBoardCount`,
+  `DesignStudioCanvasSummary::$lastChange`, `DesignStudioCanvasSummary::$coverBoardCount`,
+  `DesignStudioCanvasSummary::$previewBoards` (`DesignStudioBoardPreviews`), `DesignStudioCanvasSummary::$sections`
+  (`DesignStudioSectionSummaries`), `DesignStudioCanvasSummary::$newestOpenThreads` (`DesignStudioThreadPreviews`),
+  `DesignStudioCanvasSummary::$boardIndex` (`DesignStudioBoardIndexEntries`), `DesignStudioCanvasSummary::$warnings`.
+
+Services and routes:
+
+- `DesignAccessPolicyService::canViewProject()`, `DesignAccessPolicyService::canViewCanvas()`;
+  `DesignStudioCanvasViewsService::isCanvasVisibleTo()` asks both.
+- One query for all canvases: `DesignStudioCommentsService::findForProjects()`,
+  `DesignStudioBoardStatusesService::findForProjects()`, `DesignStudioThumbnailsService::findByThumbnailKeys()`.
+- Routes of `DesignStudioCanvasesControllerTrait`: `DesignStudioCanvasesControllerTrait::getViewerPreferences()` and
+  `DesignStudioCanvasesControllerTrait::patchViewerPreferences()` (`DesignStudioViewerPreferencesGetResponseDto`,
+  `DesignStudioViewerPreferencesPatchRequestDto`), `DesignStudioCanvasesControllerTrait::recordVisit()`
+  (`DesignStudioVisitPostRequestDto`, `DesignStudioVisitPostResponseDto`),
+  `DesignStudioCanvasesControllerTrait::clearRecentVisits()`.

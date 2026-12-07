@@ -35,15 +35,32 @@ The directory says what exists; the database stores only what people said.
 
 Do not add tables for boards, sections or canvases, and do not write anything read from the directory to the database.
 
+Two narrow exceptions, both for the start page:
+
+- **`DesignStudioBoardVersions`** notes *when the studio first saw* a board version (project, canvas, board, content
+  hash, `firstSeenAt`, `isBaseline`). A deployed checkout has no git history, file times are checkout times, and no
+  other stored data covers every board (thumbnails are a deletable cache; comments and statuses only exist for boards
+  people touched). The row holds no content, title or author: the author is read from the board
+  (`<meta name="design-author">`) or canvas.json (`author`) on every call. The first versions noted of a canvas are
+  its baseline and never count as a change.
+- **`DesignStudioViewerStates`** is what a person said about the page: start page preferences and recent visits, one
+  row per account, readable only by that account.
+
+Both work before their table exists (`DesignStudioPendingSchemaTrait`): no history / the defaults, a warning logged
+once per process, never an error.
+
 ## Architecture
 
 ```
 src/
 +-- Domain/DesignStudio/
 |   +-- Entities/
-|   |   +-- Definitions/     [DesignProjectDefinition(s), DesignCanvasDefinition(s) -- config, ValueObject]
-|   |   +-- Directory/       [DesignDirectoryCanvas, DesignDirectoryBoard(s), DesignDirectorySection(s) -- file system, ValueObject]
-|   |   +-- Views/           [DesignStudioOverview, DesignStudioProjectSummary(ies), DesignStudioCanvasSummary(ies),
+|   |   +-- Definitions/     [DesignProjectDefinition(s), DesignCanvasDefinition(s), DesignCanvasGroupDefinition(s) -- config, ValueObject]
+|   |   +-- Directory/       [DesignDirectoryCanvas(es), DesignDirectoryBoard(s), DesignDirectorySection(s) -- file system, ValueObject]
+|   |   +-- Views/           [DesignStudioOverview, DesignStudioOverviewSummary, DesignStudioProjectSummary(ies),
+|   |   |                     DesignStudioGroupSummary(ies), DesignStudioCanvasSummary(ies), DesignStudioCanvasChange,
+|   |   |                     DesignStudioBoardPreview(s), DesignStudioSectionSummary(ies), DesignStudioThreadPreview(s),
+|   |   |                     DesignStudioBoardIndexEntry/Entries, DesignStudioRecentVisitView(s),
 |   |   |                     DesignStudioCanvasView, DesignStudioBoardView(s) -- API output, ValueObject]
 |   |   +-- Themes/          [DesignTheme(s), DesignThemeReference, DesignAppliedTheme -- ValueObject]
 |   |   +-- DesignSystems/   [DesignSystemDefinition(s), DesignSystemFile(s), DesignSystemThemeFile(s),
@@ -55,6 +72,9 @@ src/
 |   |   |                     DesignRendererAnswer -- ValueObject]
 |   |   +-- Comments/        [DesignStudioComment(s) -- Entity]
 |   |   +-- BoardStatuses/   [DesignStudioBoardStatus(es) -- Entity]
+|   |   +-- BoardVersions/   [DesignStudioBoardVersion(s) -- Entity: when a board version was first seen]
+|   |   +-- ViewerStates/    [DesignStudioViewerState(s) -- Entity; DesignStudioViewerPreferences -- ValueObject;
+|   |   |                     RecentVisits/DesignStudioRecentVisit(s) -- ValueObject, ObjectSet]
 |   |   +-- Thumbnails/      [DesignStudioThumbnail(s) -- Entity; DesignBoardRenderedThumbnails -- Argus-loaded ValueObject]
 |   |       +-- Pruning/     [DesignStudioThumbnailLiveState, DesignStudioThumbnailKeySource(s), DesignStudioThumbnailPruneCandidate(s),
 |   |       |                 DesignStudioThumbnailPruneReport -- ValueObject, ObjectSet]
@@ -75,7 +95,8 @@ src/
 config/app/DesignStudio/     [api, content, designSystems, devices, projects, renderer, retention, statuses, storage]
 tests/                       [bootstrap.php, Support/TestContainer.php, Services/*Test.php]
 web/                         [npm package @mgamadeus/ddd-design-studio: the React frontend]
-+-- src/                     [index.ts (main entry), canvas/index.ts (/canvas entry), api/, provider/, screens/, canvas/, utils/]
++-- src/                     [index.ts (main entry), canvas/index.ts (/canvas entry), api/, provider/, screens/, canvas/,
+|                             overview/ (start page parts, overviewModel.ts), utils/]
 +-- scripts/                 [clean.mjs, check-package.mjs]
 +-- test/consumer/           [tarball installed into a fresh project, strict type check]
 +-- package.json, tsup.config.ts, tsconfig.json, pnpm-lock.yaml, README.md
@@ -90,9 +111,11 @@ application.
 
 | Entity | Type | Persisted | Purpose |
 |--------|------|-----------|---------|
-| `DesignProjectDefinition`, `DesignCanvasDefinition` | ValueObject | no (config) | a declared project / canvas: folder, board and section patterns, reference theme |
-| `DesignDirectoryCanvas`, `DesignDirectoryBoard`, `DesignDirectorySection` | ValueObject | no (file system) | a canvas as read from its folder, with warnings |
+| `DesignProjectDefinition`, `DesignCanvasDefinition` | ValueObject | no (config) | a declared project / canvas: folder, board and section patterns, reference theme; the project's `description` and `groupDefinitions`, the canvas' `groupKey`, `description`, `status` (`STATUSES`), `isArchived`, `coverBoardReferences` |
+| `DesignCanvasGroupDefinition`, `DesignCanvasGroupDefinitions` | ValueObject, ObjectSet | no (config) | a canvas group of a project (`groupKey`, `label`, `description`, `isGenerated`); the set (`getByGroupKey()`) |
+| `DesignDirectoryCanvas`, `DesignDirectoryCanvases`, `DesignDirectoryBoard`, `DesignDirectorySection` | ValueObject, ObjectSet | no (file system) | a canvas as read from its folder, with warnings, its canvas.json `description`, `coverBoardReferences` and the resolved `coverBoardKeys`; a board's `authorName` (meta `design-author`, else canvas.json `author`) |
 | `DesignStudioOverview`, `DesignStudioCanvasView`, `DesignStudioBoardView`, summaries | ValueObject | no | what the API answers: directory joined with review state and delivery URLs |
+| `DesignStudioOverviewSummary`, `DesignStudioGroupSummary(ies)`, `DesignStudioCanvasChange`, `DesignStudioBoardPreview(s)`, `DesignStudioSectionSummary(ies)`, `DesignStudioThreadPreview(s)`, `DesignStudioBoardIndexEntry/Entries`, `DesignStudioRecentVisitView(s)` | ValueObject, ObjectSet | no | the start page: summary row, groups, a canvas' last change (`KIND_*`), pictures, sections, newest open threads, search index, the viewer's recent places |
 | `DesignTheme` | ValueObject | no | a look offered by the theme provider or a theme file of a design system (`themeId`, `label`, `supportsDark`) |
 | `DesignSystemDefinition`, `DesignSystemDefinitions` | ValueObject, ObjectSet | no (config) | a declared design system: `designSystemKey`, `label`, `folder`; the set of `DesignStudio.designSystems` |
 | `DesignSystemState` | ValueObject | no (file system; a kept manifest) | what a canvas' boards are delivered with: `stylesheets` (cascade order), `referencedFiles` (fonts, images), `themeFiles`, `warnings`; `computeDesignSystemHash()` |
@@ -109,6 +132,8 @@ application.
 | `DesignAppliedTheme` | ValueObject | no | the theme a page shows, resolved: `themeReference`, `themeStyle`, `themeHash` (`DesignStudioCanvasViewsService::resolveAppliedTheme()`) |
 | `DesignStudioComment` | Entity | `DesignStudioComments` | thread root or reply; pin `x` / `y`, `isResolved`, `isDecision`, `authorKind`, `snapshotObjectKey`, `lastActivityAt`; the root's state: `contentHash`, `dependenciesHash`, `themeReference`, `themeHash` (`hasBoardChangedSince()`, `hasDependenciesOrThemeChangedSince()`) |
 | `DesignStudioBoardStatus` | Entity | `DesignStudioBoardStatuses` | status of one board (unique on project, canvas, board) with the version (`contentHash`) and the `dependenciesHash` it was set on (`hasDependenciesChangedSince()`) |
+| `DesignStudioBoardVersion` | Entity | `DesignStudioBoardVersions` | when the studio first saw a board version (unique on project, canvas, board, content hash): `firstSeenAt`, `isBaseline`; the start page's last change and weekly changes |
+| `DesignStudioViewerState` | Entity | `DesignStudioViewerStates` | one row per account (unique `accountId`): `preferences` (`DesignStudioViewerPreferences`: view, order, folded groups, pins) and `recentVisits` (`DesignStudioRecentVisits`, newest first, at most 12), both JSON; the repository reads the own row only |
 | `DesignStudioThumbnail` | Entity | `DesignStudioThumbnails` | PNG of a board version in a look (unique `thumbnailKey`); a cache, deletable at any time |
 | `DesignStudioThumbnailRenderRequest` | Entity | `DesignStudioThumbnailRenderRequests` | order to render the missing thumbnails of a canvas in a look; `STATUS_*`, `attempts`, `lastError`, `renderedThumbnailCount`, `failedBoards` (`getFailedBoards()`) |
 | `DesignStudioThumbnailRenderPicture` | Entity | `DesignStudioThumbnailRenderPictures` | one picture of a request (board or device frame): `renderTargetKey`, `position`, `status` QUEUED → DONE / FAILED / SKIPPED (exactly once), `attempts`, `lastError`; unique on request and render target |
@@ -117,8 +142,8 @@ application.
 | `DesignStudioThumbnailPruneCandidate` / `DesignStudioThumbnailPruneCandidates`, `DesignStudioThumbnailPruneReport` | ValueObject, ObjectSet | no | a row no current picture resolves to (`REASON_*`, `STATUS_*`, bytes, age, error) and the outcome of one prune |
 | `DesignBoardRenderedThumbnails` | ValueObject | no (Argus, uncached) | one render call: HTML and theme in, PNG or failure out; `isFinalFailure` (a renderer without contract 2 for a board with a runtime: never retried, never stored) |
 
-`DesignStudioComment`, `DesignStudioBoardStatus` and `DesignStudioThumbnailRenderRequest` use `ChangeHistoryTrait`;
-`DesignStudioThumbnail` does not.
+`DesignStudioComment`, `DesignStudioBoardStatus`, `DesignStudioThumbnailRenderRequest` and `DesignStudioViewerState`
+use `ChangeHistoryTrait`; `DesignStudioThumbnail` and `DesignStudioBoardVersion` do not.
 
 ## Services
 
@@ -126,7 +151,7 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 
 | Service | Responsibility |
 |---------|----------------|
-| `DesignProjectDefinitionsService` | reads and validates `DesignStudio.projects` (`KEY_PATTERN`, folder rules, project / canvas `code` by `CODE_PATTERN`, unique code prefixes); `getProjectDefinitions()`, `getProjectDefinition()`, `getCanvasDefinition()` |
+| `DesignProjectDefinitionsService` | reads and validates `DesignStudio.projects` (`KEY_PATTERN`, folder rules, project / canvas `code` by `CODE_PATTERN`, unique code prefixes; `groups`, `description` (`DESCRIPTION_MAXIMUM_LENGTH`), `group`, `status`, `archived`, `coverBoards` (`COVER_BOARDS_MAXIMUM_COUNT`)); `getProjectDefinitions()`, `getProjectDefinition()`, `getCanvasDefinition()` |
 | `DesignSystemDefinitionsService` | reads and validates `DesignStudio.designSystems` (`getDesignSystemDefinitions()`, `getDesignSystemDefinition()`; key and folder rules of canvases) |
 | `DesignSystemReaderService` | reads a design system folder (`LATER_VERSION_NAMES`: entries ignored without a warning, now only `tokens`): `readDesignSystemState()`, `readFileContent()` (checkout, else a kept blob by hash), `getThemeFileStyle()`; static path rules (`isValidDesignSystemFilePath()`, `getMediaTypeOfFile()`), `findReferencedFilePaths()`, `replaceFileReferences()`, `escapeForStyleElement()` |
 | `DesignSystemDeliveryService` | delivers a canvas' design system: `readDesignSystemStateOfCanvas()`, `computeDependenciesHash()` (with a board's component files), the element for the browser (`buildDesignSystemStyleForBrowser()`) and for documents (`buildDesignSystemStyleForDocument()`, `applyDesignSystemToDocument()`, `inlineThemeStyleForDocument()`), `rewriteFileReferencesToContentRoute()`; a theme's files (`readThemeFiles()`, `rewriteThemeFileReferencesToContentRoute()`, `storeThemeFileSnapshots()`), kept states (`storeDesignSystemSnapshot()`, `readKeptDesignSystemState()`, `findDesignSystemStateByHash()`, `findDesignSystemStateForBoardState()`, `findComponentFilesForBoardState()`) |
@@ -135,17 +160,20 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
 | `DesignRendererRuntimeClientService` | renderer contract 2 for boards with a runtime only: `findRuntimeSupportProblem()` (health, cached), `renderThumbnail()`, `exportVector()`; 409 → streamed `PUT /runtime-files/<sha256>` → one retry; no redirects followed. Its protected seams `sendRuntimeJob()` and `sendRequest()` return a `DesignRendererAnswer`. Plain boards keep the Argus classes |
 | `DesignCanvasThemesService` | themes of a canvas: provider themes, then the design system's theme files (`findThemesForCanvas()`, `hasThemes()`, `getThemeStyleForCanvas()`, `isThemeStyleStable()`, `findThemeIdCollisions()`); the theme state of a canvas (`resolveThemeForCanvas()`, `computeThemeHashForCanvas()`, static `computeThemeHashOfFiles()`, `findThemeFilesForCanvas()`, `findThemeFileWarnings()`); a canvas without a design system answers the provider's |
 | `DesignBoardCodesService` | board codes (`APP ONB-W2`): `deriveBoardPart()`, `assignCodes()` (called by the reader), `findBoardByCode()`, static `normalizeCode()` / `codeMatches()` |
-| `DesignDirectoryReaderService` | reads a canvas folder: `readCanvas()`, `isCanvasInCheckout()`, `readBoardContent()`, `isBoardKeyOfCanvas()`, static `computeContentHash()`; per-folder hash cache validated by mtime and size |
-| `DesignStudioCanvasViewsService` | joins directory and review state: `getOverview()`, `getCanvasView()`, `getRevision()`, `resolveAppliedTheme()`, `getCanvasDefinition()` / `getDirectoryBoard()` (both throw `NotFoundException`), `getContentBasePath()` |
-| `DesignStudioCommentsService` (EntitiesService) | threads: `findForCanvas()`, `createThread()`, `reply()`, `changeComment()`, `resolveThread()`, `reopenThread()`, `keepThread()`, `deleteComment()`, `getCanvasFingerprint()`; retention: `findExpiringThreads()`, `pruneExpiredThreads()`, `pruneExpiredThreadsIfDue()` |
-| `DesignStudioBoardStatusesService` (EntitiesService) | `getStatuses()`, `findForCanvas()`, `findForBoard()`, `setStatus()` |
-| `DesignStudioThumbnailsService` (EntitiesService) | `isRendererEnabled()`, `getRendererVersion()`, `computeThumbnailKey()`, `findForBoards()`, `findBoardsWithoutThumbnail()`, `storeThumbnail()`, `getThumbnailContent()`; for the prune `findMaximumThumbnailId()`, `findThumbnailsAfterId()`, `deleteThumbnailWithPictures()` |
+| `DesignDirectoryReaderService` | reads a canvas folder: `readCanvas()` (also canvas.json `description` and `coverBoards`, the board author `AUTHOR_META_NAME`), `isCanvasInCheckout()`, `readBoardContent()`, `isBoardKeyOfCanvas()`, static `computeContentHash()`, static `normalizeAuthorName()`; per-folder hash cache validated by mtime and size |
+| `DesignStudioCanvasViewsService` | joins directory and review state: `getOverview()` (delegates to `DesignStudioOverviewService`), `getCanvasView()` (notes the board versions it reads), `getRevision()`, `resolveAppliedTheme()`, `getCanvasDefinition()` / `getDirectoryBoard()` (both throw `NotFoundException`; a canvas the signed-in account may not view is not found), `isCanvasVisibleTo()`, `getContentBasePath()` |
+| `DesignStudioOverviewService` | the start page: `getOverview()` (visible projects and canvases, one query each for comments, statuses, versions and thumbnails, the summary row, recent visits, preferences; files a render request for missing cover pictures only), static `deriveCanvasStatus()`, `buildCanvasKey()`, `shortenText()` |
+| `DesignStudioBoardVersionsService` (EntitiesService) | `recordBoardVersions()` (baseline for a canvas without rows, changes after; insert skipping existing rows; null without the table), static `isChangeOfThisWeek()` (`WEEKLY_CHANGES_DAYS`), `buildVersionKey()` |
+| `DesignStudioViewerStatesService` (EntitiesService) | `loadViewerState()` (the defaults without a row), `changeViewerPreferences()`, `recordVisit()` (`MAXIMUM_RECENT_VISITS`, `REPEATED_VISIT_SECONDS`), `clearRecentVisits()`, static `normalizeKeyPairs()`; writes one column of an existing row (`updatePartialIgnoringRights()`) |
+| `DesignStudioCommentsService` (EntitiesService) | threads: `findForCanvas()`, `findForProjects()`, `createThread()`, `reply()`, `changeComment()`, `resolveThread()`, `reopenThread()`, `keepThread()`, `deleteComment()`, `getCanvasFingerprint()`; retention: `findExpiringThreads()`, `pruneExpiredThreads()`, `pruneExpiredThreadsIfDue()` |
+| `DesignStudioBoardStatusesService` (EntitiesService) | `getStatuses()`, `findForCanvas()`, `findForProjects()`, `findForBoard()`, `setStatus()` |
+| `DesignStudioThumbnailsService` (EntitiesService) | `isRendererEnabled()`, `getRendererVersion()`, `computeThumbnailKey()`, `findForBoards()`, `findByThumbnailKeys()`, `findBoardsWithoutThumbnail()`, `storeThumbnail()`, `getThumbnailContent()`; for the prune `findMaximumThumbnailId()`, `findThumbnailsAfterId()`, `deleteThumbnailWithPictures()` |
 | `DesignStudioThumbnailPruneService` | `pruneThumbnails()` (`app:design-studio:prune-thumbnails`): `buildLiveState()` from every configured canvas and every offered theme, `findPruneReason()` per row, grace period from the store's object age, deletion through `DesignStudioThumbnailsService::deleteThumbnailWithPictures()` |
-| `DesignStudioThumbnailRenderRequestsService` (EntitiesService) | `requestRendering()` (lists the pictures, one message each), `findLatestRequest()`, `processPicture()` (the Messenger job; `startRender()` answers `?DesignBoardRenderedThumbnails`, builds the document through `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` and sends a board with a runtime through `DesignRendererRuntimeClientService`), `convertShardRunToPictureMessages()` (deprecated 0.8 messages), retry delays (`computeRetryDelaySeconds()`), closing (`closeRequest()`), stall detection |
+| `DesignStudioThumbnailRenderRequestsService` (EntitiesService) | `requestRendering()` (lists the pictures, one message each; `onlyPriorityBoards` files only the priority boards' pictures), `findLatestRequest()`, `processPicture()` (the Messenger job; `startRender()` answers `?DesignBoardRenderedThumbnails`, builds the document through `prepareRenderDocument()` / `buildDesignSystemDocumentForRender()` and sends a board with a runtime through `DesignRendererRuntimeClientService`), `convertShardRunToPictureMessages()` (deprecated 0.8 messages), retry delays (`computeRetryDelaySeconds()`), closing (`closeRequest()`), stall detection |
 | `DesignStudioThumbnailRenderPicturesService` (EntitiesService) | `createPictures()`, `findPicture()`, `findQueuedPictures()`, `finishPicture()` (compare-and-set), `recordFailedTry()`, `findPictureCounts()` |
 | `DesignStudioFilesService` | object storage: snapshots (`storeSnapshot()`, `readSnapshot()`, `deleteSnapshot()`, `getSnapshotObjectKey()`), asset files and manifests per version or state (`storeAssetSnapshot()`, `storeAssetManifest()` / `readAssetManifest()` / `deleteAssetManifest()` with an optional dependencies hash), theme styles (`storeThemeSnapshot()`, `readThemeSnapshot()`), runtime files (`storeRuntimeSnapshotFromFile()`, `saveRuntimeSnapshotToFile()`, `getRuntimeSnapshotObjectKey()`: `snapshots/runtime/<sha256>`) and thumbnails (`storeThumbnail()`, `storeSmallThumbnail()`, `readThumbnail()`; for the prune `getThumbnailObjectKey()`, `getSmallThumbnailObjectKey()`, `hasThumbnailStore()`, `deleteThumbnailObjects()`, `findThumbnailLastModified()`); answers `null` without a configured store |
 | `DesignBoardContentService` | delivery: `createContentToken()` (a JWT of the purpose `CONTENT_TOKEN_PURPOSE`), `findAccountIdOfContentToken()`, `authenticateContentToken()`, `getBoardHtml()`, `getBoardHtmlForSandbox()`, `getThemeStyleForBoardState()`, static `removeScripts()` / `applyTheme()` |
-| `DesignAccessPolicyService` | extension point: `canView()`, `canComment()`, `canSetStatus()`, `canDecide()`, `getAccountDisplayName()` |
+| `DesignAccessPolicyService` | extension point: `canView()`, `canViewProject()`, `canViewCanvas()` (both default to `canView()`), `canComment()`, `canSetStatus()`, `canDecide()`, `getAccountDisplayName()` |
 | `DesignThemeProviderService` | extension point: `findThemes()`, `getTheme()`, `getThemeStyle()`; fixed helpers `getThemeStyleForReference()`, static `computeThemeHash()`; a reference is parsed by `DesignThemeReference::fromString()` |
 
 ### Flows worth knowing before changing code
@@ -245,14 +273,24 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
   minutes) up to `MAX_PICTURE_ATTEMPTS`; a renderer 400 or the last try fails the picture (`finishPicture()`:
   compare-and-set on the row, then `failedBoards` appended / `renderedThumbnailCount` raised atomically). When no
   picture is queued any more, `closeRequest()` decides `FAILED` (an error and nothing rendered) or `DONE`.
-- **Rights:** `DesignStudioRightsTrait::applyReadRightsQuery()` on all four DB repos denies every row to accounts that
-  fail `DesignAccessPolicyService::canView()`. Finer rules are checked in the services (`requireMayComment()`,
+- **Start page:** `DesignStudioOverviewService::getOverview()` reads every visible canvas (a canvas.json that cannot be
+  read is an empty canvas with a warning, not a failed page), notes the board versions read
+  (`recordBoardVersions()`), and reads comments, statuses and thumbnails in one query each for all canvases. Status:
+  the config's, else `deriveCanvasStatus()` over the board statuses with the module's default keys (`BUILT` is never
+  derived; an application with other status keys sets `status` in the config). Archived stays apart from the status.
+  Last change: the newest of a non-baseline board version (author from the board), a comment and a status change.
+  Visits are recorded by the routes people use (comment, reply, resolve, decision, status, the visits route), never by
+  console commands.
+- **Rights:** `DesignStudioRightsTrait::applyReadRightsQuery()` on the DB repos denies every row to accounts that
+  fail `DesignAccessPolicyService::canView()`; `DBDesignStudioViewerState` narrows that to the account's own row.
+  `canViewProject()` / `canViewCanvas()` narrow the start page, its search and recent visits, and make
+  `getCanvasDefinition()` answer 404 for a signed-in account. Finer rules are checked in the services (`requireMayComment()`,
   `setStatus()`). Code that must run without an account (prune, token authentication) deactivates rights restrictions
   and restores the snapshot in `finally`.
 
 ## Extension points
 
-- **`DesignAccessPolicyService`** and **`DesignThemeProviderService`**: an application subclasses the service and
+- **`DesignAccessPolicyService`** (also per project and canvas: `canViewProject()`, `canViewCanvas()`) and **`DesignThemeProviderService`**: an application subclasses the service and
   registers the subclass under this module's class as the service id. Always resolve them through
   `DDDService::instance()->getService(<module class>::class)`, never with `new`, or the application's binding is
   bypassed.

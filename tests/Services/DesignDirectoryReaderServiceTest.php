@@ -210,4 +210,52 @@ class DesignDirectoryReaderServiceTest extends TestCase
         $this->assertTrue($designDirectoryCanvas->boards->isEmpty());
         $this->assertCount(1, $designDirectoryCanvas->warnings);
     }
+
+    public function testReadsTheStartPageValuesOfTheCanvas(): void
+    {
+        $folder = $this->projectRootDirectory . '/design/canvas';
+        file_put_contents($folder . '/canvas.json', json_encode([
+            'description' => "  From   the first start\nto the first ride  ",
+            'coverBoards' => ['a-2.dc.html', 'a-missing.dc.html', 'a-1.dc.html', 'a-3.dc.html'],
+            'boards' => [
+                'a-1.dc.html' => ['x' => 0, 'y' => 0, 'title' => 'One', 'author' => 'Jane Doe'],
+                'a-2.dc.html' => ['x' => 500, 'y' => 0, 'title' => 'Two', 'author' => 'Jane Doe'],
+                'a-3.dc.html' => ['x' => 1000, 'y' => 0, 'title' => 'Three'],
+            ],
+        ]));
+        file_put_contents($folder . '/a-1.dc.html', '<html><head></head><body>one</body></html>');
+        file_put_contents($folder . '/a-2.dc.html', '<html><head><meta name="design-author" content=" Max  Muster "></head><body>two</body></html>');
+        file_put_contents($folder . '/a-3.dc.html', '<html><head></head><body>three</body></html>');
+        $service = $this->createService();
+        $designDirectoryCanvas = $service->readCanvas($this->createCanvasDefinition());
+
+        $this->assertSame('From the first start to the first ride', $designDirectoryCanvas->description);
+        // entries after the third are left out with a warning; a name of no board is a warning
+        $this->assertSame(['a-2.dc.html', 'a-missing.dc.html', 'a-1.dc.html'], $designDirectoryCanvas->coverBoardReferences);
+        $this->assertSame(['a-2.dc.html', 'a-1.dc.html'], $designDirectoryCanvas->coverBoardKeys);
+        $warnings = implode("\n", $designDirectoryCanvas->warnings);
+        $this->assertStringContainsString('names more than 3 cover boards', $warnings);
+        $this->assertStringContainsString('Cover board a-missing.dc.html names no board of this canvas', $warnings);
+        // the author: the board's meta, else canvas.json
+        $authors = [];
+        foreach ($designDirectoryCanvas->boards->getElements() as $designDirectoryBoard) {
+            $authors[$designDirectoryBoard->boardKey] = $designDirectoryBoard->authorName;
+        }
+        $this->assertSame(['a-1.dc.html' => 'Jane Doe', 'a-2.dc.html' => 'Max Muster', 'a-3.dc.html' => null], $authors);
+
+        // the config's covers win over canvas.json's
+        $canvasDefinition = $this->createCanvasDefinition();
+        $canvasDefinition->coverBoardReferences = ['a-3.dc.html'];
+        $this->assertSame(['a-3.dc.html'], $service->readCanvas($canvasDefinition)->coverBoardKeys);
+    }
+
+    public function testCutsALongDescriptionOfCanvasJsonWithAWarning(): void
+    {
+        $folder = $this->projectRootDirectory . '/design/canvas';
+        file_put_contents($folder . '/canvas.json', json_encode(['description' => str_repeat('word ', 60), 'boards' => []]));
+        $designDirectoryCanvas = $this->createService()->readCanvas($this->createCanvasDefinition());
+        $this->assertSame(160, mb_strlen($designDirectoryCanvas->description));
+        $this->assertStringEndsWith('…', $designDirectoryCanvas->description);
+        $this->assertNotEmpty($designDirectoryCanvas->warnings);
+    }
 }

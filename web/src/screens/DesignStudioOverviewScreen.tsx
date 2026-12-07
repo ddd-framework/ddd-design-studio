@@ -1,16 +1,50 @@
 'use client';
 
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
-import { Hourglass, LayoutGrid, Palette } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Hourglass, Palette, SlidersHorizontal } from 'lucide-react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DesignStudioProjectSummary } from '../api/types';
+import type {
+  DesignStudioOverviewSort,
+  DesignStudioOverviewView,
+  DesignStudioProjectSummary,
+  DesignStudioViewerPreferences,
+} from '../api/types';
 import { boardCodeUrlValue, CODE_PARAM, codeBelongsToCanvas } from '../canvas/boardCode';
+import { CanvasListRow, CanvasSmallTile, CanvasTile, type CanvasCardProps } from '../overview/CanvasCards';
+import { OverviewMetrics, OverviewSkeleton, RecentVisitsStrip, ViewSwitch } from '../overview/OverviewParts';
+import {
+  buildCanvasEntries,
+  buildOverviewSections,
+  canvasPassesFilters,
+  OVERVIEW_COMMENT_FILTERS,
+  OVERVIEW_SORTS,
+  OVERVIEW_STATUS_FILTERS,
+  OVERVIEW_TYPE_FILTERS,
+  type OverviewCanvasEntry,
+  type OverviewFilters,
+  PHONE_LAYOUT_MAXIMUM_WIDTH,
+  readFilterValue,
+  resolveOverviewSort,
+  resolveOverviewView,
+  smallTileColumnCount,
+  SMALL_TILE_GAP,
+  togglePinnedCanvas,
+} from '../overview/overviewModel';
+import { useElementWidth, useMediaQuery } from '../overview/useMediaQuery';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import type { DesignStudioPaths } from '../provider/types';
 
 /** Without the application's `useNavigate` the overview shows a link to the board instead of navigating. */
 const useNoNavigate = (): ((href: string) => void) | null => null;
+
+/** An api built by the application without the viewer hooks: preferences live in the URL only. */
+const useNoPatchViewerPreferences = () => [null] as const;
+const useNoClearRecentVisits = () => [null] as const;
+
+/** The start page's state in the URL: search, filters, view, order. */
+const OVERVIEW_STATE_KEYS = ['q', 'status', 'comments', 'type', 'view', 'sort'] as const;
+type OverviewStateKey = (typeof OVERVIEW_STATE_KEYS)[number];
 
 export interface DesignStudioOverviewScreenProps {
   /** Page title (a two-tone title wraps its accent part in `<em>`). */
@@ -31,15 +65,20 @@ const codeTarget = (
   const targets = projects.flatMap(project =>
     (project.canvases?.elements ?? [])
       .filter(canvas => codeBelongsToCanvas(typedCode, canvas.code))
-      .map(canvas => `${paths.canvas(project.projectKey ?? '', canvas.canvasKey ?? '')}?${CODE_PARAM}=${encodeURIComponent(boardCodeUrlValue(typedCode))}`)
+      .map(
+        canvas =>
+          `${paths.canvas(project.projectKey ?? '', canvas.canvasKey ?? '')}?${CODE_PARAM}=${encodeURIComponent(boardCodeUrlValue(typedCode))}`
+      )
   );
   return targets.length === 1 ? targets[0] : null;
 };
 
 /**
- * Overview: every design project with its canvases (boards, open threads, decisions per canvas), and a field that
- * opens a board by its code. `?code=<board code>` on this page opens it directly (a short link that needs no canvas
- * path).
+ * The start page: the summary row, the viewer's recent places, a search over canvases and boards, filters (status,
+ * comments, type), the order and the view (tiles, small tiles, list); canvases by project and group, pinned ones
+ * first, archived ones dimmed and last. Search, filters, view and order are kept in the URL; view, order, folded groups
+ * and pins are the viewer's preferences. `?code=<board code>` opens a board directly; so does Enter on a full code in
+ * the search. Below 1024 px the filters move into a sheet and there is no hover preview.
  */
 export const DesignStudioOverviewScreen = ({
   title = (
@@ -52,36 +91,103 @@ export const DesignStudioOverviewScreen = ({
   const { api, components, paths, router } = useDesignStudio();
   const texts = useDesignStudioTexts();
   const {
-    Badge,
     Button,
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-    CardGrid,
+    Combobox,
+    Dialog,
+    DialogContent,
+    DialogTitle,
     PageHeader,
     PageSections,
+    QuickFilterPills,
     SearchField,
-    Skeleton,
     StatusCallout,
   } = components;
   const { Link } = router;
   const navigate = (router.useNavigate ?? useNoNavigate)();
-  const { data, isLoading, error } = api.useOverviewQuery();
+  const { data, isLoading, error, refetch } = api.useOverviewQuery();
+  const [patchViewerPreferences] = (api.usePatchViewerPreferencesMutation ?? useNoPatchViewerPreferences)();
+  const [clearRecentVisits] = (api.useClearRecentVisitsMutation ?? useNoClearRecentVisits)();
   const overview = data?.designStudioOverview;
   const projects = useMemo(() => overview?.projects?.elements ?? [], [overview]);
   const expiringThreadCount = overview?.expiringThreadCount ?? 0;
-  const hasCodes = projects.some(project => (project.canvases?.elements ?? []).some(canvas => canvas.code));
 
-  // Open a board by its code: typed into the field, or `?code=` on this page.
+  const isPhone = useMediaQuery(`(max-width: ${PHONE_LAYOUT_MAXIMUM_WIDTH}px)`);
+  const hasFinePointer = useMediaQuery('(hover: hover) and (pointer: fine)');
+  const hasHoverPreview = hasFinePointer && !isPhone;
+
+  // URL state (search, filters, view, order) and the viewer's preferences (changed here first, then sent)
+  const urlState = router.useUrlState<OverviewStateKey>(OVERVIEW_STATE_KEYS, {
+    stateId: 'designOverview',
+    debounceMs: 150,
+    uncounted: ['view', 'sort'],
+  });
+  const [changedPreferences, setChangedPreferences] = useState<DesignStudioViewerPreferences>({});
+  const preferences: DesignStudioViewerPreferences = { ...(overview?.viewerPreferences ?? {}), ...changedPreferences };
+  const view = resolveOverviewView(urlState.values.view, preferences.overviewView);
+  const sort = resolveOverviewSort(urlState.values.sort, preferences.overviewSort);
+  const pinnedCanvasKeys = preferences.pinnedCanvasKeys ?? [];
+  const collapsedGroupKeys = preferences.collapsedGroupKeys ?? [];
+  const changePreferences = useCallback(
+    (change: DesignStudioViewerPreferences) => {
+      setChangedPreferences(before => ({ ...before, ...change }));
+      if (!patchViewerPreferences) return;
+      const body = Object.fromEntries(Object.entries(change).filter(([key]) => key !== 'objectType'));
+      Promise.resolve(patchViewerPreferences({ body })).catch(() => undefined);
+    },
+    [patchViewerPreferences]
+  );
+  const setView = (nextView: DesignStudioOverviewView) => {
+    urlState.setValue('view', nextView === 'TILES' ? '' : nextView);
+    changePreferences({ overviewView: nextView });
+  };
+  const setSort = (nextSort: string) => {
+    const resolved = resolveOverviewSort(nextSort, null);
+    urlState.setValue('sort', resolved === 'LAST_CHANGE' ? '' : resolved);
+    changePreferences({ overviewSort: resolved });
+  };
+  const togglePin = patchViewerPreferences
+    ? (canvasKeyPair: string) => changePreferences({ pinnedCanvasKeys: togglePinnedCanvas(pinnedCanvasKeys, canvasKeyPair) })
+    : undefined;
+  const toggleGroup = (sectionKey: string) =>
+    changePreferences({
+      collapsedGroupKeys: collapsedGroupKeys.includes(sectionKey)
+        ? collapsedGroupKeys.filter(key => key !== sectionKey)
+        : [...collapsedGroupKeys, sectionKey],
+    });
+
+  const filters: OverviewFilters = {
+    query: urlState.debounced.q,
+    status: readFilterValue(urlState.values.status, OVERVIEW_STATUS_FILTERS),
+    comments: readFilterValue(urlState.values.comments, OVERVIEW_COMMENT_FILTERS),
+    type: readFilterValue(urlState.values.type, OVERVIEW_TYPE_FILTERS),
+  };
+  const activeFilterCount = [filters.status, filters.comments, filters.type].filter(Boolean).length;
+  const isFiltering = activeFilterCount > 0 || filters.query.trim() !== '';
+  const clearFilters = () => {
+    for (const key of ['q', 'status', 'comments', 'type'] as const) urlState.setValue(key, '');
+  };
+  const hasGeneratedGroups = projects.some(project => (project.groups?.elements ?? []).some(group => group.isGenerated));
+
+  const entries = useMemo(() => buildCanvasEntries(projects, pinnedCanvasKeys), [projects, pinnedCanvasKeys]);
+  const shownEntries = entries.filter(entry => canvasPassesFilters(entry, filters));
+  const pinnedEntries = shownEntries.filter(entry => entry.isPinned);
+  // a pinned canvas shows under "Pinned" only
+  const sections = buildOverviewSections(
+    projects,
+    shownEntries.filter(entry => !entry.isPinned),
+    sort
+  );
+  const hasProjectWithGroups = (project: DesignStudioProjectSummary) => (project.groups?.elements ?? []).length > 0;
+
+  // Open a board by its code: `?code=` on this page, or Enter on a full code in the search
   const codeParam = router.useSearchParams().get(CODE_PARAM);
-  const [typedCode, setTypedCode] = useState('');
   const [pendingCode, setPendingCode] = useState<{ code: string; href: string | null } | null>(null);
-  const openCode = (code: string) => {
-    if (!code.trim()) return;
+  const openCode = (code: string): boolean => {
+    if (!code.trim()) return false;
     const href = codeTarget(projects, code, paths);
     setPendingCode({ code: code.trim(), href });
     if (href && navigate) navigate(href);
+    return href !== null;
   };
   const openCodeRef = useRef(openCode);
   openCodeRef.current = openCode;
@@ -91,9 +197,108 @@ export const DesignStudioOverviewScreen = ({
     handledCodeParamRef.current = codeParam;
     openCodeRef.current(codeParam);
   }, [codeParam, overview]);
-  const submitCode = (event: FormEvent) => {
+  const submitSearch = (event: FormEvent) => {
     event.preventDefault();
-    openCode(typedCode);
+    const typed = urlState.values.q.trim();
+    if (typed && codeTarget(projects, typed, paths)) openCode(typed);
+  };
+
+  // `/` focuses the search (not while typing elsewhere)
+  const searchWrapperRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      const input = searchWrapperRef.current?.querySelector('input');
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
+  const [setSmallTileGrid, smallTileGridWidth] = useElementWidth<HTMLDivElement>();
+
+  const filterPills = (
+    <>
+      <QuickFilterPills
+        aria-label={texts.filterStatus}
+        size="sm"
+        allLabel={texts.filterAll}
+        value={filters.status}
+        onChange={value => urlState.setValue('status', value)}
+        options={OVERVIEW_STATUS_FILTERS.map(status => ({
+          value: status,
+          label: status === 'ARCHIVED' ? texts.canvasArchived : texts.canvasStatus(status),
+        }))}
+      />
+      <QuickFilterPills
+        aria-label={texts.filterComments}
+        size="sm"
+        allLabel={texts.filterAll}
+        value={filters.comments}
+        onChange={value => urlState.setValue('comments', value)}
+        options={OVERVIEW_COMMENT_FILTERS.map(filter => ({ value: filter, label: texts.commentFilter(filter) }))}
+      />
+      {hasGeneratedGroups && (
+        <QuickFilterPills
+          aria-label={texts.filterType}
+          size="sm"
+          allLabel={texts.filterAll}
+          value={filters.type}
+          onChange={value => urlState.setValue('type', value)}
+          options={OVERVIEW_TYPE_FILTERS.map(filter => ({ value: filter, label: texts.typeFilter(filter) }))}
+        />
+      )}
+    </>
+  );
+
+  const renderEntries = (sectionEntries: readonly OverviewCanvasEntry[]) => {
+    const cardProps = (entry: OverviewCanvasEntry): CanvasCardProps & { key: string } => ({
+      key: entry.canvasKeyPair,
+      entry,
+      query: filters.query,
+      hasHoverPreview,
+      onTogglePin: togglePin,
+    });
+    if (view === 'LIST') {
+      return (
+        <div className="divide-y rounded-2xl border bg-card p-1">
+          {sectionEntries.map(entry => {
+            const { key, ...props } = cardProps(entry);
+            return <CanvasListRow key={key} {...props} />;
+          })}
+        </div>
+      );
+    }
+    if (view === 'SMALL_TILES') {
+      return (
+        <div
+          ref={setSmallTileGrid}
+          className="grid"
+          style={{
+            gap: SMALL_TILE_GAP,
+            gridTemplateColumns: `repeat(${smallTileColumnCount(smallTileGridWidth || 2 * 176)}, minmax(0, 1fr))`,
+          }}
+        >
+          {sectionEntries.map(entry => {
+            const { key, ...props } = cardProps(entry);
+            return <CanvasSmallTile key={key} {...props} />;
+          })}
+        </div>
+      );
+    }
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {sectionEntries.map(entry => {
+          const { key, ...props } = cardProps(entry);
+          return <CanvasTile key={key} {...props} />;
+        })}
+      </div>
+    );
   };
 
   return (
@@ -103,105 +308,158 @@ export const DesignStudioOverviewScreen = ({
         description={description}
         leading={<Palette className="size-7 text-brand-emphasis" aria-hidden />}
       />
-      {error && (
-        <StatusCallout
-          tone="destructive"
-          title="The overview could not be loaded"
-          description={normalizeDddError(error, 'Request failed').message}
-          className="mb-6"
-        />
-      )}
       <PageSections>
-        {hasCodes && (
-          <form onSubmit={submitCode} className="flex max-w-md items-center gap-2">
-            <SearchField
-              value={typedCode}
-              onChange={setTypedCode}
-              placeholder="Open a board by its code, e.g. APP ONB-W2"
-              aria-label="Board code"
-              className="flex-1"
-              clearable
-            />
-            <Button type="submit" variant="outline" disabled={!typedCode.trim()}>
-              Open
-            </Button>
-          </form>
-        )}
-        {pendingCode && !pendingCode.href && (
-          <StatusCallout tone="destructive" title={texts.boardCodeNotFound(pendingCode.code)} />
-        )}
-        {pendingCode?.href && !navigate && (
+        {error && (
           <StatusCallout
-            title={`Board ${pendingCode.code}`}
-            description={<Link href={pendingCode.href}>Open it on its canvas</Link>}
+            tone="destructive"
+            title={texts.overviewLoadFailed}
+            description={
+              <span className="flex flex-wrap items-center gap-2">
+                {normalizeDddError(error, 'Request failed').message}
+                <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                  {texts.retry}
+                </Button>
+              </span>
+            }
           />
         )}
-        {isLoading && <Skeleton className="h-40 w-full rounded-2xl" />}
-        {!isLoading && !error && projects.length === 0 && (
-          <StatusCallout
-            title="No design projects configured"
-            description="Projects and canvases are configured in the backend; their boards are read from the canvas folders in the checkout."
-          />
-        )}
-        {projects.length > 0 && (
-          <CardGrid>
-            {projects.map(project => {
-              const projectKey = project.projectKey ?? '';
-              const canvases = project.canvases?.elements ?? [];
-              return (
-                <Card key={projectKey}>
-                  <CardHeader>
-                    <CardTitle className="flex items-center justify-between gap-2 text-title-card">
-                      <Link href={paths.project(projectKey)} className="hover:underline">
-                        {project.label ?? projectKey}
-                      </Link>
-                      <Badge variant="outline">
-                        {canvases.length} {canvases.length === 1 ? 'canvas' : 'canvases'}
-                      </Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    {canvases.length === 0 && (
-                      <p className="text-sm text-muted-foreground">No canvas configured for this project yet.</p>
-                    )}
-                    {canvases.map(canvas => (
-                      <Link
-                        key={canvas.canvasKey}
-                        href={paths.canvas(projectKey, canvas.canvasKey ?? '')}
-                        className="flex items-center justify-between gap-3 rounded-xl bg-tint px-3 py-2 text-sm transition-colors hover:bg-tint-strong"
-                      >
-                        <span className="flex min-w-0 items-center gap-2 font-medium">
-                          <LayoutGrid className="size-4 shrink-0 text-brand-emphasis" aria-hidden />
-                          <span className="truncate">{canvas.label ?? canvas.canvasKey}</span>
-                          {canvas.code && (
-                            <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">{canvas.code}</span>
-                          )}
-                        </span>
-                        <span className="shrink-0 text-muted-foreground">
-                          {canvas.boardCount ?? 0} boards · {canvas.openThreadCount ?? 0} open ·{' '}
-                          {canvas.decisionCount ?? 0} decisions
-                        </span>
-                      </Link>
-                    ))}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </CardGrid>
+        {isLoading && <OverviewSkeleton />}
+        {overview?.summary && (
+          <OverviewMetrics summary={overview.summary} hasBoardVersionHistory={overview.hasBoardVersionHistory ?? false} />
         )}
         {overview && (
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            <span>Boards are read from the canvas folders in the checkout; open threads and decisions are counted per canvas.</span>
-            {expiringThreadCount > 0 && (
-              <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                <Hourglass className="size-3.5" aria-hidden />
-                {expiringThreadCount} {expiringThreadCount === 1 ? 'thread expires' : 'threads expire'} soon (threads idle
-                for {overview.threadIdleDays ?? 0} days are deleted) — open the board and choose “Keep”.
-              </span>
+          <RecentVisitsStrip
+            visits={overview.recentVisits?.elements ?? []}
+            onClear={clearRecentVisits ? () => void Promise.resolve(clearRecentVisits()).catch(() => undefined) : undefined}
+          />
+        )}
+        {overview && projects.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <form ref={searchWrapperRef} onSubmit={submitSearch} className="min-w-0 flex-1 basis-64">
+                <SearchField
+                  value={urlState.values.q}
+                  onChange={value => urlState.setValue('q', value)}
+                  placeholder={texts.searchPlaceholder}
+                  aria-label={texts.searchPlaceholder}
+                  clearable
+                />
+              </form>
+              {isPhone && (
+                <Button variant="outline" size="sm" onClick={() => setIsFilterSheetOpen(true)}>
+                  <SlidersHorizontal className="size-4" aria-hidden />
+                  {texts.filtersButton(activeFilterCount)}
+                </Button>
+              )}
+              <Combobox
+                aria-label={texts.sortLabel}
+                size="sm"
+                value={sort}
+                onChange={setSort}
+                options={OVERVIEW_SORTS.map((option: DesignStudioOverviewSort) => ({ value: option, label: texts.sortOption(option) }))}
+                className="w-44"
+              />
+              <ViewSwitch value={view} onChange={setView} />
+            </div>
+            {!isPhone && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{filterPills}</div>}
+            {pendingCode && !pendingCode.href && (
+              <StatusCallout tone="destructive" title={texts.boardCodeNotFound(pendingCode.code)} />
             )}
+            {pendingCode?.href && !navigate && (
+              <StatusCallout
+                title={texts.openBoardByCode(pendingCode.code)}
+                description={<Link href={pendingCode.href}>{pendingCode.href}</Link>}
+              />
+            )}
+          </div>
+        )}
+        {!isLoading && !error && projects.length === 0 && (
+          <StatusCallout title={texts.noProjectsTitle} description={texts.noProjectsDescription} />
+        )}
+        {overview && projects.length > 0 && shownEntries.length === 0 && (
+          <StatusCallout
+            title={texts.noMatchesTitle}
+            description={
+              <span className="flex flex-wrap items-center gap-2">
+                {texts.noMatchesDescription}
+                {isFiltering && (
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    {texts.clearFilters}
+                  </Button>
+                )}
+              </span>
+            }
+          />
+        )}
+        {pinnedEntries.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold">{texts.pinnedCanvases}</h2>
+            {renderEntries(pinnedEntries)}
+          </section>
+        )}
+        {sections.map((section, index) => {
+          const projectKey = section.project.projectKey ?? '';
+          const isFirstOfProject = index === 0 || sections[index - 1].project !== section.project;
+          const isCollapsed = collapsedGroupKeys.includes(section.sectionKey) && !isFiltering;
+          const heading = section.group
+            ? section.group.label
+            : hasProjectWithGroups(section.project)
+              ? texts.ungroupedCanvases
+              : null;
+          return (
+            <section key={section.sectionKey} className="space-y-3">
+              {isFirstOfProject && projects.length > 1 && (
+                <div>
+                  <Link href={paths.project(projectKey)} className="text-title-card font-semibold hover:underline">
+                    {section.project.label ?? projectKey}
+                  </Link>
+                  {section.project.description && <p className="text-sm text-muted-foreground">{section.project.description}</p>}
+                </div>
+              )}
+              {heading && (
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(section.sectionKey)}
+                  aria-expanded={!isCollapsed}
+                  title={texts.toggleGroup(isCollapsed)}
+                  className="flex w-full items-baseline gap-2 text-left"
+                >
+                  {isCollapsed ? (
+                    <ChevronRight className="size-4 self-center" aria-hidden />
+                  ) : (
+                    <ChevronDown className="size-4 self-center" aria-hidden />
+                  )}
+                  <span className="text-sm font-semibold">{heading}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{section.entries.length}</span>
+                  {section.group?.description && (
+                    <span className="truncate text-xs text-muted-foreground">{section.group.description}</span>
+                  )}
+                </button>
+              )}
+              {!isCollapsed && renderEntries(section.entries)}
+            </section>
+          );
+        })}
+        {overview && expiringThreadCount > 0 && (
+          <p className="flex items-center gap-1 text-sm font-medium">
+            <Hourglass className="size-3.5" aria-hidden />
+            {texts.expiringThreads(expiringThreadCount, overview.threadIdleDays ?? 0)}
           </p>
         )}
       </PageSections>
+      {isPhone && (
+        <Dialog open={isFilterSheetOpen} onOpenChange={setIsFilterSheetOpen}>
+          <DialogContent className="space-y-4">
+            <DialogTitle>{texts.filtersButton(activeFilterCount)}</DialogTitle>
+            <div className="flex flex-col gap-3">{filterPills}</div>
+            {activeFilterCount > 0 && (
+              <Button variant="outline" onClick={clearFilters}>
+                {texts.clearFilters}
+              </Button>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 };

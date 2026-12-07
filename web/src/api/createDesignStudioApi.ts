@@ -29,6 +29,10 @@ import type {
   DesignStudioThemesArg,
   DesignStudioThemesResponse,
   DesignStudioThumbnailRenderRequestArg,
+  DesignStudioViewerPreferencesPatchArg,
+  DesignStudioViewerPreferencesResponse,
+  DesignStudioVisitArg,
+  DesignStudioVisitResponse,
 } from './types';
 
 /** The one cache tag of the studio: every query provides it, every mutation invalidates it. */
@@ -88,17 +92,32 @@ export interface DesignStudioApi {
   useResolveCommentMutation: DesignStudioMutationHook<DesignStudioCommentResponse, DesignStudioCommentResolveArg>;
   useReopenCommentMutation: DesignStudioMutationHook<DesignStudioCommentResponse, DesignStudioCommentArg>;
   useKeepCommentMutation: DesignStudioMutationHook<DesignStudioCommentResponse, DesignStudioCommentArg>;
+  /**
+   * The viewer's start page preferences. Optional for an `api` an application builds itself: without the four viewer
+   * hooks the start page keeps view and order in the URL only, and records no visits.
+   */
+  useViewerPreferencesQuery?: DesignStudioQueryHook<DesignStudioViewerPreferencesResponse, void>;
+  /** Changes the viewer's start page preferences (optional, see `useViewerPreferencesQuery`). */
+  usePatchViewerPreferencesMutation?: DesignStudioMutationHook<
+    DesignStudioViewerPreferencesResponse,
+    DesignStudioViewerPreferencesPatchArg
+  >;
+  /** Notes that the viewer opened a canvas or a board (optional, see `useViewerPreferencesQuery`). */
+  useRecordVisitMutation?: DesignStudioMutationHook<DesignStudioVisitResponse, DesignStudioVisitArg>;
+  /** Empties the viewer's recent visits (optional, see `useViewerPreferencesQuery`). */
+  useClearRecentVisitsMutation?: DesignStudioMutationHook<DesignStudioDeleteResponse, void>;
 }
 
 const PROVIDED = [{ type: DESIGN_STUDIO_TAG, id: 'LIST' }] as const;
 const INVALIDATED = [{ type: DESIGN_STUDIO_TAG, id: 'LIST' }, { type: DESIGN_STUDIO_TAG }] as const;
 
 /**
- * Injects the studio's 16 operations into the application's RTK Query api and returns their hooks. Call it once (module
+ * Injects the studio's 20 operations into the application's RTK Query api and returns their hooks. Call it once (module
  * scope) and hand the result to `DesignStudioProvider` as `environment.api`.
  *
  * Cache: one tag (`DesignStudio`). Every query provides it and every mutation invalidates it, so a write refetches
- * whatever the studio has on screen (the canvas, its comments, the overview).
+ * whatever the studio has on screen (the canvas, its comments, the overview). Exceptions: a recorded visit, a
+ * preference change and an SVG export invalidate nothing (the page holds what it changed).
  */
 export const createDesignStudioApi = <ReducerPath extends string, TagTypes extends string>({
   baseApi,
@@ -251,6 +270,33 @@ export const createDesignStudioApi = <ReducerPath extends string, TagTypes exten
         }),
         invalidatesTags: INVALIDATED,
       }),
+      designStudioViewerPreferences: build.query<DesignStudioViewerPreferencesResponse, void>({
+        query: () => ({ url: `${apiPrefix}/viewerPreferences` }),
+        providesTags: PROVIDED,
+      }),
+      designStudioPatchViewerPreferences: build.mutation<
+        DesignStudioViewerPreferencesResponse,
+        DesignStudioViewerPreferencesPatchArg
+      >({
+        query: arg => ({
+          url: `${apiPrefix}/viewerPreferences`,
+          method: 'PATCH',
+          body: arg.body,
+          params: { noCache: arg.noCache, outputFormat: arg.outputFormat },
+        }),
+      }),
+      designStudioRecordVisit: build.mutation<DesignStudioVisitResponse, DesignStudioVisitArg>({
+        query: arg => ({
+          url: `${canvasUrl(arg)}/visits`,
+          method: 'POST',
+          body: arg.body,
+          params: { noCache: arg.noCache, outputFormat: arg.outputFormat },
+        }),
+      }),
+      designStudioClearRecentVisits: build.mutation<DesignStudioDeleteResponse, void>({
+        query: () => ({ url: `${apiPrefix}/recentVisits`, method: 'DELETE' }),
+        invalidatesTags: INVALIDATED,
+      }),
     }),
     overrideExisting: false,
   });
@@ -272,5 +318,9 @@ export const createDesignStudioApi = <ReducerPath extends string, TagTypes exten
     useResolveCommentMutation: api.useDesignStudioResolveCommentMutation,
     useReopenCommentMutation: api.useDesignStudioReopenCommentMutation,
     useKeepCommentMutation: api.useDesignStudioKeepCommentMutation,
+    useViewerPreferencesQuery: api.useDesignStudioViewerPreferencesQuery,
+    usePatchViewerPreferencesMutation: api.useDesignStudioPatchViewerPreferencesMutation,
+    useRecordVisitMutation: api.useDesignStudioRecordVisitMutation,
+    useClearRecentVisitsMutation: api.useDesignStudioClearRecentVisitsMutation,
   };
 };

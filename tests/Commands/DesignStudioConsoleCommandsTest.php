@@ -10,7 +10,9 @@ use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComment;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioCommentViewport;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComments;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
+use DDD\Domain\DesignStudio\Entities\BoardVersions\DesignStudioBoardVersions;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
+use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvases;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectorySections;
 use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
 use DDD\Domain\DesignStudio\Entities\Themes\DesignTheme;
@@ -22,6 +24,7 @@ use DDD\Domain\DesignStudio\Entities\BoardStatuses\DesignStudioBoardStatuses;
 use DDD\Domain\DesignStudio\Services\DesignBoardContentService;
 use DDD\Domain\DesignStudio\Services\DesignCanvasThemesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardStatusesService;
+use DDD\Domain\DesignStudio\Services\DesignStudioBoardVersionsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Domain\DesignStudio\Services\DesignThemeProviderService;
@@ -306,6 +309,16 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
                     public function findForCanvas(string $projectKey, string $canvasKey): DesignStudioBoardStatuses
                     {
                         return new DesignStudioBoardStatuses();
+                    }
+                };
+            }
+
+            protected function getDesignStudioBoardVersionsService(): DesignStudioBoardVersionsService
+            {
+                return new class extends DesignStudioBoardVersionsService {
+                    public function recordBoardVersions(DesignDirectoryCanvases $designDirectoryCanvases): ?DesignStudioBoardVersions
+                    {
+                        return null;
                     }
                 };
             }

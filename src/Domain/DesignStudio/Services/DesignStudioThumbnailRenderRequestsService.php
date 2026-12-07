@@ -106,6 +106,8 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
      * @param string|null $themeReference `<themeId>[:<mode>]`, null = no theme
      * @param string[] $priorityBoardKeys the boards on screen (dispatched first)
      * @param Account|null $requestedBy
+     * @param bool $onlyPriorityBoards true: only the pictures of the priority boards are filed (the start page's cover
+     *                                 pictures), the other boards of the canvas wait for the canvas page
      * @return DesignStudioThumbnailRenderRequest|null
      * @throws BadRequestException
      * @throws InternalErrorException
@@ -118,7 +120,8 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
         DesignCanvasDefinition $canvasDefinition,
         ?string $themeReference,
         array $priorityBoardKeys,
-        ?Account $requestedBy
+        ?Account $requestedBy,
+        bool $onlyPriorityBoards = false
     ): ?DesignStudioThumbnailRenderRequest {
         $designStudioThumbnailsService = $this->getDesignStudioThumbnailsService();
         if (!$designStudioThumbnailsService->isRendererEnabled()) {
@@ -146,6 +149,15 @@ class DesignStudioThumbnailRenderRequestsService extends EntitiesService
         }
         $designDirectoryCanvas = $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition);
         $missingPictures = $designStudioThumbnailsService->findBoardsWithoutThumbnail($designDirectoryCanvas->boards, $themeHash, $priorityBoardKeys);
+        if ($onlyPriorityBoards) {
+            $missingPriorityPictures = new DesignDirectoryBoards();
+            foreach ($missingPictures->getElements() as $missingPicture) {
+                if (in_array($missingPicture->boardKey, $priorityBoardKeys, true)) {
+                    $missingPriorityPictures->add($missingPicture);
+                }
+            }
+            $missingPictures = $missingPriorityPictures;
+        }
         if (!$missingPictures->count()) {
             return null;
         }

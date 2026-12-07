@@ -49,16 +49,35 @@ class DesignStudioShow extends DesignStudioCommand
             $designStudioOverview = $designStudioCanvasViewsService->getOverview();
             foreach ($designStudioOverview->projects->getElements() as $designStudioProjectSummary) {
                 $output->writeln("$designStudioProjectSummary->projectKey — $designStudioProjectSummary->label");
+                $groupLabels = [];
+                foreach (($designStudioProjectSummary->groups?->getElements() ?? []) as $designStudioGroupSummary) {
+                    $groupLabels[(string)$designStudioGroupSummary->groupKey] = (string)$designStudioGroupSummary->label;
+                }
                 foreach ($designStudioProjectSummary->canvases->getElements() as $designStudioCanvasSummary) {
+                    $lastChange = $designStudioCanvasSummary->lastChange;
                     $output->writeln(sprintf(
-                        '  %s%s — %s: %d boards, %d open threads, %d decisions',
+                        '  %s%s — %s: %s%s%s, %d boards, %d open threads, %d decisions%s',
                         $designStudioCanvasSummary->canvasKey,
                         $designStudioCanvasSummary->code !== null ? " [$designStudioCanvasSummary->code]" : '',
                         $designStudioCanvasSummary->label,
+                        $designStudioCanvasSummary->isArchived ? 'ARCHIVED' : $designStudioCanvasSummary->status,
+                        $designStudioCanvasSummary->isStatusDerived && !$designStudioCanvasSummary->isArchived ? ' (derived)' : '',
+                        $designStudioCanvasSummary->groupKey !== null
+                            ? ' · group ' . ($groupLabels[$designStudioCanvasSummary->groupKey] ?? $designStudioCanvasSummary->groupKey)
+                            : '',
                         $designStudioCanvasSummary->boardCount,
                         $designStudioCanvasSummary->openThreadCount,
-                        $designStudioCanvasSummary->decisionCount
+                        $designStudioCanvasSummary->decisionCount,
+                        $lastChange?->changedAt !== null
+                            ? " · last change $lastChange->changedAt" . ($lastChange->authorName !== null ? " by $lastChange->authorName" : '')
+                            : ''
                     ));
+                    if ($designStudioCanvasSummary->description !== null) {
+                        $output->writeln("    $designStudioCanvasSummary->description");
+                    }
+                    foreach ($designStudioCanvasSummary->warnings as $warning) {
+                        $output->writeln("    <comment>warning: $warning</comment>");
+                    }
                 }
             }
             $output->writeln('statuses: ' . implode(', ', $designStudioOverview->statuses)

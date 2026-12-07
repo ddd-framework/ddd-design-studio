@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards). Covers canvas.json, board versions, assets images, design systems (shared styles, fonts, theme files, drawn and code components, the runtime), board scripts, responsive boards, the site view, config files, controller traits, content routes, commented states, object storage, renderer and worker, access policy, themes, board codes, and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding a canvas or photos, running board JavaScript, marking a board responsive, answering comments, setting a status, requesting or pruning thumbnails, exporting SVG or HTML, composing components, showing app components, sharing styles (design system), or debugging old thumbnails piling up, an empty canvas, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed, a 504 or a 404 on board content."
+description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access policy per project and canvas, themes, board codes, the start page (groups, canvas status, covers, last change, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG or HTML, composing or showing app components, sharing styles, or debugging thumbnails piling up, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed or a 504/404 on board content."
 metadata:
   author: mgamadeus
   version: "0.12.7"
@@ -66,7 +66,8 @@ The directory says what exists; the database stores only what people said.
 1. `composer require mgamadeus/ddd-design-studio`
 2. Create the tables through the schema diff (`ddd-database-schema-diff-specialist`): `DesignStudioComments`,
    `DesignStudioBoardStatuses`, `DesignStudioThumbnails`, `DesignStudioThumbnailRenderRequests`,
-   `DesignStudioThumbnailRenderPictures`. On an update, run the schema diff before the new version serves requests: new
+   `DesignStudioThumbnailRenderPictures`, `DesignStudioBoardVersions`, `DesignStudioViewerStates` (the last two since
+   0.13; without them the start page shows no board changes and default preferences, and logs one warning). On an update, run the schema diff before the new version serves requests: new
    columns are nullable, rows without them behave as before (0.10: `dependenciesHash`, `themeReference`, `themeHash` on
    `DesignStudioComments`, `dependenciesHash` on `DesignStudioBoardStatuses`; take the DDL from the diff).
 3. Declare projects in `config/app/DesignStudio/projects.php` (next section).
@@ -113,6 +114,15 @@ hooks, router, UI primitives, session, storage, optional `texts`) for `DesignStu
 (overview, project, canvas) and lets Tailwind scan the package (`@source` on its `dist`). The canvas screen is the
 separate entry `@mgamadeus/ddd-design-studio/canvas`: load it client-only and lazily. Full contract and a wiring
 example: `web/README.md` of the module repository (the README of the npm package).
+
+## Start page
+
+`GET /overview` answers per account: projects (description, groups) with the canvases it may see (status, archive
+flag, description, covers, figures, last change with its author, newest open threads, the board index for the search),
+a summary row, its recent visits and its view preference. The keys `description`, `groups`, `group`, `status`,
+`archived`, `coverBoards` in `projects.php`, `description` / `coverBoards` / board `author` in `canvas.json` and the
+meta `design-author` in a board fill it; all optional, an old config keeps working. Rules, degrade behaviour and the
+frontend: [references/start-page.md](references/start-page.md).
 
 ## Configure projects and canvases
 
@@ -380,8 +390,9 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 }
 ```
 
-- Policy methods: `canView()`, `canComment()`, `canSetStatus()`, `canDecide()` (the last three default to `canView()`),
-  `getAccountDisplayName()`. `canView()` also gates every database row of the module and the content token.
+- Policy methods: `canView()`, `canViewProject()`, `canViewCanvas()`, `canComment()`, `canSetStatus()`, `canDecide()`
+  (all but `canView()` default to `canView()`), `getAccountDisplayName()`. A canvas failing `canViewCanvas()` (or its
+  project failing `canViewProject()`) is left out of the start page, its search and recent visits, and is a 404. `canView()` also gates every database row of the module and the content token.
 - Theme provider methods to override: `findThemes(?string $searchText)`, `getTheme(string $themeId)`,
   `getThemeStyle(string $themeId, string $mode)`. `getThemeStyle()` returns a complete `<style data-design-theme>`
   element (CSS variables); it is placed first in the board's `<head>`. A reference is `<themeId>` or
@@ -436,11 +447,15 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
 | Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |
 | `Comment #<id> is not on this canvas` | Wrong project / canvas arguments for that comment id, or the comment was deleted |
+| Start page: "No change history yet", every canvas without a board change | `DesignStudioBoardVersions` does not exist yet (run the schema diff; one warning per process in the issues log), or the studio saw the canvas for the first time: its first versions are the baseline, changes count from the next one |
+| Start page forgets the view, pins and recent visits | `DesignStudioViewerStates` does not exist yet (`isStored` false on `GET /viewerPreferences`); the page keeps the view in the URL until then |
+| `Design studio config: … group …` / `status` / `description` / `coverBoards` | An unknown `group`, a group without `label`, a status other than draft / in_review / approved / built, a description over 160 characters or with a line break, `coverBoards` not 1–3 names |
+| A canvas shows the wrong derived status | Derivation uses the module's default board status keys (IN_REVIEW, CHOSEN, REJECTED); with other `DesignStudio.statuses` keys set `status` per canvas |
 | A setting of the module default disappeared | The application file for that config does not name the key; config files are not merged |
 
 ## Checklist (new installation)
 
-- [ ] Package required, five tables created (later updates: schema diff for new columns)
+- [ ] Package required, seven tables created (later updates: schema diff for new tables and columns)
 - [ ] `config/app/DesignStudio/projects.php` declares the projects; canvas folders are in the image
 - [ ] Three thin controllers use the three traits; content controller at `DesignStudio.api.contentBasePath`
 - [ ] Content path is `PUBLIC_ACCESS` in `security.yaml`

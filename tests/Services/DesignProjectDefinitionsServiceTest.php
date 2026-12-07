@@ -112,4 +112,86 @@ class DesignProjectDefinitionsServiceTest extends TestCase
             }
         }
     }
+
+    public function testReadsGroupsDescriptionsStatusArchiveAndCovers(): void
+    {
+        $service = $this->createService([[
+            'key' => 'app',
+            'description' => 'Screens of the mobile app',
+            'groups' => [
+                ['key' => 'flows', 'label' => 'Flows', 'description' => 'Journeys from start to end'],
+                ['key' => 'generated', 'label' => 'Generated', 'generated' => true],
+            ],
+            'canvases' => [
+                [
+                    'key' => 'onboarding',
+                    'folder' => 'design/onboarding',
+                    'group' => 'flows',
+                    'description' => 'First start until the first ride',
+                    'status' => 'in_review',
+                    'coverBoards' => ['ob-1.html', 'W2'],
+                ],
+                ['key' => 'old', 'folder' => 'design/old', 'archived' => true],
+            ],
+        ]]);
+        $projectDefinition = $service->getProjectDefinition('app');
+        $this->assertSame('Screens of the mobile app', $projectDefinition->description);
+        $this->assertSame(['flows', 'generated'], array_map(fn($group) => $group->groupKey, $projectDefinition->groupDefinitions->getElements()));
+        $this->assertSame('Journeys from start to end', $projectDefinition->groupDefinitions->getByGroupKey('flows')->description);
+        $this->assertTrue($projectDefinition->groupDefinitions->getByGroupKey('generated')->isGenerated);
+        $onboarding = $service->getCanvasDefinition('app', 'onboarding');
+        $this->assertSame(['flows', 'First start until the first ride', 'IN_REVIEW', false, ['ob-1.html', 'W2']], [
+            $onboarding->groupKey,
+            $onboarding->description,
+            $onboarding->status,
+            $onboarding->isArchived,
+            $onboarding->coverBoardReferences,
+        ]);
+        $old = $service->getCanvasDefinition('app', 'old');
+        $this->assertTrue($old->isArchived);
+        $this->assertNull($old->status);
+        $this->assertNull($old->groupKey);
+    }
+
+    public function testAConfigWithoutGroupsKeepsWorking(): void
+    {
+        $service = $this->createService([['key' => 'app', 'canvases' => [['key' => 'one', 'folder' => 'design/one']]]]);
+        $projectDefinition = $service->getProjectDefinition('app');
+        $this->assertTrue($projectDefinition->groupDefinitions->isEmpty());
+        $this->assertNull($projectDefinition->description);
+        $canvasDefinition = $service->getCanvasDefinition('app', 'one');
+        $this->assertSame([null, null, null, false, []], [
+            $canvasDefinition->groupKey,
+            $canvasDefinition->description,
+            $canvasDefinition->status,
+            $canvasDefinition->isArchived,
+            $canvasDefinition->coverBoardReferences,
+        ]);
+    }
+
+    /**
+     * @dataProvider provideInvalidPresentationConfigs
+     */
+    public function testRefusesInvalidPresentationConfig(array $projectsConfig): void
+    {
+        $this->expectException(BadRequestException::class);
+        $this->createService($projectsConfig)->getProjectDefinitions();
+    }
+
+    public static function provideInvalidPresentationConfigs(): array
+    {
+        $canvas = fn(array $presentation) => [['key' => 'app', 'groups' => [['key' => 'flows', 'label' => 'Flows']], 'canvases' => [['key' => 'one', 'folder' => 'd'] + $presentation]]];
+        return [
+            'groups not a list' => [[['key' => 'app', 'groups' => 'flows']]],
+            'group without label' => [[['key' => 'app', 'groups' => [['key' => 'flows']]]]],
+            'group key with slash' => [[['key' => 'app', 'groups' => [['key' => 'a/b', 'label' => 'A']]]]],
+            'duplicate group key' => [[['key' => 'app', 'groups' => [['key' => 'a', 'label' => 'A'], ['key' => 'a', 'label' => 'B']]]]],
+            'unknown group' => [$canvas(['group' => 'missing'])],
+            'unknown status' => [$canvas(['status' => 'finished'])],
+            'description too long' => [$canvas(['description' => str_repeat('x', 161)])],
+            'description with line break' => [$canvas(['description' => "one\ntwo"])],
+            'too many covers' => [$canvas(['coverBoards' => ['a', 'b', 'c', 'd']])],
+            'cover not a string' => [$canvas(['coverBoards' => [1]])],
+        ];
+    }
 }

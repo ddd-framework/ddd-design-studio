@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace DDD\Domain\DesignStudio\Services;
 
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
+use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvas;
+use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvases;
 use DDD\Domain\DesignStudio\Entities\Devices\DesignDevices;
 use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
@@ -16,17 +18,15 @@ use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardFrameView;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardFrameViews;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardView;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardViews;
-use DDD\Domain\DesignStudio\Entities\Views\DesignStudioCanvasSummaries;
-use DDD\Domain\DesignStudio\Entities\Views\DesignStudioCanvasSummary;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioCanvasView;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioOverview;
-use DDD\Domain\DesignStudio\Entities\Views\DesignStudioProjectSummaries;
-use DDD\Domain\DesignStudio\Entities\Views\DesignStudioProjectSummary;
+use DDD\Domain\Base\Repo\DatabaseRepoEntity;
 use DDD\Domain\Common\Entities\Accounts\Account;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Infrastructure\Libs\Config;
+use DDD\Infrastructure\Services\AuthService;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
 use Doctrine\ORM\Exception\ORMException;
@@ -63,7 +63,35 @@ class DesignStudioCanvasViewsService extends Service
         if (!$canvasDefinition) {
             throw new NotFoundException('Design canvas not found');
         }
+        // a canvas the signed-in account may not view does not exist for it (no account: console and content routes
+        // decide themselves; rights switched off: system work)
+        $authAccount = AuthService::instance()->getAccount();
+        if ($authAccount !== null && DatabaseRepoEntity::getApplyRightsRestrictions() && !$this->isCanvasVisibleTo($authAccount, $canvasDefinition)) {
+            throw new NotFoundException('Design canvas not found');
+        }
         return $canvasDefinition;
+    }
+
+    /**
+     * @param Account|null $account
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignProjectDefinition|null $projectDefinition the canvas' project when the caller has it at hand
+     * @return bool the account may view the canvas: DesignAccessPolicyService::canViewProject() of its project and
+     *              canViewCanvas()
+     * @throws BadRequestException
+     */
+    public function isCanvasVisibleTo(?Account $account, DesignCanvasDefinition $canvasDefinition, ?DesignProjectDefinition $projectDefinition = null): bool
+    {
+        /** @var DesignAccessPolicyService $designAccessPolicyService */
+        $designAccessPolicyService = DDDService::instance()->getService(DesignAccessPolicyService::class);
+        if ($projectDefinition === null) {
+            /** @var DesignProjectDefinitionsService $designProjectDefinitionsService */
+            $designProjectDefinitionsService = DDDService::instance()->getService(DesignProjectDefinitionsService::class);
+            $projectDefinition = $designProjectDefinitionsService->getProjectDefinition((string)$canvasDefinition->projectKey);
+        }
+        return $projectDefinition !== null
+            && $designAccessPolicyService->canViewProject($account, $projectDefinition)
+            && $designAccessPolicyService->canViewCanvas($account, $canvasDefinition);
     }
 
     /**
@@ -113,6 +141,10 @@ class DesignStudioCanvasViewsService extends Service
         $themeHash = $designAppliedTheme?->themeHash ?? DesignThemeProviderService::computeThemeHash(null);
 
         $designDirectoryCanvas = $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition);
+        // the start page's last change: the versions read here are noted (degrades to nothing without the table)
+        $designDirectoryCanvases = new DesignDirectoryCanvases();
+        $designDirectoryCanvases->add($designDirectoryCanvas);
+        $this->getDesignStudioBoardVersionsService()->recordBoardVersions($designDirectoryCanvases);
         $designStudioBoardStatusesService = $this->getDesignStudioBoardStatusesService();
         $statuses = $designStudioBoardStatusesService->getStatuses();
         $statusesByBoardKey = [];
@@ -413,56 +445,19 @@ class DesignStudioCanvasViewsService extends Service
     }
 
     /**
-     * The start page: every configured project with its canvases.
+     * The start page (DesignStudioOverviewService::getOverview()).
+     * @param Account|null $viewer the account the page is for; null = the signed-in account
      * @return DesignStudioOverview
      * @throws BadRequestException
      * @throws InternalErrorException
      * @throws InvalidArgumentException
      * @throws ReflectionException
      */
-    public function getOverview(): DesignStudioOverview
+    public function getOverview(?Account $viewer = null): DesignStudioOverview
     {
-        /** @var DesignProjectDefinitionsService $designProjectDefinitionsService */
-        $designProjectDefinitionsService = DDDService::instance()->getService(DesignProjectDefinitionsService::class);
-        /** @var DesignThemeProviderService $designThemeProviderService */
-        $designThemeProviderService = DDDService::instance()->getService(DesignThemeProviderService::class);
-        $designStudioCommentsService = $this->getDesignStudioCommentsService();
-        $designStudioOverview = new DesignStudioOverview();
-        $designStudioOverview->projects = new DesignStudioProjectSummaries();
-        $designStudioOverview->statuses = $this->getDesignStudioBoardStatusesService()->getStatuses();
-        $designStudioOverview->isRendererEnabled = $this->getDesignStudioThumbnailsService()->isRendererEnabled();
-        $designStudioOverview->hasThemes = $designThemeProviderService->findThemes()->count() > 0;
-        $designStudioOverview->threadIdleDays = (int)(Config::get('DesignStudio.retention.threadIdleDays') ?? DesignStudioCommentsService::DEFAULT_THREAD_IDLE_DAYS);
-        $designStudioOverview->expiringThreadCount = $designStudioCommentsService->findExpiringThreads()->count();
-        foreach ($designProjectDefinitionsService->getProjectDefinitions()->getElements() as $projectDefinition) {
-            $designStudioProjectSummary = new DesignStudioProjectSummary();
-            $designStudioProjectSummary->projectKey = $projectDefinition->projectKey;
-            $designStudioProjectSummary->label = $projectDefinition->label ?? $projectDefinition->projectKey;
-            $designStudioProjectSummary->canvases = new DesignStudioCanvasSummaries();
-            foreach ($projectDefinition->canvasDefinitions->getElements() as $canvasDefinition) {
-                $designStudioCanvasSummary = new DesignStudioCanvasSummary();
-                $designStudioCanvasSummary->canvasKey = $canvasDefinition->canvasKey;
-                $designDirectoryCanvas = $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition);
-                $designStudioCanvasSummary->label = $canvasDefinition->label ?? $designDirectoryCanvas->title ?? $canvasDefinition->canvasKey;
-                $designStudioCanvasSummary->referenceTheme = $canvasDefinition->referenceTheme ?? null;
-                $designStudioCanvasSummary->code = $canvasDefinition->getCodePrefix();
-                $designStudioCanvasSummary->boardCount = $designDirectoryCanvas->boards->count();
-                foreach ($designStudioCommentsService->findForCanvas((string)$canvasDefinition->projectKey, (string)$canvasDefinition->canvasKey)->getElements() as $designStudioComment) {
-                    if (!$designStudioComment->isThreadRoot()) {
-                        continue;
-                    }
-                    if (!($designStudioComment->isResolved ?? false)) {
-                        $designStudioCanvasSummary->openThreadCount++;
-                    }
-                    if ($designStudioComment->isDecision ?? false) {
-                        $designStudioCanvasSummary->decisionCount++;
-                    }
-                }
-                $designStudioProjectSummary->canvases->add($designStudioCanvasSummary);
-            }
-            $designStudioOverview->projects->add($designStudioProjectSummary);
-        }
-        return $designStudioOverview;
+        /** @var DesignStudioOverviewService $designStudioOverviewService */
+        $designStudioOverviewService = DDDService::instance()->getService(DesignStudioOverviewService::class);
+        return $designStudioOverviewService->getOverview($viewer ?? AuthService::instance()->getAccount());
     }
 
     /**
@@ -545,6 +540,14 @@ class DesignStudioCanvasViewsService extends Service
     protected function getDesignStudioBoardStatusesService(): DesignStudioBoardStatusesService
     {
         return DDDService::instance()->getService(DesignStudioBoardStatusesService::class);
+    }
+
+    /**
+     * @return DesignStudioBoardVersionsService
+     */
+    protected function getDesignStudioBoardVersionsService(): DesignStudioBoardVersionsService
+    {
+        return DDDService::instance()->getService(DesignStudioBoardVersionsService::class);
     }
 
     /**

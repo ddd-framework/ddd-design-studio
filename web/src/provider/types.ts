@@ -9,6 +9,13 @@ import type {
 } from 'react';
 
 import type { DesignStudioApi } from '../api/createDesignStudioApi';
+import type {
+  DesignStudioCanvasChange,
+  DesignStudioCanvasStatus,
+  DesignStudioOverviewSort,
+  DesignStudioOverviewView,
+  DesignStudioVisitAction,
+} from '../api/types';
 
 // --- router ---------------------------------------------------------------------------------------------------------
 
@@ -374,6 +381,112 @@ export interface DesignStudioTexts {
   statusDependenciesChangedSince: string;
   /** Tooltip of that hint. */
   statusDependenciesChangedSinceTitle: string;
+
+  // start page
+  /** Error callout of the start page. */
+  overviewLoadFailed: string;
+  /** Button that loads the start page again. */
+  retry: string;
+  /** Empty state: no project configured (title). */
+  noProjectsTitle: string;
+  /** Empty state: no project configured (what to do). */
+  noProjectsDescription: string;
+  /** Empty state of a search or filter without results (title). */
+  noMatchesTitle: string;
+  /** Empty state of a search or filter without results (what to do). */
+  noMatchesDescription: string;
+  /** Button that clears search and filters. */
+  clearFilters: string;
+  /** Metric tile: canvases. */
+  metricCanvases: string;
+  /** Under the canvases figure: how many are archived (0 = nothing shown). */
+  metricCanvasesDetail: (archivedCount: number) => string;
+  /** Metric tile: canvases in review. */
+  metricInReview: string;
+  /** Under the in-review figure: approved and built canvases. */
+  metricInReviewDetail: (approvedCount: number, builtCount: number) => string;
+  /** Metric tile: open threads. */
+  metricOpenThreads: string;
+  /** Under the open-threads figure: on how many canvases, and the age of the oldest (`oldestAge` from `timeAgo`, null without). */
+  metricOpenThreadsDetail: (canvasCount: number, oldestAge: string | null) => string;
+  /** Metric tile: decisions that wait. */
+  metricWaitingDecisions: string;
+  /** Metric tile: boards changed in the last seven days. */
+  metricWeeklyChanges: string;
+  /** Under the weekly figure: on how many canvases. */
+  metricWeeklyChangesDetail: (canvasCount: number) => string;
+  /** Under the weekly figure while the backend has no version history yet. */
+  metricWeeklyChangesUnavailable: string;
+  /** Heading of the recent visits strip. */
+  continueWhereYouLeftOff: string;
+  /** Button that empties the recent visits. */
+  clearRecentVisits: string;
+  /** What the viewer did at a recent place. */
+  visitAction: (action: DesignStudioVisitAction) => string;
+  /** Placeholder of the search field (the key `/` focuses it). */
+  searchPlaceholder: string;
+  /** Callout when Enter is pressed on a full board code: opens that board. */
+  openBoardByCode: (code: string) => string;
+  /** Label of the order picker. */
+  sortLabel: string;
+  /** Name of an order. */
+  sortOption: (sort: DesignStudioOverviewSort) => string;
+  /** Label of the view switch. */
+  viewLabel: string;
+  /** Name of a view. */
+  viewOption: (view: DesignStudioOverviewView) => string;
+  /** Name of a canvas status. */
+  canvasStatus: (status: DesignStudioCanvasStatus) => string;
+  /** Status pill of an archived canvas. */
+  canvasArchived: string;
+  /** Tooltip of a status derived from the board statuses. */
+  canvasStatusDerived: string;
+  /** Filter row: all values. */
+  filterAll: string;
+  /** Filter row: status. */
+  filterStatus: string;
+  /** Filter row: comments. */
+  filterComments: string;
+  /** Name of a comment filter: OPEN, DECISIONS, QUIET. */
+  commentFilter: (filter: 'OPEN' | 'DECISIONS' | 'QUIET') => string;
+  /** Filter row: type. */
+  filterType: string;
+  /** Name of a type filter: GENERATED, MANUAL. */
+  typeFilter: (filter: 'GENERATED' | 'MANUAL') => string;
+  /** Phone layout: the button that opens the filter sheet (`activeCount` = filters set). */
+  filtersButton: (activeCount: number) => string;
+  /** Heading of the canvases of a project without a group (in a project with groups). */
+  ungroupedCanvases: string;
+  /** Heading of the pinned canvases. */
+  pinnedCanvases: string;
+  /** Pin button of a canvas. */
+  pinCanvas: string;
+  /** Unpin button of a canvas. */
+  unpinCanvas: string;
+  /** Fold / unfold button of a group. */
+  toggleGroup: (isCollapsed: boolean) => string;
+  /** A time span back from now (`minutes` ≥ 0). */
+  timeAgo: (minutes: number) => string;
+  /** The last change of a canvas (`age` from `timeAgo`). */
+  lastChange: (change: DesignStudioCanvasChange, age: string) => string;
+  /** Board count of a canvas. */
+  boardCount: (count: number) => string;
+  /** Open threads of a canvas. */
+  openThreadCount: (count: number) => string;
+  /** Waiting decisions of a canvas. */
+  waitingDecisionCount: (count: number) => string;
+  /** Boards of a canvas changed this week. */
+  weeklyChangedBoardCount: (count: number) => string;
+  /** Under a canvas the search matched through its boards. */
+  matchingBoards: (count: number) => string;
+  /** Hover preview: heading of the sections. */
+  previewSections: string;
+  /** Hover preview: heading of the open threads. */
+  previewOpenThreads: string;
+  /** Tile of a canvas without boards. */
+  noBoardsYet: string;
+  /** Under the page: threads that expire soon (`idleDays` = days a thread may be idle). */
+  expiringThreads: (count: number, idleDays: number) => string;
 }
 
 // --- environment ----------------------------------------------------------------------------------------------------

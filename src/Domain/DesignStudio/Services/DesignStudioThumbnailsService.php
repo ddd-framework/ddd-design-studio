@@ -247,6 +247,29 @@ class DesignStudioThumbnailsService extends EntitiesService
     }
 
     /**
+     * @param string[] $thumbnailKeys keys of pictures of any canvases and looks (computeThumbnailKey())
+     * @return DesignStudioThumbnails the stored thumbnails among them, in one query
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws ReflectionException
+     */
+    public function findByThumbnailKeys(array $thumbnailKeys): DesignStudioThumbnails
+    {
+        $thumbnailKeys = array_values(array_unique(array_map('strval', $thumbnailKeys)));
+        if (!$thumbnailKeys) {
+            return new DesignStudioThumbnails();
+        }
+        $repoClass = $this->getEntitySetRepoClassInstance();
+        $queryBuilder = $repoClass::createQueryBuilder(true);
+        $alias = $repoClass::getBaseModelAlias();
+        $queryBuilder->andWhere("$alias.thumbnailKey IN (:thumbnailKeys)")
+            ->setParameter('thumbnailKeys', $thumbnailKeys)
+            ->setMaxResults(count($thumbnailKeys));
+        return $repoClass->find($queryBuilder, false) ?? new DesignStudioThumbnails();
+    }
+
+    /**
      * @param DesignDirectoryBoards $designDirectoryBoards boards of the checkout
      * @param string $themeHash
      * @return DesignStudioThumbnails the existing thumbnails of these board versions in the look

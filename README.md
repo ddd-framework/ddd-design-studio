@@ -30,6 +30,8 @@ The directory says what exists; the database stores only what people said.
 | Boards, their position, size, title (`canvas.json` + board files) | Board statuses (`DesignStudioBoardStatuses`) |
 | Sections (title notes of `canvas.json`) | Thumbnails (`DesignStudioThumbnails`), a cache of render output |
 | Board versions (computed from the file content) | Thumbnail render requests (`DesignStudioThumbnailRenderRequests`) |
+| Board authors (`design-author` meta, `author` in `canvas.json`) | When the studio first saw a board version (`DesignStudioBoardVersions`) |
+| Groups, descriptions, canvas status, cover boards (config, `canvas.json`) | Start page preferences and recent visits per account (`DesignStudioViewerStates`) |
 
 Review state names its board by keys: project key, canvas key and board key (the file name). Several checkouts that
 share one database therefore never overwrite or delete each other's boards.
@@ -79,7 +81,7 @@ The console commands extend Symfony's `Command` and are registered automatically
 
 ### 2. Create the tables
 
-Create the five tables through the framework's schema diff (see the `ddd-database-schema-diff-specialist` skill in
+Create the seven tables through the framework's schema diff (see the `ddd-database-schema-diff-specialist` skill in
 `vendor/mgamadeus/ddd`):
 
 - `DesignStudioComments`
@@ -87,6 +89,11 @@ Create the five tables through the framework's schema diff (see the `ddd-databas
 - `DesignStudioThumbnails`
 - `DesignStudioThumbnailRenderRequests`
 - `DesignStudioThumbnailRenderPictures`
+- `DesignStudioBoardVersions` (0.13.0: when a board version was first seen; the start page's last change)
+- `DesignStudioViewerStates` (0.13.0: start page preferences and recent visits, one row per account)
+
+The studio works before the two 0.13.0 tables exist: the start page shows no board changes and the default
+preferences, keeps nothing, and logs one warning per process (`IssuesLogService`). It never fails because of them.
 
 On an update, run the schema diff again before the new version serves requests. New columns are nullable; rows without
 them behave as before (0.10.0 adds `dependenciesHash`, `themeReference`, `themeHash` to `DesignStudioComments` and
@@ -116,8 +123,19 @@ return [
                 'referenceTheme' => null,      // `<themeId>[:<mode>]` the canvas is designed in, or null
                 'scripts' => false,            // true: the boards' own scripts run (Board scripts)
                 // 'designSystem' => 'app',    // optional: a design system of DesignStudio.designSystems (Design systems)
+                // start page (all optional):
+                // 'group' => 'flows',         // a key of the project's `groups`
+                // 'description' => 'From the first start to the first ride',
+                // 'status' => 'in_review',    // draft, in_review, approved, built; omitted = derived from the boards
+                // 'archived' => false,
+                // 'coverBoards' => ['welcome.html', 'ONB-W2'],  // 1–3 board file names or codes
             ],
         ],
+        // 'description' => 'Screens of the mobile app',
+        // 'groups' => [
+        //     ['key' => 'flows', 'label' => 'Flows', 'description' => 'Journeys from start to end'],
+        //     ['key' => 'reference', 'label' => 'Reference', 'generated' => true],
+        // ],
     ],
 ];
 ```
@@ -335,6 +353,8 @@ and everyone else nothing.
 | Method | Decides | Default |
 |---|---|---|
 | `canView(?Account $account): bool` | see canvases, boards, comments, statuses | account has an admin role |
+| `canViewProject(?Account $account, DesignProjectDefinition $projectDefinition): bool` | see a project (start page; its canvases count as not found) | `canView()` |
+| `canViewCanvas(?Account $account, DesignCanvasDefinition $canvasDefinition): bool` | see a canvas: left out of the start page, its search and recent visits; its routes answer 404 | `canView()` |
 | `canComment(?Account $account): bool` | write, reply, resolve, reopen, delete comments | `canView()` |
 | `canSetStatus(?Account $account): bool` | set a board status | `canView()` |
 | `canDecide(?Account $account): bool` | set or clear the decision flag | `canView()` |
@@ -382,9 +402,26 @@ A list of projects. Default: `[]`.
 | `canvases[].scripts` | `true`: the boards' own scripts run, sandboxed (see Board scripts) | `false` |
 | `designSystem` | key of a design system of `DesignStudio.designSystems` the project's canvases are delivered with | `null` (none) |
 | `canvases[].designSystem` | the canvas' design system; wins over the project's, also with `null` (= none); without the key the project's applies | the project's |
+| `description` | one line on what the project holds (start page); at most 160 characters, no line break | `null` |
+| `groups` | list of canvas groups in display order: `key` (same rules as a canvas key, unique), `label` (required), `description` (one line, ≤ 160), `generated` (`true`: canvases a generator writes; the start page's type filter) | `[]` |
+| `canvases[].group` | key of one of the project's `groups`; without it the canvas is listed under "Other canvases" (a project without groups lists its canvases without headings) | `null` |
+| `canvases[].description` | one line on what the canvas is for; wins over `description` of `canvas.json` | `null` |
+| `canvases[].status` | `draft`, `in_review`, `approved` or `built` (any case); omitted = derived from the board statuses (see below) | derived |
+| `canvases[].archived` | `true`: shown as "Archived", dimmed and last in its group, counted apart from the status | `false` |
+| `canvases[].coverBoards` | 1–3 board file names or board codes shown as the canvas' pictures; wins over `coverBoards` of `canvas.json`; a name of no board is a canvas warning | the first boards |
+
+A configuration without any of the start page keys works as before: no groups, no descriptions, derived statuses, the
+first boards as pictures.
+
+**Derived canvas status** (a canvas without `status`), from the board statuses with the module's default keys: no
+board → `DRAFT`; a board `IN_REVIEW` → `IN_REVIEW`; every board `CHOSEN` or `REJECTED` and at least one `CHOSEN` →
+`APPROVED`; otherwise `DRAFT`. `BUILT` is never derived. An application with other `DesignStudio.statuses` keys sets
+`status` per canvas.
 
 An invalid or duplicate key, an unsafe folder, an unknown design system or a canvas folder that is (or lies inside) a
-design system folder makes every read of the configuration fail with a `BadRequestException`.
+design system folder makes every read of the configuration fail with a `BadRequestException`; so do a group without
+`label`, an unknown `group` or `status`, a description longer than 160 characters or with a line break, and
+`coverBoards` that is not a list of one to three names.
 
 ### `designSystems.php` — `DesignStudio.designSystems`
 
@@ -491,8 +528,10 @@ A canvas folder holds `canvas.json` and one HTML file per board.
 ```json
 {
     "title": "Onboarding",
+    "description": "From the first start to the first ride",
+    "coverBoards": ["welcome.html", "sign-in.html"],
     "boards": {
-        "welcome.html": { "x": 100, "y": 1100, "w": 390, "h": 844, "title": "Welcome" },
+        "welcome.html": { "x": 100, "y": 1100, "w": 390, "h": 844, "title": "Welcome", "author": "Jane Doe" },
         "sign-in.html": { "x": 600, "y": 1100, "title": "Sign in" }
     },
     "notes": {
@@ -517,6 +556,10 @@ How `DesignDirectoryReaderService` reads it:
   before.
 - **Route.** `"route": "/pricing"` on a board, or `<meta name="design-route" content="/pricing">` in its file, names its
   page in the site view (`/` = the start page). A route is a path without query or `..`; anything else is ignored.
+- **Start page values.** `description`: one line (whitespace collapsed); longer than 160 characters it is cut with
+  "…" and a warning. `coverBoards`: board file names or codes; after the third the rest is left out with a warning; the
+  configuration's `coverBoards` wins. A board's **author** is `<meta name="design-author" content="…">` in its file,
+  else `author` of its entry (at most 80 characters); it names who changed the board last on the start page.
 - A board whose file is missing or larger than `boardMaximumBytes` is left out and reported in the canvas' `warnings`.
 - **Sections** come from `notes`. With `sections` patterns in the configuration, a note is a section when its key
   matches one; without patterns, when its `kind` starts with `title`. Note fields: `x`, `y` (default `0`), `text`
@@ -1038,13 +1081,21 @@ Paths are relative to the route prefix of the application's controllers.
 
 | Verb | Path | Purpose |
 |---|---|---|
-| GET | `/overview` | projects with canvases (board count, open threads, decisions), status keys, renderer and theme flags, retention numbers |
+| GET | `/overview` | the start page of the signed-in account: projects (description, groups) with the canvases it may see (status, archive flag, description, board count, open threads, waiting decisions, changes this week, last change with its author, up to four pictures, sections, the two newest open threads, the board index for the search, warnings), the summary row, its recent visits and preferences, status keys, renderer and theme flags, retention numbers. Files a render request for missing cover pictures only |
+| GET | `/viewerPreferences` | the account's start page preferences (`overviewView` TILES / SMALL_TILES / LIST, `overviewSort`, `collapsedGroupKeys`, `pinnedCanvasKeys`) and `isStored` |
+| PATCH | `/viewerPreferences` | changes them; an omitted field stays; keys are `<projectKey>/<key>`, at most 200 per list |
+| POST | `/canvases/{projectKey}/{canvasKey}/visits` | notes that the account opened the canvas (body without `boardKey`) or a board (`boardKey`); the same place within a minute is noted once; answers `isRecorded` |
+| DELETE | `/recentVisits` | empties the account's recent visits |
 | GET | `/themes` | themes of the theme provider; query `search`; with `projectKey` and `canvasKey` the themes of that canvas (the provider's, then the theme files of its design system) |
 | GET | `/canvases/{projectKey}/{canvasKey}` | the canvas view; query `theme` (default: the canvas' reference theme). Deletes expired threads when that has not happened within the last day |
 | GET | `/canvases/{projectKey}/{canvasKey}/revision` | fingerprint of board files, asset files, design system files, positions, sections, comments and statuses and of the style of the theme the page shows, for polling; query `theme` (as for the canvas view; default: the canvas' reference theme) |
 | POST | `/canvases/{projectKey}/{canvasKey}/thumbnailRenderRequests` | files or refreshes the render request for the missing thumbnails (body `theme`, `priorityBoardKeys`) and answers the canvas view; without a renderer nothing is filed |
 | PATCH | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/status` | sets the board status (body `status`) and stores the board version and the dependencies hash it was set on |
 | POST | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/svgExports` | exports the board of the checkout as SVG through the renderer (renderer 1.2.0; body `theme`, `region` `{x, y, width, height}`, `device`); answers the SVG, its size and gzip size, the raster picture's size (WebP and PNG), the share of differing pixels and a comparison picture; nothing is stored. The board is named by file name or code |
+
+Preferences and recent visits belong to the signed-in account: no route reads another account's. Writing a comment,
+a reply, resolving, marking a decision and setting a status also put the board first in the account's recent visits
+(at most 12, one per board). Console commands record no visits.
 
 ### `DesignStudioCommentsControllerTrait`
 
@@ -1108,7 +1159,7 @@ account must pass the access policy. Boards are the files of the checkout the co
 
 | Command | Arguments | Options | Purpose |
 |---|---|---|---|
-| `app:design-studio:show` | `[project] [canvas]` | `--board=<file>`, `--open` | without both arguments: the overview; with them: the canvas by section (board, version, status, open threads, warnings — also the component problems of the boards; `(board changed since status)` / `(assets changed since status)` when the board file or what it pulls in — an asset file, a design system file — changed after the status was set); `--board`: one board with its threads, each thread root marked `(board changed since)` and / or `(assets or theme changed since)` (what the board pulls in, or the current style of the thread's theme, differs from the thread's state); `--open`: only boards with open threads |
+| `app:design-studio:show` | `[project] [canvas]` | `--board=<file>`, `--open` | without both arguments: the overview (per canvas its status — `(derived)` when not configured — or `ARCHIVED`, group, counts, last change with its author, description and warnings); with them: the canvas by section (board, version, status, open threads, warnings — also the component problems of the boards; `(board changed since status)` / `(assets changed since status)` when the board file or what it pulls in — an asset file, a design system file — changed after the status was set); `--board`: one board with its threads, each thread root marked `(board changed since)` and / or `(assets or theme changed since)` (what the board pulls in, or the current style of the thread's theme, differs from the thread's state); `--open`: only boards with open threads |
 | `app:design-studio:comments` | `project canvas` | list: `--open`, `--board=<file>`, `--sinceId=<id>`; new thread: `--new=<text> --board=<file> [--x --y] [--viewport=<w>x<h> [--device=<key>]] [--decision] [--theme=<reference>]` (the theme the thread is written in, as the create route: default the canvas' reference theme, also a theme file of its design system; an unknown theme counts as none); actions: `--reply=<id> --text=<text>`, `--resolve=<id> [--text=<text>]`, `--reopen=<id>`, `--keep=<id>`, `--delete=<id>`; `--as=<name>` (default `Agent`) | lists threads grouped by board (a thread root with a stored theme shows `theme <reference>`), or performs one action. Comments are written with author kind `AGENT` |
 | `app:design-studio:comments-poll` | `project canvas` | `--sinceId=<id>` (default `0`), `--wait=<seconds>` (default `0`) | prints comments newer than the id, optionally waiting for one (looks every 5 seconds), then `sinceId=<newest id>` to continue from |
 | `app:design-studio:decisions` | `project canvas` | — | the decisions log (decision threads with their replies) as Markdown |
@@ -1436,7 +1487,8 @@ files a new one.
 ## Frontend
 
 The React frontend of the studio is the npm package **`@mgamadeus/ddd-design-studio`** in [`web/`](web/README.md):
-overview, project and canvas screens, the focus view, comment threads and review statuses, built on RTK Query and
+the start page (summary row, recent visits, search over canvases and boards, filters, tiles / small tiles / list,
+groups, pins, hover previews), project and canvas screens, the focus view, comment threads and review statuses, built on RTK Query and
 `@mgamadeus/ddd-web`. It carries the same version number as this Composer package.
 
 ```bash

@@ -26,6 +26,15 @@ class DesignProjectDefinition extends ValueObject
     /** @var string|null Key of the design system the project's canvases use unless a canvas names its own; null = none */
     public ?string $designSystemKey = null;
 
+    /** @var string|null One line on what the project holds (`description`); null = none */
+    public ?string $description = null;
+
+    /**
+     * @var DesignCanvasGroupDefinitions|null The project's canvas groups in display order (`groups`); empty = the project
+     *      has no groups (the start page shows its canvases without group headers)
+     */
+    public ?DesignCanvasGroupDefinitions $groupDefinitions = null;
+
     /** @var DesignCanvasDefinitions|null The project's canvases */
     public ?DesignCanvasDefinitions $canvasDefinitions = null;
 }

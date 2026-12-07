@@ -6,6 +6,7 @@ namespace DDD\Presentation\Api\Admin\DesignStudio\Traits;
 
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComment;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioCommentViewport;
+use DDD\Domain\DesignStudio\Entities\ViewerStates\RecentVisits\DesignStudioRecentVisit;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardRequestDto;
@@ -121,7 +122,7 @@ trait DesignStudioCommentsControllerTrait
         DesignStudioCanvasViewsService $designStudioCanvasViewsService,
         DesignStudioCommentsService $designStudioCommentsService
     ): DesignStudioCommentGetResponseDto {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
         $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
         $designDirectoryBoard = $designStudioCanvasViewsService->getDirectoryBoard($canvasDefinition, $requestDto->boardKey);
         $responseDto = new DesignStudioCommentGetResponseDto();
@@ -136,6 +137,12 @@ trait DesignStudioCommentsControllerTrait
             null,
             DesignStudioCommentViewport::fromWidthHeightAndDeviceKey($commentDto->viewportWidth, $commentDto->viewportHeight, $commentDto->deviceKey),
             $designStudioCanvasViewsService->resolveAppliedTheme($canvasDefinition, $commentDto->theme)
+        );
+        $this->recordDesignStudioVisit(
+            $viewer,
+            $canvasDefinition,
+            $designDirectoryBoard->boardKey,
+            ($commentDto->isDecision ?? false) ? DesignStudioRecentVisit::ACTION_DECIDED : DesignStudioRecentVisit::ACTION_COMMENTED
         );
         return $responseDto;
     }
@@ -162,10 +169,17 @@ trait DesignStudioCommentsControllerTrait
         DesignStudioCommentReplyRequestDto $replyDto,
         DesignStudioCommentsService $designStudioCommentsService
     ): DesignStudioCommentGetResponseDto {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
         $designStudioComment = $this->findDesignStudioComment($designStudioCommentsService, $requestDto->designStudioCommentId);
         $responseDto = new DesignStudioCommentGetResponseDto();
         $responseDto->designStudioComment = $designStudioCommentsService->reply($designStudioComment, $replyDto->text, DesignStudioComment::AUTHOR_KIND_USER);
+        $this->recordDesignStudioVisitByKeys(
+            $viewer,
+            $designStudioComment->projectKey,
+            $designStudioComment->canvasKey,
+            $designStudioComment->boardKey,
+            DesignStudioRecentVisit::ACTION_COMMENTED
+        );
         return $responseDto;
     }
 
@@ -191,10 +205,17 @@ trait DesignStudioCommentsControllerTrait
         DesignStudioCommentPatchRequestDto $patchDto,
         DesignStudioCommentsService $designStudioCommentsService
     ): DesignStudioCommentGetResponseDto {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
         $designStudioComment = $this->findDesignStudioComment($designStudioCommentsService, $requestDto->designStudioCommentId);
         $responseDto = new DesignStudioCommentGetResponseDto();
         $responseDto->designStudioComment = $designStudioCommentsService->changeComment($designStudioComment, $patchDto->text, $patchDto->isDecision);
+        $this->recordDesignStudioVisitByKeys(
+            $viewer,
+            $designStudioComment->projectKey,
+            $designStudioComment->canvasKey,
+            $designStudioComment->boardKey,
+            ($patchDto->isDecision ?? false) ? DesignStudioRecentVisit::ACTION_DECIDED : DesignStudioRecentVisit::ACTION_COMMENTED
+        );
         return $responseDto;
     }
 
@@ -220,13 +241,20 @@ trait DesignStudioCommentsControllerTrait
         DesignStudioCommentResolveRequestDto $resolveDto,
         DesignStudioCommentsService $designStudioCommentsService
     ): DesignStudioCommentGetResponseDto {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
         $designStudioComment = $this->findDesignStudioComment($designStudioCommentsService, $requestDto->designStudioCommentId);
         $responseDto = new DesignStudioCommentGetResponseDto();
         $responseDto->designStudioComment = $designStudioCommentsService->resolveThread(
             $designStudioComment,
             $resolveDto->replyText,
             DesignStudioComment::AUTHOR_KIND_USER
+        );
+        $this->recordDesignStudioVisitByKeys(
+            $viewer,
+            $designStudioComment->projectKey,
+            $designStudioComment->canvasKey,
+            $designStudioComment->boardKey,
+            ($designStudioComment->isDecision ?? false) ? DesignStudioRecentVisit::ACTION_DECIDED : DesignStudioRecentVisit::ACTION_COMMENTED
         );
         return $responseDto;
     }

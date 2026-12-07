@@ -6,6 +6,8 @@ namespace DDD\Domain\DesignStudio\Services;
 
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinitions;
+use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasGroupDefinition;
+use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasGroupDefinitions;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinitions;
 use DDD\Domain\DesignStudio\Entities\DesignSystems\DesignSystemDefinitions;
@@ -28,6 +30,12 @@ class DesignProjectDefinitionsService extends Service
 
     /** @var string Project and canvas codes (upper case after reading): letters and digits, starting with a letter */
     public const string CODE_PATTERN = '/^[A-Z][A-Z0-9]{0,11}$/';
+
+    /** @var int Longest `description` of a project, a group or a canvas (one line) */
+    public const int DESCRIPTION_MAXIMUM_LENGTH = 160;
+
+    /** @var int Most cover boards a canvas names (`coverBoards`) */
+    public const int COVER_BOARDS_MAXIMUM_COUNT = 3;
 
     /**
      * @return DesignProjectDefinitions every declared project with its canvases, in config order
@@ -53,6 +61,8 @@ class DesignProjectDefinitionsService extends Service
             $projectDefinition->path = (string)($projectConfig['path'] ?? $projectKey);
             $projectDefinition->code = $this->readCode($projectConfig['code'] ?? null, "project '$projectKey'");
             $projectDefinition->designSystemKey = $this->readDesignSystemKey($projectConfig['designSystem'] ?? null, "project '$projectKey'", $designSystemDefinitions);
+            $projectDefinition->description = $this->readDescription($projectConfig['description'] ?? null, "project '$projectKey'");
+            $projectDefinition->groupDefinitions = $this->readGroupDefinitions($projectConfig['groups'] ?? null, $projectKey);
             $projectDefinition->canvasDefinitions = new DesignCanvasDefinitions();
             $seenCanvasKeys = [];
             foreach (($projectConfig['canvases'] ?? []) as $canvasConfig) {
@@ -108,11 +118,123 @@ class DesignProjectDefinitionsService extends Service
                     }
                     $seenCodePrefixes[$codePrefix] = "$projectKey/$canvasKey";
                 }
+                $this->readCanvasPresentation($canvasConfig, $canvasDefinition, $projectDefinition);
                 $projectDefinition->canvasDefinitions->add($canvasDefinition);
             }
             $projectDefinitions->add($projectDefinition);
         }
         return $projectDefinitions;
+    }
+
+    /**
+     * The groups of a project (`groups`): key, label, description, generated flag, in display order.
+     * @param mixed $groupsConfig the configured `groups`, null = none
+     * @param string $projectKey
+     * @return DesignCanvasGroupDefinitions empty when the project declares no groups
+     * @throws BadRequestException when `groups` is no list, or a group has an invalid or duplicate key, no label or an
+     *                             invalid description
+     */
+    protected function readGroupDefinitions(mixed $groupsConfig, string $projectKey): DesignCanvasGroupDefinitions
+    {
+        $designCanvasGroupDefinitions = new DesignCanvasGroupDefinitions();
+        if ($groupsConfig === null) {
+            return $designCanvasGroupDefinitions;
+        }
+        if (!is_array($groupsConfig) || !array_is_list($groupsConfig)) {
+            throw new BadRequestException("Design studio config: 'groups' of project '$projectKey' must be a list");
+        }
+        foreach ($groupsConfig as $groupConfig) {
+            $groupKey = is_array($groupConfig) ? (string)($groupConfig['key'] ?? '') : '';
+            if (!preg_match(static::KEY_PATTERN, $groupKey) || $designCanvasGroupDefinitions->getByGroupKey($groupKey) !== null) {
+                throw new BadRequestException("Design studio config: invalid or duplicate group key '$groupKey' in project '$projectKey'");
+            }
+            $label = trim((string)($groupConfig['label'] ?? ''));
+            if ($label === '') {
+                throw new BadRequestException("Design studio config: group '$groupKey' of project '$projectKey' needs a label");
+            }
+            $designCanvasGroupDefinition = new DesignCanvasGroupDefinition();
+            $designCanvasGroupDefinition->groupKey = $groupKey;
+            $designCanvasGroupDefinition->label = $label;
+            $designCanvasGroupDefinition->description = $this->readDescription($groupConfig['description'] ?? null, "group '$projectKey/$groupKey'");
+            $designCanvasGroupDefinition->isGenerated = (bool)($groupConfig['generated'] ?? false);
+            $designCanvasGroupDefinitions->add($designCanvasGroupDefinition);
+        }
+        return $designCanvasGroupDefinitions;
+    }
+
+    /**
+     * The start page keys of a canvas: `group`, `description`, `status`, `archived`, `coverBoards`. Every key is
+     * optional; a canvas without them keeps the behaviour it had.
+     * @param array $canvasConfig
+     * @param DesignCanvasDefinition $canvasDefinition receives the values
+     * @param DesignProjectDefinition $projectDefinition the canvas' project (its groups)
+     * @return void
+     * @throws BadRequestException when the group is not one of the project, the status not one of
+     *                             DesignCanvasDefinition::STATUSES, the description not one line of at most
+     *                             DESCRIPTION_MAXIMUM_LENGTH characters, or `coverBoards` not a list of 1–3 names
+     */
+    protected function readCanvasPresentation(array $canvasConfig, DesignCanvasDefinition $canvasDefinition, DesignProjectDefinition $projectDefinition): void
+    {
+        $owner = "canvas '{$canvasDefinition->projectKey}/{$canvasDefinition->canvasKey}'";
+        $groupKey = $canvasConfig['group'] ?? null;
+        if ($groupKey !== null && $groupKey !== '') {
+            $groupKey = (string)$groupKey;
+            if ($projectDefinition->groupDefinitions?->getByGroupKey($groupKey) === null) {
+                throw new BadRequestException("Design studio config: $owner names the unknown group '$groupKey'");
+            }
+            $canvasDefinition->groupKey = $groupKey;
+        }
+        $canvasDefinition->description = $this->readDescription($canvasConfig['description'] ?? null, $owner);
+        $status = $canvasConfig['status'] ?? null;
+        if ($status !== null && $status !== '') {
+            $status = strtoupper(trim((string)$status));
+            if (!in_array($status, DesignCanvasDefinition::STATUSES, true)) {
+                throw new BadRequestException(
+                    "Design studio config: unknown status '$status' of $owner; allowed: " . implode(', ', DesignCanvasDefinition::STATUSES)
+                );
+            }
+            $canvasDefinition->status = $status;
+        }
+        $canvasDefinition->isArchived = (bool)($canvasConfig['archived'] ?? false);
+        $coverBoards = $canvasConfig['coverBoards'] ?? null;
+        if ($coverBoards === null || $coverBoards === []) {
+            return;
+        }
+        if (
+            !is_array($coverBoards) || !array_is_list($coverBoards) || count($coverBoards) > static::COVER_BOARDS_MAXIMUM_COUNT
+            || array_filter($coverBoards, static fn(mixed $coverBoard): bool => !is_string($coverBoard) || trim($coverBoard) === '') !== []
+        ) {
+            throw new BadRequestException(
+                "Design studio config: 'coverBoards' of $owner must list 1–" . static::COVER_BOARDS_MAXIMUM_COUNT . ' board file names or board codes'
+            );
+        }
+        $canvasDefinition->coverBoardReferences = array_values(array_map(static fn(string $coverBoard): string => trim($coverBoard), $coverBoards));
+    }
+
+    /**
+     * @param mixed $description the configured description, null / '' = none
+     * @param string $owner what the description belongs to (for the error message)
+     * @return string|null the description, trimmed
+     * @throws BadRequestException when it is not one line of at most DESCRIPTION_MAXIMUM_LENGTH characters
+     */
+    protected function readDescription(mixed $description, string $owner): ?string
+    {
+        if ($description === null) {
+            return null;
+        }
+        if (!is_string($description)) {
+            throw new BadRequestException("Design studio config: the description of $owner must be a string");
+        }
+        $description = trim($description);
+        if ($description === '') {
+            return null;
+        }
+        if (preg_match('/[\r\n]/', $description) || mb_strlen($description) > static::DESCRIPTION_MAXIMUM_LENGTH) {
+            throw new BadRequestException(
+                "Design studio config: the description of $owner must be one line of at most " . static::DESCRIPTION_MAXIMUM_LENGTH . ' characters'
+            );
+        }
+        return $description;
     }
 
     /**

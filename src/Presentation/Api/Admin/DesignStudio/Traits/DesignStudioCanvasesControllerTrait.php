@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace DDD\Presentation\Api\Admin\DesignStudio\Traits;
 
+use DDD\Domain\DesignStudio\Entities\ViewerStates\RecentVisits\DesignStudioRecentVisit;
 use DDD\Domain\DesignStudio\Services\DesignCanvasThemesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardStatusesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailRenderRequestsService;
+use DDD\Domain\DesignStudio\Services\DesignStudioViewerStatesService;
 use DDD\Domain\DesignStudio\Services\DesignThemeProviderService;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardStatusGetResponseDto;
@@ -18,15 +20,21 @@ use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardSvgExportPostR
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioCanvasGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioCanvasGetResponseDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioCanvasRevisionGetResponseDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioDeleteResponseDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioOverviewGetResponseDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioThemesGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioThemesGetResponseDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioThumbnailRenderRequestPostRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioViewerPreferencesGetResponseDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioViewerPreferencesPatchRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioVisitPostRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioVisitPostResponseDto;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\ForbiddenException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Presentation\Base\OpenApi\Attributes\Summary;
+use DDD\Presentation\Base\Router\Routes\Delete;
 use DDD\Presentation\Base\Router\Routes\Get;
 use DDD\Presentation\Base\Router\Routes\Patch;
 use DDD\Presentation\Base\Router\Routes\Post;
@@ -38,7 +46,8 @@ use Psr\Cache\InvalidArgumentException;
 use ReflectionException;
 
 /**
- * Design studio routes for the overview, canvases, board statuses and themes. An application uses the trait in a
+ * Design studio routes for the overview, the viewer's preferences and recent visits, canvases, board statuses and
+ * themes. An application uses the trait in a
  * controller of its own (base controller, route prefix, tag and logging are the application's).
  */
 trait DesignStudioCanvasesControllerTrait
@@ -46,8 +55,9 @@ trait DesignStudioCanvasesControllerTrait
     use DesignStudioViewerTrait;
 
     /**
-     * The configured projects with their canvases (board counts, open threads, decisions) and what the studio is
-     * configured with.
+     * The start page: the projects and canvases the account may see with their groups, status, pictures, figures and
+     * last change, the summary row, the account's recent visits and preferences, and what the studio is configured
+     * with.
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
      * @return DesignStudioOverviewGetResponseDto
      * @throws BadRequestException
@@ -60,9 +70,103 @@ trait DesignStudioCanvasesControllerTrait
     #[Summary('DesignStudio Overview')]
     public function getOverview(DesignStudioCanvasViewsService $designStudioCanvasViewsService): DesignStudioOverviewGetResponseDto
     {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
         $responseDto = new DesignStudioOverviewGetResponseDto();
-        $responseDto->designStudioOverview = $designStudioCanvasViewsService->getOverview();
+        $responseDto->designStudioOverview = $designStudioCanvasViewsService->getOverview($viewer);
+        return $responseDto;
+    }
+
+    /**
+     * The start page preferences of the account (view, order, folded groups, pinned canvases); readable by the account
+     * only.
+     * @param DesignStudioViewerStatesService $designStudioViewerStatesService
+     * @return DesignStudioViewerPreferencesGetResponseDto
+     * @throws ForbiddenException
+     */
+    #[Get('/viewerPreferences')]
+    #[Summary('DesignStudio Viewer Preferences Details')]
+    public function getViewerPreferences(DesignStudioViewerStatesService $designStudioViewerStatesService): DesignStudioViewerPreferencesGetResponseDto
+    {
+        $viewer = $this->requireDesignStudioViewer();
+        $designStudioViewerState = $designStudioViewerStatesService->loadViewerState($viewer);
+        $responseDto = new DesignStudioViewerPreferencesGetResponseDto();
+        $responseDto->designStudioViewerPreferences = $designStudioViewerState->preferences;
+        $responseDto->isStored = $designStudioViewerState->id !== null;
+        return $responseDto;
+    }
+
+    /**
+     * Changes start page preferences of the account; an omitted field stays as it is.
+     * @param DesignStudioViewerPreferencesPatchRequestDto $requestDto
+     * @param DesignStudioViewerStatesService $designStudioViewerStatesService
+     * @return DesignStudioViewerPreferencesGetResponseDto the preferences after the change
+     * @throws BadRequestException when a value is not allowed
+     * @throws ForbiddenException
+     */
+    #[Patch('/viewerPreferences')]
+    #[Summary('DesignStudio Viewer Preferences Update')]
+    public function patchViewerPreferences(
+        DesignStudioViewerPreferencesPatchRequestDto $requestDto,
+        DesignStudioViewerStatesService $designStudioViewerStatesService
+    ): DesignStudioViewerPreferencesGetResponseDto {
+        $viewer = $this->requireDesignStudioViewer();
+        $designStudioViewerState = $designStudioViewerStatesService->changeViewerPreferences(
+            $viewer,
+            $requestDto->overviewView,
+            $requestDto->overviewSort,
+            $requestDto->collapsedGroupKeys,
+            $requestDto->pinnedCanvasKeys
+        );
+        $responseDto = new DesignStudioViewerPreferencesGetResponseDto();
+        $responseDto->designStudioViewerPreferences = $designStudioViewerState->preferences;
+        $responseDto->isStored = $designStudioViewerState->id !== null;
+        return $responseDto;
+    }
+
+    /**
+     * Notes that the account opened a canvas or one of its boards (its recent visits). The same board within a minute
+     * is noted once.
+     * @param DesignStudioCanvasGetRequestDto $requestDto
+     * @param DesignStudioVisitPostRequestDto $visitDto
+     * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
+     * @param DesignStudioViewerStatesService $designStudioViewerStatesService
+     * @return DesignStudioVisitPostResponseDto
+     * @throws BadRequestException
+     * @throws ForbiddenException
+     * @throws NotFoundException when the canvas or the board does not exist (for the account)
+     */
+    #[Post('/canvases/{projectKey}/{canvasKey}/visits')]
+    #[Summary('DesignStudio Canvas Visit Creation')]
+    public function recordVisit(
+        DesignStudioCanvasGetRequestDto $requestDto,
+        DesignStudioVisitPostRequestDto $visitDto,
+        DesignStudioCanvasViewsService $designStudioCanvasViewsService,
+        DesignStudioViewerStatesService $designStudioViewerStatesService
+    ): DesignStudioVisitPostResponseDto {
+        $viewer = $this->requireDesignStudioViewer();
+        $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
+        $boardKey = $visitDto->boardKey !== null && $visitDto->boardKey !== '' ? $visitDto->boardKey : null;
+        if ($boardKey !== null) {
+            $designStudioCanvasViewsService->getDirectoryBoard($canvasDefinition, $boardKey);
+        }
+        $responseDto = new DesignStudioVisitPostResponseDto();
+        $responseDto->isRecorded = $designStudioViewerStatesService->recordVisit($viewer, $canvasDefinition, $boardKey, DesignStudioRecentVisit::ACTION_OPENED);
+        return $responseDto;
+    }
+
+    /**
+     * Empties the account's recent visits.
+     * @param DesignStudioViewerStatesService $designStudioViewerStatesService
+     * @return DesignStudioDeleteResponseDto `isDeleted` false while the studio cannot store visits yet
+     * @throws ForbiddenException
+     */
+    #[Delete('/recentVisits')]
+    #[Summary('DesignStudio Recent Visits Deletion')]
+    public function clearRecentVisits(DesignStudioViewerStatesService $designStudioViewerStatesService): DesignStudioDeleteResponseDto
+    {
+        $viewer = $this->requireDesignStudioViewer();
+        $responseDto = new DesignStudioDeleteResponseDto();
+        $responseDto->isDeleted = $designStudioViewerStatesService->clearRecentVisits($viewer);
         return $responseDto;
     }
 
@@ -220,11 +324,12 @@ trait DesignStudioCanvasesControllerTrait
         DesignStudioCanvasViewsService $designStudioCanvasViewsService,
         DesignStudioBoardStatusesService $designStudioBoardStatusesService
     ): DesignStudioBoardStatusGetResponseDto {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
         $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
         $designDirectoryBoard = $designStudioCanvasViewsService->getDirectoryBoard($canvasDefinition, $requestDto->boardKey);
         $responseDto = new DesignStudioBoardStatusGetResponseDto();
         $responseDto->designStudioBoardStatus = $designStudioBoardStatusesService->setStatus($canvasDefinition, $designDirectoryBoard, $statusDto->status);
+        $this->recordDesignStudioVisit($viewer, $canvasDefinition, $designDirectoryBoard->boardKey, DesignStudioRecentVisit::ACTION_STATUS);
         return $responseDto;
     }
 

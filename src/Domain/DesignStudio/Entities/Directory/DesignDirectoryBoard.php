@@ -21,6 +21,12 @@ class DesignDirectoryBoard extends ValueObject
     /** @var string|null Title from canvas.json */
     public ?string $title = null;
 
+    /**
+     * @var string|null Who made the board's current version: `<meta name="design-author" content="…">` in the file,
+     *      else `author` of the board in canvas.json; null = unknown
+     */
+    public ?string $authorName = null;
+
     /** @var int Left edge on the canvas, relative to the canvas selection */
     public int $x = 0;
 

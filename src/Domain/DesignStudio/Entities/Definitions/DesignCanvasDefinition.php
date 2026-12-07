@@ -12,6 +12,21 @@ use DDD\Domain\Base\Entities\ValueObject;
  */
 class DesignCanvasDefinition extends ValueObject
 {
+    /** @var string A canvas being drawn (the default, and the derived status of a canvas without boards) */
+    public const string STATUS_DRAFT = 'DRAFT';
+
+    /** @var string A canvas waiting for review (derived: a board is IN_REVIEW) */
+    public const string STATUS_IN_REVIEW = 'IN_REVIEW';
+
+    /** @var string A decided canvas (derived: every board CHOSEN or REJECTED, one at least CHOSEN) */
+    public const string STATUS_APPROVED = 'APPROVED';
+
+    /** @var string A canvas that is built in the product (never derived, set in the config only) */
+    public const string STATUS_BUILT = 'BUILT';
+
+    /** @var string[] The canvas statuses `status` of a canvas in the config may name; a list apart from the board statuses */
+    public const array STATUSES = [self::STATUS_DRAFT, self::STATUS_IN_REVIEW, self::STATUS_APPROVED, self::STATUS_BUILT];
+
     /** @var string|null Key of the project the canvas belongs to */
     public ?string $projectKey = null;
 
@@ -51,6 +66,30 @@ class DesignCanvasDefinition extends ValueObject
      *      else of its project, in DesignStudio.projects); null = none: the boards are delivered as they are
      */
     public ?string $designSystemKey = null;
+
+    /**
+     * @var string|null Key of the group of the project the canvas belongs to (`group`); null = none (a project with
+     *      groups shows it in an implicit group after the declared ones)
+     */
+    public ?string $groupKey = null;
+
+    /** @var string|null One line on what the canvas is for (`description`); null = the one of canvas.json, if any */
+    public ?string $description = null;
+
+    /**
+     * @var string|null Canvas status set in the config (`status`, one of STATUSES); null = derived from the board
+     *      statuses (DesignStudioOverviewService::deriveCanvasStatus())
+     */
+    public ?string $status = null;
+
+    /** @var bool The canvas is archived (`archived`): listed last in its group, dimmed, never deleted */
+    public bool $isArchived = false;
+
+    /**
+     * @var string[] The canvas' cover boards (`coverBoards`, 1–3 in mosaic order): board file names (`con-01-tab.html`)
+     *      or board parts of a code (`CON-06`); empty = the `coverBoards` of canvas.json, else the first boards
+     */
+    public array $coverBoardReferences = [];
 
     /**
      * @return string|null what every board code of the canvas starts with: `APP ONB`, `ONB` without a project code,

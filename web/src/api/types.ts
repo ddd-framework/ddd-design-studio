@@ -313,6 +313,103 @@ export interface DesignStudioCanvasView {
   objectType?: string | null;
 }
 
+/** Canvas status: set in the backend config, else derived from the board statuses. */
+export type DesignStudioCanvasStatus = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'BUILT';
+
+/** One canvas group of a project (`groups` of the project in the backend config). */
+export interface DesignStudioGroupSummary {
+  /** Key of the group within the project */
+  groupKey?: string | null;
+  /** Name of the group */
+  label?: string | null;
+  /** One line on what the group holds */
+  description?: string | null;
+  /** The group holds canvases a generator writes */
+  isGenerated?: boolean;
+  objectType?: string | null;
+}
+
+export interface DesignStudioGroupSummaries {
+  elements?: DesignStudioGroupSummary[];
+  objectType?: string | null;
+}
+
+/** The last change of a canvas: a new board version, a comment or reply, or a board status. */
+export interface DesignStudioCanvasChange {
+  /** When (offsetless UTC) */
+  changedAt?: string | null;
+  /** What changed: BOARD, COMMENT or STATUS */
+  kind?: 'BOARD' | 'COMMENT' | 'STATUS' | null;
+  /** Who; null = unknown */
+  authorName?: string | null;
+  /** File name of the board it happened on */
+  boardKey?: string | null;
+  /** Code of that board */
+  boardCode?: string | null;
+  objectType?: string | null;
+}
+
+/** A board picture of a canvas on the start page. */
+export interface DesignStudioBoardPreview {
+  boardKey?: string | null;
+  code?: string | null;
+  title?: string | null;
+  /** Small thumbnail URL (`/api/...`, prefix with `apiBaseUrl`); null until it is rendered */
+  thumbnailSmallUrl?: string | null;
+  /** Preview-size thumbnail URL; null until it is rendered */
+  thumbnailPreviewUrl?: string | null;
+  objectType?: string | null;
+}
+
+export interface DesignStudioBoardPreviews {
+  elements?: DesignStudioBoardPreview[];
+  objectType?: string | null;
+}
+
+/** A section of a canvas with its board count. */
+export interface DesignStudioSectionSummary {
+  sectionKey?: string | null;
+  title?: string | null;
+  boardCount?: number;
+  objectType?: string | null;
+}
+
+export interface DesignStudioSectionSummaries {
+  elements?: DesignStudioSectionSummary[];
+  objectType?: string | null;
+}
+
+/** An open thread of a canvas as the hover preview shows it. */
+export interface DesignStudioThreadPreview {
+  commentId?: number | null;
+  boardKey?: string | null;
+  boardCode?: string | null;
+  /** The first words of the thread (at most 80 characters) */
+  text?: string | null;
+  authorName?: string | null;
+  isDecision?: boolean;
+  createdAt?: string | null;
+  objectType?: string | null;
+}
+
+export interface DesignStudioThreadPreviews {
+  elements?: DesignStudioThreadPreview[];
+  objectType?: string | null;
+}
+
+/** A board of a canvas by key, code and title (what the start page's search looks through). */
+export interface DesignStudioBoardIndexEntry {
+  boardKey?: string | null;
+  code?: string | null;
+  title?: string | null;
+  objectType?: string | null;
+}
+
+export interface DesignStudioBoardIndexEntries {
+  elements?: DesignStudioBoardIndexEntry[];
+  objectType?: string | null;
+}
+
 export interface DesignStudioCanvasSummary {
   canvasKey?: string | null;
   /** What every board code of the canvas starts with (`APP ONB`), null when the canvas has no code */
@@ -327,6 +424,33 @@ export interface DesignStudioCanvasSummary {
   openThreadCount?: number;
   /** Decisions recorded on the canvas */
   decisionCount?: number;
+  /** Key of the canvas' group; null = none */
+  groupKey?: string | null;
+  /** One line on what the canvas is for */
+  description?: string | null;
+  /** DRAFT, IN_REVIEW, APPROVED or BUILT */
+  status?: DesignStudioCanvasStatus | null;
+  /** The status is derived from the board statuses */
+  isStatusDerived?: boolean;
+  /** The canvas is archived (shown dimmed and last) */
+  isArchived?: boolean;
+  /** Decisions that wait (decision threads not resolved) */
+  waitingDecisionCount?: number;
+  /** Boards with a new version within the last seven days */
+  weeklyChangedBoardCount?: number;
+  /** The newest change; null when none is known */
+  lastChange?: DesignStudioCanvasChange | null;
+  /** How many of `previewBoards` are cover pictures */
+  coverBoardCount?: number;
+  /** Up to four board pictures: the covers, then the next boards */
+  previewBoards?: DesignStudioBoardPreviews | null;
+  sections?: DesignStudioSectionSummaries | null;
+  /** The two newest open threads */
+  newestOpenThreads?: DesignStudioThreadPreviews | null;
+  /** Every board by key, code and title */
+  boardIndex?: DesignStudioBoardIndexEntries | null;
+  /** Problems of reading the canvas */
+  warnings?: string[];
   objectType?: string | null;
 }
 
@@ -339,12 +463,74 @@ export interface DesignStudioProjectSummary {
   projectKey?: string | null;
   /** Name of the project */
   label?: string | null;
+  /** Short code of the project (`APP`) */
+  code?: string | null;
+  /** One line on what the project holds */
+  description?: string | null;
+  /** The canvas groups in display order; empty = the project has no groups */
+  groups?: DesignStudioGroupSummaries | null;
   canvases?: DesignStudioCanvasSummaries;
   objectType?: string | null;
 }
 
 export interface DesignStudioProjectSummaries {
   elements?: DesignStudioProjectSummary[];
+  objectType?: string | null;
+}
+
+/** The start page's summary row over the canvases the viewer may see (an archived canvas counts as archived only). */
+export interface DesignStudioOverviewSummary {
+  canvasCount?: number;
+  archivedCanvasCount?: number;
+  draftCanvasCount?: number;
+  inReviewCanvasCount?: number;
+  approvedCanvasCount?: number;
+  builtCanvasCount?: number;
+  openThreadCount?: number;
+  openThreadCanvasCount?: number;
+  /** When the oldest open thread was started */
+  oldestOpenThreadAt?: string | null;
+  waitingDecisionCount?: number;
+  weeklyChangedBoardCount?: number;
+  weeklyChangedCanvasCount?: number;
+  objectType?: string | null;
+}
+
+/** What the viewer did at a place: opened it, commented, set a status, decided. */
+export type DesignStudioVisitAction = 'OPENED' | 'COMMENTED' | 'STATUS' | 'DECIDED';
+
+/** A place the viewer was last ("Continue where you left off"). */
+export interface DesignStudioRecentVisitView {
+  projectKey?: string | null;
+  canvasKey?: string | null;
+  canvasLabel?: string | null;
+  /** null = the canvas as a whole */
+  boardKey?: string | null;
+  boardCode?: string | null;
+  boardTitle?: string | null;
+  action?: DesignStudioVisitAction | null;
+  visitedAt?: string | null;
+  thumbnailSmallUrl?: string | null;
+  objectType?: string | null;
+}
+
+export interface DesignStudioRecentVisitViews {
+  elements?: DesignStudioRecentVisitView[];
+  objectType?: string | null;
+}
+
+export type DesignStudioOverviewView = 'TILES' | 'SMALL_TILES' | 'LIST';
+
+export type DesignStudioOverviewSort = 'LAST_CHANGE' | 'NAME' | 'OPEN_THREADS' | 'BOARDS' | 'GROUP';
+
+/** The viewer's start page preferences. */
+export interface DesignStudioViewerPreferences {
+  overviewView?: DesignStudioOverviewView | null;
+  overviewSort?: DesignStudioOverviewSort | null;
+  /** Folded groups as `<projectKey>/<groupKey>` */
+  collapsedGroupKeys?: string[];
+  /** Pinned canvases as `<projectKey>/<canvasKey>` */
+  pinnedCanvasKeys?: string[];
   objectType?: string | null;
 }
 
@@ -361,6 +547,14 @@ export interface DesignStudioOverview {
   threadIdleDays?: number;
   /** Threads that will be deleted soon unless something happens in them */
   expiringThreadCount?: number;
+  /** The summary row */
+  summary?: DesignStudioOverviewSummary | null;
+  /** The places the viewer was last, newest first */
+  recentVisits?: DesignStudioRecentVisitViews | null;
+  /** The viewer's start page preferences */
+  viewerPreferences?: DesignStudioViewerPreferences | null;
+  /** The board version history answers (last board changes, weekly changes) */
+  hasBoardVersionHistory?: boolean;
   objectType?: string | null;
 }
 
@@ -384,6 +578,17 @@ export interface DesignThemes {
 
 export interface DesignStudioOverviewResponse {
   designStudioOverview: DesignStudioOverview;
+}
+
+export interface DesignStudioViewerPreferencesResponse {
+  designStudioViewerPreferences: DesignStudioViewerPreferences;
+  /** The preferences are kept; false while the backend cannot store them yet */
+  isStored: boolean;
+}
+
+export interface DesignStudioVisitResponse {
+  /** The visit is in the recent visits */
+  isRecorded: boolean;
 }
 
 export interface DesignStudioThemesResponse {
@@ -566,4 +771,21 @@ export interface DesignStudioCommentResolveArg extends DesignStudioCommentArg {
     /** Reply written before the thread is resolved */
     replyText?: string | null;
   };
+}
+
+export interface DesignStudioViewerPreferencesPatchArg extends DesignStudioSharedParams {
+  /** An omitted field stays as it is */
+  body: {
+    overviewView?: DesignStudioOverviewView;
+    overviewSort?: DesignStudioOverviewSort;
+    collapsedGroupKeys?: string[];
+    pinnedCanvasKeys?: string[];
+  };
+}
+
+export interface DesignStudioVisitArg extends DesignStudioSharedParams {
+  projectKey: string;
+  canvasKey: string;
+  /** Omitted = the canvas as a whole */
+  body: { boardKey?: string };
 }

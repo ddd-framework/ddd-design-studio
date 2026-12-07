@@ -1,5 +1,71 @@
 # Changelog
 
+## Unreleased
+
+**A start page that answers "where are we": groups, status, pictures, last change, search, recent places.**
+
+- **Added: start page values in the config, all optional** (`DesignStudio.projects`): per project `description` and
+  `groups` (`key`, `label`, `description`, `generated`); per canvas `group`, `description`, `status` (`draft`,
+  `in_review`, `approved`, `built`), `archived` and `coverBoards` (1–3 board file names or codes). `canvas.json` may
+  carry `description` and `coverBoards` too (the config wins), a board entry `author`, and a board file
+  `<meta name="design-author">`. A config without these keys keeps working unchanged. Invalid values fail the config
+  with "Design studio config: …" like other keys.
+- **Changed: `GET /overview` is the start page of the signed-in account.** New in `DesignStudioOverview`: `summary`
+  (canvases, archived, draft, in review, approved, built, open threads with the oldest one's time, waiting decisions,
+  boards and canvases changed this week), `recentVisits`, `viewerPreferences`, `hasBoardVersionHistory`; per project
+  `code`, `description`, `groups`; per canvas `groupKey`, `description`, `status` (configured, else derived from the
+  board statuses: IN_REVIEW when a board is, APPROVED when every board is CHOSEN or REJECTED with one CHOSEN, else
+  DRAFT), `isStatusDerived`, `isArchived`, `waitingDecisionCount`, `weeklyChangedBoardCount`, `lastChange` (a new
+  board version, a comment or a status, with its author), `previewBoards` + `coverBoardCount` (small and preview
+  thumbnail URLs), `sections`, `newestOpenThreads`, `boardIndex`, `warnings`. Comments, statuses and thumbnails are
+  read in one query each for all canvases; a canvas.json that cannot be read is a warning of that canvas instead of a
+  failed page. The overview files a render request for missing cover pictures only
+  (`requestRendering(…, onlyPriorityBoards: true)`).
+- **Added: per-project and per-canvas visibility.** `DesignAccessPolicyService::canViewProject()` and
+  `canViewCanvas()` (default `canView()`): a canvas that fails is left out of the start page, its search, summary and
+  recent visits, and `getCanvasDefinition()` answers 404 for the signed-in account.
+- **Added: two tables** (create them with the schema diff):
+  - `DesignStudioBoardVersions` (`DesignStudioBoardVersion`): when the studio first saw a board version — a deployed
+    checkout has no git history. The first versions of a canvas are its baseline; later ones are changes. Written by
+    the start page and the canvas page (`DesignStudioBoardVersionsService::recordBoardVersions()`).
+  - `DesignStudioViewerStates` (`DesignStudioViewerState`): per account its start page preferences (view
+    `TILES` / `SMALL_TILES` / `LIST`, order, folded groups, pinned canvases) and its recent visits (12, newest first,
+    one per board). Readable by that account only (`DBDesignStudioViewerState`).
+  Both work before the table exists: no board history, default preferences, nothing kept, one warning per process in
+  the issues log; never an error.
+- **Added routes** (`DesignStudioCanvasesControllerTrait`): `GET` / `PATCH /viewerPreferences`,
+  `POST /canvases/{projectKey}/{canvasKey}/visits` (body `boardKey?`), `DELETE /recentVisits`. Writing a comment or
+  reply, resolving, deciding and setting a status also record a visit; console commands record none.
+- **Added services and helpers:** `DesignStudioOverviewService` (the start page; `getOverview()` of
+  `DesignStudioCanvasViewsService` delegates to it and takes the viewer), `DesignStudioBoardVersionsService`,
+  `DesignStudioViewerStatesService`, `DesignStudioCommentsService::findForProjects()`,
+  `DesignStudioBoardStatusesService::findForProjects()`, `DesignStudioThumbnailsService::findByThumbnailKeys()`,
+  `DesignStudioCanvasViewsService::isCanvasVisibleTo()`, `DesignDirectoryReaderService::normalizeAuthorName()`.
+- **Changed: `app:design-studio:show`** without arguments prints per canvas its status (`(derived)`) or `ARCHIVED`,
+  its group, last change with author, description and warnings.
+- **npm `@mgamadeus/ddd-design-studio`:** a new `DesignStudioOverviewScreen`: summary row, "Continue where you left
+  off", search over canvases and boards (case and accents ignored, `/` focuses it, Enter on a full board code opens
+  the board, `?code=` as before), filters (status, comments, type) and order in the URL, the view switch tiles / small
+  tiles / list, groups (foldable), pins, archived canvases dimmed and last, a hover preview after 400 ms (not on
+  touch), skeletons, empty and error states with Retry, and a phone layout below 1024 px (filters in a sheet). The
+  canvas screen records visits (the canvas when it opens, a board in the focus view; once per place a minute). New
+  optional api hooks `useViewerPreferencesQuery`, `usePatchViewerPreferencesMutation`, `useRecordVisitMutation`,
+  `useClearRecentVisitsMutation` (an `api` built by the application without them keeps view and order in the URL
+  only), new types in `api/types.ts`, and new `DesignStudioTexts` entries for the start page. No new UI slot.
+
+  Host steps:
+  - Run the schema diff: it creates `DesignStudioBoardVersions` and `DesignStudioViewerStates` (until then the start
+    page degrades as above).
+  - Optional, in `config/app/DesignStudio/projects.php`: `description` and `groups` per project; `group`,
+    `description`, `status`, `archived`, `coverBoards` per canvas. An application whose `DesignStudio.statuses` keys
+    are not the module's (`IN_REVIEW`, `CHOSEN`, `REJECTED`) sets `status` per canvas, since derivation reads those keys.
+  - Optional: `author` per board in `canvas.json`, or `<meta name="design-author" content="…">` in the board file.
+  - Optional: override `canViewProject()` / `canViewCanvas()` in the application's access policy.
+  - An application that calls `DesignStudioCanvasViewsService::getOverview()` itself: it now takes an optional
+    `?Account $viewer` (null = the signed-in account) and filters by visibility.
+  - An application that builds its own `api` object for the frontend adds the four viewer hooks to get preferences,
+    pins and recorded visits; one that replaces texts may replace the new start page entries.
+
 ## 0.12.7
 
 - **Changed: the content token of the board and asset URLs is a purpose JWT of Core** (`JWTPayload` with the purpose

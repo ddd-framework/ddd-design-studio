@@ -69,6 +69,28 @@ class DesignStudioBoardStatusesService extends EntitiesService
     }
 
     /**
+     * The stored statuses of the boards of every canvas of the given projects, in one query.
+     * @param string[] $projectKeys
+     * @return DesignStudioBoardStatuses
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws ReflectionException
+     */
+    public function findForProjects(array $projectKeys): DesignStudioBoardStatuses
+    {
+        $projectKeys = array_values(array_unique(array_map('strval', $projectKeys)));
+        if (!$projectKeys) {
+            return new DesignStudioBoardStatuses();
+        }
+        $repoClass = $this->getEntitySetRepoClassInstance();
+        $queryBuilder = $repoClass::createQueryBuilder(true);
+        $alias = $repoClass::getBaseModelAlias();
+        $queryBuilder->andWhere("$alias.projectKey IN (:projectKeys)")->setParameter('projectKeys', $projectKeys);
+        return $repoClass->find($queryBuilder, false) ?? new DesignStudioBoardStatuses();
+    }
+
+    /**
      * @param string $projectKey
      * @param string $canvasKey
      * @param string $boardKey

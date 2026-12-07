@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DesignStudioBoardView, DesignStudioComment } from '../api/types';
+import { useRecordVisit } from '../overview/useRecordVisit';
 import { useDesignStudio, useDesignStudioComponents, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import type { DesignStudioShell } from '../provider/types';
 import { cx } from '../utils/cx';
@@ -964,6 +965,9 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const selectedBoard = selectedBoardId ? (boardsByNodeId.get(selectedBoardId) ?? null) : null;
   const focusedBoard = focusedBoardId ? (boardsByNodeId.get(focusedBoardId) ?? null) : null;
   const focusViewport = initialViewportForBoard(focusedBoard, chosenFocusViewport);
+  // the viewer's recent visits (start page): the canvas when it opens, a board when it opens in focus
+  useRecordVisit(projectKey, canvasKey, null, Boolean(currentCanvas));
+  useRecordVisit(projectKey, canvasKey, focusedBoard?.boardKey ?? null, Boolean(focusedBoard?.boardKey));
   const threadsOf = (nodeId: string | null): CommentThread[] =>
     nodeId ? buildCommentThreads(commentsByBoardNodeId.get(nodeId) ?? []) : [];
   const boardsWithOpenThreads = layoutOrder.filter(nodeId => openThreadCounts.has(nodeId));

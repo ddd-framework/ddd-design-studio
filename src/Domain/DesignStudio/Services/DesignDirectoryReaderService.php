@@ -46,6 +46,12 @@ class DesignDirectoryReaderService extends Service
     /** @var string `<meta name="design-route" content="/path">` in a board file names its page in the site view */
     public const string ROUTE_META_NAME = 'design-route';
 
+    /** @var string `<meta name="design-author" content="…">` in a board file names who made its current version */
+    public const string AUTHOR_META_NAME = 'design-author';
+
+    /** @var int Longest author name read from a board file or canvas.json */
+    public const int AUTHOR_MAXIMUM_LENGTH = 80;
+
     /** @var string Note kinds of canvas.json that are section titles when a canvas declares no section patterns */
     public const string SECTION_NOTE_KIND_PREFIX = 'title';
 
@@ -104,6 +110,7 @@ class DesignDirectoryReaderService extends Service
             throw new BadRequestException("{$canvasDefinition->folder}/" . static::CANVAS_FILE_NAME . ' has no "boards" object');
         }
         $designDirectoryCanvas->title ??= isset($canvasDescription['title']) ? (string)$canvasDescription['title'] : $canvasDefinition->canvasKey;
+        $this->readCanvasPresentation($canvasDescription, $canvasDefinition, $designDirectoryCanvas);
 
         $designDirectoryBoards = $this->selectBoards($canvasDescription, $folderPath, $canvasDefinition, $designDirectoryCanvas);
         if (!$designDirectoryBoards->count()) {
@@ -154,7 +161,40 @@ class DesignDirectoryReaderService extends Service
             $designDirectoryBoard->displayOrder = ++$displayOrder;
             $designDirectoryCanvas->boards->add($designDirectoryBoard);
         }
+        $this->resolveCoverBoards($canvasDefinition, $designDirectoryCanvas);
         return $designDirectoryCanvas;
+    }
+
+    /**
+     * Sets the canvas' cover boards: the references of the config (`coverBoards` of the canvas), else of canvas.json,
+     * each a board file name or a board code or part of one (`CON-06`, `RC CON-06`). A reference that names no board of
+     * the canvas is left out with a warning, never an error.
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryCanvas $designDirectoryCanvas with its boards and their codes
+     * @return void
+     */
+    protected function resolveCoverBoards(DesignCanvasDefinition $canvasDefinition, DesignDirectoryCanvas $designDirectoryCanvas): void
+    {
+        $coverBoardReferences = $canvasDefinition->coverBoardReferences !== [] ? $canvasDefinition->coverBoardReferences : $designDirectoryCanvas->coverBoardReferences;
+        foreach ($coverBoardReferences as $coverBoardReference) {
+            $coverBoardKey = null;
+            foreach ($designDirectoryCanvas->boards->getElements() as $designDirectoryBoard) {
+                if (
+                    $designDirectoryBoard->boardKey === $coverBoardReference
+                    || ($designDirectoryBoard->code !== null && DesignBoardCodesService::codeMatches($coverBoardReference, $designDirectoryBoard->code))
+                ) {
+                    $coverBoardKey = (string)$designDirectoryBoard->boardKey;
+                    break;
+                }
+            }
+            if ($coverBoardKey === null) {
+                $designDirectoryCanvas->warnings[] = "Cover board $coverBoardReference names no board of this canvas";
+                continue;
+            }
+            if (!in_array($coverBoardKey, $designDirectoryCanvas->coverBoardKeys, true)) {
+                $designDirectoryCanvas->coverBoardKeys[] = $coverBoardKey;
+            }
+        }
     }
 
     /**
@@ -368,6 +408,7 @@ class DesignDirectoryReaderService extends Service
                 is_array($cachedFileHash) && $cachedFileHash[0] === $modificationTime && $cachedFileHash[1] === $byteSize
                 && is_array($cachedFileHash[3] ?? null) && is_bool($cachedFileHash[4] ?? null)
                 && is_bool($cachedFileHash[6] ?? null) && is_array($cachedFileHash[7] ?? null)
+                && array_key_exists(9, $cachedFileHash)
             ) {
                 $contentHash = $cachedFileHash[2];
                 $assetPaths = $cachedFileHash[3];
@@ -375,6 +416,7 @@ class DesignDirectoryReaderService extends Service
                 $routeInFile = $cachedFileHash[5] ?? null;
                 $usesComponents = $cachedFileHash[6];
                 $componentFilePaths = $cachedFileHash[7];
+                $authorInFile = is_string($cachedFileHash[9]) ? $cachedFileHash[9] : null;
             } else {
                 $boardContent = (string)file_get_contents($boardPath);
                 $contentHash = static::computeContentHash($boardContent);
@@ -383,10 +425,13 @@ class DesignDirectoryReaderService extends Service
                 $routeInFile = static::normalizeRoute(static::findMetaContent($boardContent, static::ROUTE_META_NAME));
                 $usesComponents = DesignComponentsService::usesComponentTags($boardContent);
                 $componentFilePaths = $usesComponents ? DesignComponentsService::findComponentFilePathsOfMarkup($boardContent) : [];
+                $authorInFile = static::normalizeAuthorName(static::findMetaContent($boardContent, static::AUTHOR_META_NAME));
             }
             $fileHashes[$boardKey] = [
                 $modificationTime, $byteSize, $contentHash, $assetPaths, $isMarkedResponsiveInFile, $routeInFile, $usesComponents, $componentFilePaths,
             ];
+            // index 9 (the author meta) before the optional component summary at 8: the order a later read stores again
+            $fileHashes[$boardKey][9] = $authorInFile;
             // the component summary of the canvas view stays while the file does (its key names the other versions)
             if (isset($cachedFileHash[8]) && is_array($cachedFileHash[8]) && ($cachedFileHash[2] ?? null) === $contentHash) {
                 $fileHashes[$boardKey][8] = $cachedFileHash[8];
@@ -394,6 +439,8 @@ class DesignDirectoryReaderService extends Service
             $designDirectoryBoard = new DesignDirectoryBoard();
             $designDirectoryBoard->boardKey = $boardKey;
             $designDirectoryBoard->title = (string)($boardDescription['title'] ?? $boardKey);
+            $designDirectoryBoard->authorName = $authorInFile
+                ?? static::normalizeAuthorName(is_string($boardDescription['author'] ?? null) ? $boardDescription['author'] : null);
             $designDirectoryBoard->x = (int)($boardDescription['x'] ?? 0);
             $designDirectoryBoard->y = (int)($boardDescription['y'] ?? 0);
             $designDirectoryBoard->width = (int)($boardDescription['w'] ?? static::DEFAULT_BOARD_WIDTH);
@@ -500,6 +547,51 @@ class DesignDirectoryReaderService extends Service
                 static fn(DesignSystemFile $designSystemFile): bool => DesignRuntimeService::getFileNameOfStatePath((string)$designSystemFile->filePath) !== null
             ) !== [];
         }
+    }
+
+    /**
+     * The start page values of canvas.json: top-level `description` (one line; a longer one is cut with a warning) and
+     * `coverBoards` (board file names or board parts; entries after the third are left out with a warning).
+     * @param array $canvasDescription the decoded canvas.json
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryCanvas $designDirectoryCanvas receives the values and the warnings
+     * @return void
+     */
+    protected function readCanvasPresentation(array $canvasDescription, DesignCanvasDefinition $canvasDefinition, DesignDirectoryCanvas $designDirectoryCanvas): void
+    {
+        $canvasJson = "{$canvasDefinition->folder}/" . static::CANVAS_FILE_NAME;
+        $description = is_string($canvasDescription['description'] ?? null) ? trim(preg_replace('/\s+/', ' ', $canvasDescription['description'])) : '';
+        if ($description !== '') {
+            if (mb_strlen($description) > DesignProjectDefinitionsService::DESCRIPTION_MAXIMUM_LENGTH) {
+                $designDirectoryCanvas->warnings[] = "The description of $canvasJson is longer than "
+                    . DesignProjectDefinitionsService::DESCRIPTION_MAXIMUM_LENGTH . ' characters and is cut';
+                $description = rtrim(mb_substr($description, 0, DesignProjectDefinitionsService::DESCRIPTION_MAXIMUM_LENGTH - 1)) . '…';
+            }
+            $designDirectoryCanvas->description = $description;
+        }
+        if (!is_array($canvasDescription['coverBoards'] ?? null)) {
+            return;
+        }
+        $coverBoardReferences = array_values(array_filter(
+            array_map(static fn(mixed $coverBoard): string => is_string($coverBoard) ? trim($coverBoard) : '', $canvasDescription['coverBoards']),
+            static fn(string $coverBoard): bool => $coverBoard !== ''
+        ));
+        if (count($coverBoardReferences) > DesignProjectDefinitionsService::COVER_BOARDS_MAXIMUM_COUNT) {
+            $designDirectoryCanvas->warnings[] = "$canvasJson names more than " . DesignProjectDefinitionsService::COVER_BOARDS_MAXIMUM_COUNT
+                . ' cover boards; the first ' . DesignProjectDefinitionsService::COVER_BOARDS_MAXIMUM_COUNT . ' are used';
+            $coverBoardReferences = array_slice($coverBoardReferences, 0, DesignProjectDefinitionsService::COVER_BOARDS_MAXIMUM_COUNT);
+        }
+        $designDirectoryCanvas->coverBoardReferences = $coverBoardReferences;
+    }
+
+    /**
+     * @param string|null $authorName an author as written in a board file or canvas.json
+     * @return string|null one line of at most AUTHOR_MAXIMUM_LENGTH characters, null when empty
+     */
+    public static function normalizeAuthorName(?string $authorName): ?string
+    {
+        $authorName = trim(preg_replace('/\s+/', ' ', (string)$authorName));
+        return $authorName === '' ? null : mb_substr($authorName, 0, static::AUTHOR_MAXIMUM_LENGTH);
     }
 
     /**
@@ -691,8 +783,9 @@ class DesignDirectoryReaderService extends Service
     /**
      * @param string $folderPath
      * @return array board key => [modification time, size, content hash, referenced asset paths, responsive meta, route
-     *               meta, uses components, used component file paths, optionally the component summary of the canvas
-     *               view as [summary key, problems, component names]] as stored by the last read of the folder
+     *               meta, uses components, used component file paths, 9 => author meta, optionally 8 => the component
+     *               summary of the canvas view as [summary key, problems, component names]] as stored by the last read of
+     *               the folder
      */
     protected function loadFileHashes(string $folderPath): array
     {

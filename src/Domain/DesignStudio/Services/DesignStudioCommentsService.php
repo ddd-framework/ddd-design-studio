@@ -57,6 +57,31 @@ class DesignStudioCommentsService extends EntitiesService
     public const int PRUNE_INTERVAL_SECONDS = 86400;
 
     /**
+     * Every comment (thread roots and replies) of the canvases of the given projects, in one query: what the start page
+     * counts per canvas.
+     * @param string[] $projectKeys
+     * @return DesignStudioComments oldest first
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws InvalidArgumentException
+     * @throws ReflectionException
+     */
+    public function findForProjects(array $projectKeys): DesignStudioComments
+    {
+        $projectKeys = array_values(array_unique(array_map('strval', $projectKeys)));
+        if (!$projectKeys) {
+            return new DesignStudioComments();
+        }
+        $repoClass = $this->getEntitySetRepoClassInstance();
+        $queryBuilder = $repoClass::createQueryBuilder(true);
+        $alias = $repoClass::getBaseModelAlias();
+        $queryBuilder->andWhere("$alias.projectKey IN (:projectKeys)")
+            ->setParameter('projectKeys', $projectKeys)
+            ->addOrderBy("$alias.id", 'ASC');
+        return $repoClass->find($queryBuilder, false) ?? new DesignStudioComments();
+    }
+
+    /**
      * @param string $projectKey
      * @param string $canvasKey
      * @param bool $onlyOpenThreads true: only comments of threads that are not resolved
