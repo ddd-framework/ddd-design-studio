@@ -68,7 +68,7 @@ export const BoardSvgExport = ({
       }).unwrap();
       setSvgExport(response.designStudioBoardSvgExport);
     } catch (error) {
-      notify.error(normalizeDddError(error, 'Export failed').message);
+      notify.error(normalizeDddError(error, texts.exportSvgFailed).message);
     }
   };
 

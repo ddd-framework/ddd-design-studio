@@ -602,6 +602,235 @@ export interface DesignStudioTexts {
   breadcrumbStudio: string;
   /** The "…" button of a narrow breadcrumb that lists the levels between the first and the last. */
   breadcrumbMore: string;
+  // canvas, side panel, comments, focus view, site view and reviews (0.16.2)
+  /** Side panel of a selected board: opens it in the focus view. */
+  openFocusView: string;
+  /** Side panel: label before the short content hash of the board file. */
+  boardVersion: string;
+  /** Side panel: tooltip of the version with the full content hash. */
+  boardVersionTitle: (contentHash: string) => string;
+  /** How to pin a comment from the side panel (inside `commentPlaceholder`). */
+  pinHintSidePanel: string;
+  /** Next to the status chips: the board file changed after the status was set. */
+  statusChangedSince: string;
+  /** Tooltip of `statusChangedSince`. */
+  statusChangedSinceTitle: string;
+  /** Accessible name of the status chips and of the status filter. */
+  boardStatusLabel: string;
+  /** Side panel without a selected board: heading. */
+  openComments: string;
+  /** Side panel without a selected board: the line under the heading. */
+  openCommentsHint: string;
+  /** Side panel without a selected board: no board has an open thread. */
+  noOpenCanvasComments: string;
+  /** Error callout of the canvas. */
+  canvasLoadFailed: string;
+  /** Title of the section that holds the boards without a section (before 0.16.2: `Weitere Boards`). */
+  otherBoards: string;
+  /** Label of the new-comment field (no pin placed). */
+  newBoardComment: string;
+  /** Label of the new-comment field with a pin placed. */
+  commentAtPin: string;
+  /** Placeholder of the new-comment field without a pin (`pinHint` = `pinHintSidePanel`, `pinHintFocusView` or `pinHintSitePage`). */
+  commentPlaceholder: (pinHint: string) => string;
+  /** Placeholder of the new-comment field with a pin placed. */
+  commentAtPinPlaceholder: string;
+  /** Checkbox of a new comment and badge of a thread: the thread is a decision. */
+  decision: string;
+  /** Removes the placed pin of a new comment. */
+  removePin: string;
+  /** Button that sends a new comment. */
+  addComment: string;
+  /** Checkbox that shows the `count` resolved threads too. */
+  showResolvedThreads: (count: number) => string;
+  /** The board has no open thread. */
+  noOpenBoardComments: string;
+  /** Accessible name of the icon of a comment an agent wrote. */
+  commentAuthorAgent: string;
+  /** Author of a comment without a name. */
+  commentAuthorUnknown: string;
+  /** Accessible name of the delete button of an own comment. */
+  deleteComment: string;
+  /** Accessible name of a thread (`pinNumber` null = a board comment). */
+  threadLabel: (pinNumber: number | null) => string;
+  /** Badge of a thread without a pin (a comment on the whole board). */
+  threadOnBoard: string;
+  /** Tooltip of the viewport badge of a thread pinned in a viewport. */
+  threadViewportTitle: string;
+  /** Badge of a resolved thread. */
+  threadResolved: (resolvedByName: string | null) => string;
+  /** Badge of a thread whose board file changed since it was written. */
+  threadBoardChangedSince: string;
+  /** Tooltip of `threadBoardChangedSince`. */
+  threadBoardChangedSinceTitle: string;
+  /** Badge of a thread that is deleted soon. */
+  threadExpiresSoon: string;
+  /** Tooltip of `threadExpiresSoon`. */
+  threadExpiresSoonTitle: string;
+  /** Placeholder of the reply field. */
+  replyPlaceholder: string;
+  /** Reply button and the accessible name of the reply field. */
+  reply: string;
+  /** Button of a thread that marks it as a decision or takes the mark away. */
+  toggleDecision: (isDecision: boolean) => string;
+  /** Button of a thread: copies the board reference with the thread. */
+  copyThreadForAgent: string;
+  /** Button of an expiring thread: postpones its deletion. */
+  keepThread: string;
+  /** Button of a resolved thread. */
+  reopenThread: string;
+  /** Button of an open thread. */
+  resolveThread: string;
+  /** Focus view: first item of the line under the title while presenting a section. */
+  presentMode: string;
+  /** Focus view: previous board button. */
+  previousBoard: string;
+  /** Focus view: next board button. */
+  nextBoard: string;
+  /** Focus view: close button. */
+  closeFocusView: string;
+  /** Title of a board's frame when the board has neither title nor key. */
+  boardFrameTitle: string;
+  /** Accessible name of the surface that places a pin (focus view, site view). */
+  placePinHere: string;
+  /** Accessible name of the surface that marks a region. */
+  markRegionArea: string;
+  /** Accessible name of a pin on a board or page. */
+  pinLabel: (pinNumber: number) => string;
+  /** Focus view: heading of the reference block. */
+  referenceForAgent: string;
+  /** Focus view: starts marking a region. */
+  markRegion: string;
+  /** Focus view: the region button while marking. */
+  markingRegion: string;
+  /** Focus view: removes the marked region. */
+  clearRegion: string;
+  /** Focus view: copies the board's reference. */
+  copyReference: string;
+  /** Focus view: position and size of the marked region (board pixels). */
+  regionSize: (x: number, y: number, width: number, height: number) => string;
+  /** Accessible name of the note field of the reference. */
+  referenceNote: string;
+  /** How to pin a comment in the focus view (inside `commentPlaceholder`). */
+  pinHintFocusView: string;
+  /** Starts placing a pin (focus view, site view). */
+  addPin: string;
+  /** The pin button while placing a pin in the focus view. */
+  placingPinOnBoard: string;
+  /** Board header: accessible name of the copy-reference button. */
+  copyBoardReferenceFor: (title: string) => string;
+  /** Board header: tooltip of the copy-reference button. */
+  copyBoardReferenceShortcut: string;
+  /** Board header: accessible name of the expand button. */
+  openBoardLarge: (title: string) => string;
+  /** Board header: tooltip of the expand button. */
+  expandBoard: string;
+  /** Board header: accessible name of the download button. */
+  downloadBoard: (title: string) => string;
+  /** Board header: tooltip of the download button. */
+  download: string;
+  /** Download choice of the PNG (full-size picture, or the thumbnail of an older backend). */
+  downloadPng: (isFullSize: boolean) => string;
+  /** Foot of a board cut on the canvas (after `↓`): its full height in px. */
+  boardCutHeight: (height: number) => string;
+  /** Accessible name of a board on the canvas. */
+  selectBoard: (title: string) => string;
+  /** Toast of a failed SVG export without a message of its own. */
+  exportSvgFailed: string;
+  /** Canvas, top left under the name: boards, sections and, while searching or filtering, the matching boards. */
+  canvasCounts: (boardCount: number, sectionCount: number, matchingCount: number | null) => string;
+  /** Canvas: placeholder of the board search. */
+  searchBoardsPlaceholder: string;
+  /** Canvas: accessible name of the board search. */
+  searchBoards: string;
+  /** Canvas filters: heading and accessible name of the section choice. */
+  filterSection: string;
+  /** Canvas filters: the section choice without a section. */
+  allSections: string;
+  /** Canvas filters: search field of the section choice. */
+  searchSectionsPlaceholder: string;
+  /** Canvas, bottom left: how to move around. */
+  canvasHelp: string;
+  /** Accessible name of the mini map. */
+  canvasMiniMap: string;
+  /** Accessible name of the tool bar (pan, select). */
+  canvasTools: string;
+  /** The pan tool. */
+  toolPan: string;
+  /** The select tool. */
+  toolSelectArea: string;
+  /** Accessible name of the present button. */
+  presentSection: string;
+  /** Tooltip of the present button. */
+  presentSectionTooltip: string;
+  /** Accessible name of the zoom menu. */
+  zoomLevel: (percent: number) => string;
+  /** Zoom menu. */
+  zoomIn: string;
+  /** Zoom menu. */
+  zoomOut: string;
+  /** Zoom menu: shows the whole canvas. */
+  fitAll: string;
+  /** Accessible name of a section card at the overview zoom. */
+  zoomToSection: (title: string, boardCount: number) => string;
+  /** Accessible name of the device frame height switch. */
+  frameHeightModeLabel: (isWholePage: boolean) => string;
+  /** Tooltip of the device frame height switch. */
+  frameHeightModeTooltip: (isWholePage: boolean) => string;
+  /** Accessible name of the copy button of the selected boards. */
+  copySelectedReferences: (count: number) => string;
+  /** Tooltip of that button without a selection. */
+  copyReferencesNoSelection: string;
+  /** Tooltip of that button with a selection. */
+  copyReferencesShortcut: string;
+  /** Theme choice: placeholder and accessible name; the name of a theme without a label. */
+  theme: string;
+  /** Theme choice: the boards as authored (no reference theme). */
+  themeAsAuthored: string;
+  /** Theme choice: search field. */
+  searchThemesPlaceholder: string;
+  /** Light / dark switch (`isDark` = dark is shown now). */
+  toggleDarkMode: (isDark: boolean) => string;
+  /** Comments panel switch (canvas, site view). */
+  toggleComments: (isOpen: boolean) => string;
+  /** Fullscreen switch. */
+  toggleFullscreen: (isFullscreen: boolean) => string;
+  /** Viewport controls: accessible name of the device choice. */
+  device: string;
+  /** Viewport controls: a viewport of no device. */
+  freeWidth: string;
+  /** Viewport controls: rotate button. */
+  rotateViewport: string;
+  /** Viewport controls: accessible name of the rotate button. */
+  rotateViewportLabel: string;
+  /** Viewport controls: shows the device frame. */
+  deviceFrame: string;
+  /** Viewport controls: open pins placed in other widths. */
+  hiddenPins: (count: number) => string;
+  /** Accessible name of the width handle. */
+  viewportWidthHandle: (width: number) => string;
+  /** Site view: error callout. */
+  siteLoadFailed: string;
+  /** Site view: the canvas has no page. */
+  siteNoPagesTitle: string;
+  /** Site view: how a board becomes a page. */
+  siteNoPagesDescription: string;
+  /** Site view: accessible name of the page choice; title of a page frame without a name. */
+  sitePage: string;
+  /** Site view: the pin button while placing a pin. */
+  placingPinOnPage: string;
+  /** How to pin a comment in the site view (inside `commentPlaceholder`). */
+  pinHintSitePage: string;
+  /** Site view: closes the comments. */
+  closeComments: string;
+  /** Reviews screen: title. */
+  reviewsTitle: string;
+  /** Reviews screen: line under the title (the `description` prop wins). */
+  reviewsDescription: string;
+  /** Reviews screen: empty state. */
+  reviewsEmptyTitle: string;
+  /** Reviews screen: text of the empty state (the `emptyDescription` prop wins). */
+  reviewsEmptyDescription: string;
 }
 
 // --- breadcrumb ---------------------------------------------------------------------------------------------------

@@ -193,8 +193,8 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
           <button
             type="button"
             className={HEADER_ICON_BUTTON_CLASS}
-            aria-label={`Copy reference of ${title} for an agent`}
-            title="Copy reference (C)"
+            aria-label={texts.copyBoardReferenceFor(title)}
+            title={texts.copyBoardReferenceShortcut}
             onClick={() => onCopyReference(id)}
           >
             <ClipboardCopy className="size-5" />
@@ -204,8 +204,8 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
         <button
           type="button"
           className={HEADER_ICON_BUTTON_CLASS}
-          aria-label={`Open ${title} large`}
-          title="Expand"
+          aria-label={texts.openBoardLarge(title)}
+          title={texts.expandBoard}
           onClick={() => onOpenBoard(id)}
         >
           <Maximize2 className="size-5" />
@@ -216,9 +216,9 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
           <button
             type="button"
             className={HEADER_ICON_BUTTON_CLASS}
-            aria-label={`Download ${title}`}
+            aria-label={texts.downloadBoard(title)}
             aria-expanded={isDownloadOpen}
-            title="Download"
+            title={texts.download}
             onClick={() => setIsDownloadOpen(isOpen => !isOpen)}
           >
             <Download className="size-5" />
@@ -235,7 +235,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
                   className="rounded-[10px] px-3 py-2 hover:bg-tint"
                   onClick={() => setIsDownloadOpen(false)}
                 >
-                  {pngDownload.isFullSize ? 'PNG' : 'PNG (thumbnail)'}
+                  {texts.downloadPng(pngDownload.isFullSize)}
                 </a>
               )}
               {board.htmlUrl && (
@@ -313,7 +313,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
             ref={frameRef}
             src={liveHtmlUrl}
             onLoad={() => setLoadedFrameUrl(liveHtmlUrl)}
-            title={title || 'Board'}
+            title={title || texts.boardFrameTitle}
             sandbox={boardSandbox(board)}
             referrerPolicy="no-referrer"
             loading="lazy"
@@ -324,7 +324,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
         )}
         {isCut && (
           <span className="pointer-events-none absolute inset-x-0 bottom-0 flex h-40 items-end justify-center bg-gradient-to-t from-card to-transparent pb-4 text-[16px] font-semibold text-muted-foreground">
-            ↓ {Math.round(height)} px — full length in the focus view
+            ↓ {texts.boardCutHeight(Math.round(height))}
           </span>
         )}
         <button
@@ -343,7 +343,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
           onKeyDown={event => {
             if (event.key === 'Enter' && event.shiftKey) onOpenBoard(id);
           }}
-          aria-label={`${title}: select (double-click or Shift+Enter opens it)`}
+          aria-label={texts.selectBoard(title)}
         />
       </div>
     </div>
@@ -501,7 +501,7 @@ const ResponsiveBoardFrame = ({
         )}
         {isCut && (
           <span className="pointer-events-none absolute inset-x-0 bottom-0 flex h-40 items-end justify-center bg-gradient-to-t from-card to-transparent pb-4 text-[16px] font-semibold text-muted-foreground">
-            ↓ {Math.round(frame.pageHeight ?? 0)} px — full length in the focus view
+            ↓ {texts.boardCutHeight(Math.round(frame.pageHeight ?? 0))}
           </span>
         )}
       </div>

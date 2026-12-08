@@ -18,7 +18,7 @@ import { ChevronDown, Hand, MousePointer2, Play } from 'lucide-react';
 import { type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DesignStudioBoardView } from '../api/types';
-import { useDesignStudio, useDesignStudioComponents } from '../provider/DesignStudioProvider';
+import { useDesignStudio, useDesignStudioComponents, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { type BoardFlowNode, BoardNode } from './BoardNode';
 import { type BoardRect, selectLiveBoardIds, selectVisibleBoardIds } from './boardDetail';
@@ -120,6 +120,7 @@ const TOOL_BUTTON_CLASS =
 const ZoomMenu = ({ onFitAll }: { onFitAll: () => void }) => {
   const { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } =
     useDesignStudioComponents();
+  const texts = useDesignStudioTexts();
   const reactFlow = useReactFlow();
   const zoomPercent = useStore(state => Math.round(state.transform[2] * 100));
   return (
@@ -128,7 +129,7 @@ const ZoomMenu = ({ onFitAll }: { onFitAll: () => void }) => {
         <button
           type="button"
           className="flex h-8 min-w-16 items-center justify-center gap-1 rounded-xl px-2 text-sm font-semibold tabular-nums transition-colors hover:bg-tint"
-          aria-label={`Zoom ${zoomPercent} %`}
+          aria-label={texts.zoomLevel(zoomPercent)}
         >
           {zoomPercent}%
           <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
@@ -141,9 +142,9 @@ const ZoomMenu = ({ onFitAll }: { onFitAll: () => void }) => {
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void reactFlow.zoomIn({ duration: 200 })}>Zoom in</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void reactFlow.zoomOut({ duration: 200 })}>Zoom out</DropdownMenuItem>
-        <DropdownMenuItem onSelect={onFitAll}>Fit all</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void reactFlow.zoomIn({ duration: 200 })}>{texts.zoomIn}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void reactFlow.zoomOut({ duration: 200 })}>{texts.zoomOut}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onFitAll}>{texts.fitAll}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -358,6 +359,7 @@ const FlowCanvas = ({
   onMarqueeSelect,
 }: DesignCanvasFlowProps) => {
   const { apiBaseUrl, components, statusColors } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const { Tooltip, TooltipContent, TooltipTrigger } = components;
   const containerRef = useRef<HTMLDivElement>(null);
   const reactFlow = useReactFlow();
@@ -683,11 +685,11 @@ const FlowCanvas = ({
       >
         <Background variant={BackgroundVariant.Dots} gap={32} size={1.5} color="var(--tint-strong)" />
         <Panel position="top-left" className="flex max-w-[calc(100%-32rem)] flex-wrap items-center gap-2">
-          <div className={TOOLBAR_GROUP_CLASS} role="toolbar" aria-label="Canvas tools">
+          <div className={TOOLBAR_GROUP_CLASS} role="toolbar" aria-label={texts.canvasTools}>
             {(
               [
-                ['hand', Hand, 'Pan (H / Esc) — drag moves the canvas, click selects a board'],
-                ['select', MousePointer2, 'Select area (V) — drag a rectangle to select boards, Space + drag pans'],
+                ['hand', Hand, texts.toolPan],
+                ['select', MousePointer2, texts.toolSelectArea],
               ] as const
             ).map(([toolName, Icon, label]) => (
               <Tooltip key={toolName}>
@@ -715,28 +717,28 @@ const FlowCanvas = ({
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  aria-label="Present the section in view"
+                  aria-label={texts.presentSection}
                   onClick={presentCurrentSection}
                   className={TOOL_BUTTON_CLASS}
                 >
                   <Play className="size-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">Present this section (← / →)</TooltipContent>
+              <TooltipContent side="bottom">{texts.presentSectionTooltip}</TooltipContent>
             </Tooltip>
             <ZoomMenu onFitAll={fitAll} />
           </div>
         </Panel>
         <Panel position="bottom-left" className="pointer-events-none">
           <p className="surface-glass-strong rounded-xl px-3 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/5">
-            Drag to pan · Scroll or pinch to zoom · Click selects · Double-click opens · + / − / 0 · Shift+1 fits all
+            {texts.canvasHelp}
           </p>
         </Panel>
         {!isEverythingVisible && (
           <MiniMap
             pannable
             zoomable
-            ariaLabel="Canvas overview: click or drag to move"
+            ariaLabel={texts.canvasMiniMap}
             style={{ width: MINIMAP_WIDTH, height: minimapHeight }}
             nodeColor={node =>
               node.type === 'section'

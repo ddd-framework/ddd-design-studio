@@ -65,8 +65,8 @@ describe('deviceViewport', () => {
       height: 852,
       deviceKey: null,
     });
-    assert.equal(viewportLabel({ width: 393, height: 852, deviceKey: 'iphone-16' }, devices), 'iPhone 16 · 393 × 852');
-    assert.equal(viewportLabel({ width: 900, height: 852, deviceKey: null }, devices), 'Free width · 900 × 852');
+    assert.equal(viewportLabel({ width: 393, height: 852, deviceKey: 'iphone-16' }, devices, 'Free width'), 'iPhone 16 · 393 × 852');
+    assert.equal(viewportLabel({ width: 900, height: 852, deviceKey: null }, devices, 'Free width'), 'Free width · 900 × 852');
   });
 
   it('sizes a responsive board as its frames side by side, by viewport or by rendered page', () => {

@@ -31,7 +31,7 @@ export const BoardStatusChips = ({
   const texts = useDesignStudioTexts();
   const [patchStatus, { isLoading }] = api.useSetBoardStatusMutation();
   return (
-    <fieldset className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0" aria-label="Board status">
+    <fieldset className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0" aria-label={texts.boardStatusLabel}>
       {statuses.map(status => {
         const Icon = boardStatusDefinition(statusDefinitions, status)?.icon;
         const isActive = board.status === status;
@@ -51,7 +51,7 @@ export const BoardStatusChips = ({
                 }).unwrap();
                 onStatusChanged(status);
               } catch (error) {
-                notify.error(normalizeDddError(error, 'Request failed').message);
+                notify.error(normalizeDddError(error, texts.requestFailed).message);
               }
             }}
             className={cx(
@@ -68,8 +68,8 @@ export const BoardStatusChips = ({
         );
       })}
       {board.hasChangedSinceStatus && (
-        <span className="text-xs text-muted-foreground" title="The board file changed after this status was set">
-          changed since
+        <span className="text-xs text-muted-foreground" title={texts.statusChangedSinceTitle}>
+          {texts.statusChangedSince}
         </span>
       )}
       {board.hasDependenciesChangedSinceStatus && (

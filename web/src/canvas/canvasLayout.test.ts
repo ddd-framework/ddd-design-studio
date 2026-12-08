@@ -28,7 +28,8 @@ describe('computeCanvasLayout', () => {
       { id: 'empty', title: 'Empty', displayOrder: 2 },
       { id: 'b', title: 'B', displayOrder: 3 },
     ],
-    [...boards('a', 11, 2), ...boards('b', 3)]
+    [...boards('a', 11, 2), ...boards('b', 3)],
+    'Other boards'
   );
 
   it('skips sections without boards', () => {
@@ -59,7 +60,8 @@ describe('computeCanvasLayout', () => {
   it('packs the sections into a wide canvas', () => {
     const wide = computeCanvasLayout(
       ['p', 'q', 'r', 's', 't', 'u', 'v'].map((id, index) => ({ id, title: id, displayOrder: index })),
-      [7, 18, 23, 42, 31, 45, 19].flatMap((count, index) => boards(['p', 'q', 'r', 's', 't', 'u', 'v'][index], count))
+      [7, 18, 23, 42, 31, 45, 19].flatMap((count, index) => boards(['p', 'q', 'r', 's', 't', 'u', 'v'][index], count)),
+      'Other boards'
     );
     const fitZoom = Math.min(1172 / wide.bounds.width, 856 / wide.bounds.height);
     assert.ok(fitZoom >= 0.08, `fit zoom ${fitZoom}`);

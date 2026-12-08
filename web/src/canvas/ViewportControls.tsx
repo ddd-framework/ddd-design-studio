@@ -4,7 +4,7 @@ import { RotateCw, Smartphone } from 'lucide-react';
 import { useRef } from 'react';
 
 import type { DesignDevice } from '../api/types';
-import { useDesignStudio } from '../provider/DesignStudioProvider';
+import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { type DeviceViewport, rotateViewport, viewportLabel, viewportOfDevice } from './deviceViewport';
 
 /** Viewport controls of a responsive board (focus view, site view): device picker, rotation, width handle. */
@@ -28,11 +28,12 @@ export const ViewportToolbar = ({
   onViewportChange,
 }: ViewportToolbarProps) => {
   const { components } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const { Button } = components;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2 text-sm">
       <label className="flex items-center gap-2">
-        <span className="sr-only">Device</span>
+        <span className="sr-only">{texts.device}</span>
         <select
           className="h-8 rounded-lg border border-border bg-card px-2 text-sm"
           value={viewport.deviceKey ?? ''}
@@ -41,7 +42,7 @@ export const ViewportToolbar = ({
             if (device) onViewportChange(viewportOfDevice(device));
           }}
         >
-          {viewport.deviceKey === null && <option value="">Free width</option>}
+          {viewport.deviceKey === null && <option value="">{texts.freeWidth}</option>}
           {devices.map(device => (
             <option key={device.deviceKey ?? ''} value={device.deviceKey ?? ''}>
               {device.label} · {device.width} × {device.height}
@@ -52,23 +53,23 @@ export const ViewportToolbar = ({
       <Button
         variant="outline"
         size="sm"
-        aria-label="Rotate (landscape / portrait)"
+        aria-label={texts.rotateViewportLabel}
         onClick={() => onViewportChange(rotateViewport(viewport, devices))}
       >
-        <RotateCw /> Rotate
+        <RotateCw /> {texts.rotateViewport}
       </Button>
-      <span className="text-muted-foreground tabular-nums">{viewportLabel(viewport, devices)}</span>
+      <span className="text-muted-foreground tabular-nums">{viewportLabel(viewport, devices, texts.freeWidth)}</span>
       <Button
         variant={showsDeviceFrame ? 'default' : 'outline'}
         size="sm"
         aria-pressed={showsDeviceFrame}
         onClick={() => onShowsDeviceFrameChange(!showsDeviceFrame)}
       >
-        <Smartphone /> Device frame
+        <Smartphone /> {texts.deviceFrame}
       </Button>
       {hiddenPinCount > 0 && (
         <span className="ml-auto text-xs text-muted-foreground">
-          {hiddenPinCount} open pin(s) in other widths — pick their size in the comment list
+          {texts.hiddenPins(hiddenPinCount)}
         </span>
       )}
     </div>
@@ -84,11 +85,12 @@ export interface WidthDragHandleProps {
 
 /** The handle at the right edge of the viewport: dragging it sets a free width (page pixels). */
 export const WidthDragHandle = ({ scale, width, onWidthChange }: WidthDragHandleProps) => {
+  const texts = useDesignStudioTexts();
   const dragStartRef = useRef<{ clientX: number; width: number } | null>(null);
   return (
     <button
       type="button"
-      aria-label={`Viewport width ${width} px: drag to change`}
+      aria-label={texts.viewportWidthHandle(Math.round(width))}
       className="absolute top-1/2 -right-6 z-30 h-24 w-3 -translate-y-1/2 cursor-ew-resize touch-none rounded-full bg-foreground/40 hover:bg-foreground/70"
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId);

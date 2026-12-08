@@ -241,7 +241,7 @@ const SelectedBoardPanel = ({
       />
       <div className="flex gap-2">
         <Button variant="outline" className="flex-1" onClick={onOpen}>
-          <Maximize2 /> Open focus view
+          <Maximize2 /> {texts.openFocusView}
         </Button>
         {onCopyLink && (
           <Button variant="outline" onClick={onCopyLink} aria-label={`${texts.copyBoardLink}: ${board.code ?? ''}`}>
@@ -250,8 +250,8 @@ const SelectedBoardPanel = ({
         )}
       </div>
       {board.contentHash && (
-        <p className="text-xs text-muted-foreground" title={`Content hash of the board file: ${board.contentHash}`}>
-          Version <span className="font-mono">{shortContentHash(board.contentHash)}</span>
+        <p className="text-xs text-muted-foreground" title={texts.boardVersionTitle(board.contentHash)}>
+          {texts.boardVersion} <span className="font-mono">{shortContentHash(board.contentHash)}</span>
         </p>
       )}
       <BoardComments
@@ -266,7 +266,7 @@ const SelectedBoardPanel = ({
         writesAllowed={writesAllowed}
         showResolved={showResolved}
         onShowResolvedChange={setShowResolved}
-        pinHint="open the focus view to pin it to a spot"
+        pinHint={texts.pinHintSidePanel}
         onCopyThreadReference={onCopyThreadReference}
         themeReference={themeReference}
         themeHash={themeHash}
@@ -552,9 +552,10 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         ...boardCanvasSize(board, frameHeightMode),
         displayOrder: board.displayOrder ?? 0,
       })),
+      texts.otherBoards,
       canvasAspectRatio ?? undefined
     );
-  }, [sections, shownBoardList, canvasAspectRatio, frameHeightMode]);
+  }, [sections, shownBoardList, canvasAspectRatio, frameHeightMode, texts.otherBoards]);
   const devices = useMemo(() => canvas?.devices?.elements ?? [], [canvas?.devices]);
   const hasResponsiveBoards = useMemo(() => shownBoardList.some(board => isResponsiveBoard(board)), [shownBoardList]);
 
@@ -634,10 +635,10 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const themeOptions = useMemo(
     () => [
       // without a reference theme the default look is the boards as authored
-      ...(referenceThemeId === null ? [{ value: '', label: 'As authored' }] : []),
-      ...themes.map(theme => ({ value: theme.themeId ?? '', label: theme.label || theme.themeId || 'Theme' })),
+      ...(referenceThemeId === null ? [{ value: '', label: texts.themeAsAuthored }] : []),
+      ...themes.map(theme => ({ value: theme.themeId ?? '', label: theme.label || theme.themeId || texts.theme })),
     ],
-    [themes, referenceThemeId]
+    [themes, referenceThemeId, texts]
   );
   const shownThemeLabel = themes.find(theme => theme.themeId === shownLook?.themeId)?.label ?? texts.thumbnailsFallbackThemeLabel;
 
@@ -1342,8 +1343,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           {canvasName}
         </h1>
         <p className="text-xs leading-tight text-muted-foreground">
-          {boards.length} boards · {layout.sections.length} sections
-          {matchingBoardIds !== null ? ` · ${matchingBoardIds.size} matching` : ''}
+          {texts.canvasCounts(boards.length, layout.sections.length, matchingBoardIds?.size ?? null)}
         </p>
       </div>
       <SearchField
@@ -1351,13 +1351,13 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         value={search}
         onChange={setSearch}
         clearable
-        placeholder="Search boards…"
-        aria-label="Search boards"
+        placeholder={texts.searchBoardsPlaceholder}
+        aria-label={texts.searchBoards}
         className="w-44"
       />
       <Popover>
         <PopoverTrigger asChild>
-          <button type="button" className={cx(TOOL_BUTTON_CLASS, activeFilterCount > 0 && 'text-brand-emphasis')} aria-label="Filters">
+          <button type="button" className={cx(TOOL_BUTTON_CLASS, activeFilterCount > 0 && 'text-brand-emphasis')} aria-label={texts.filtersButton(activeFilterCount)}>
             <ListFilter className="size-4" />
             {activeFilterCount > 0 && (
               <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
@@ -1368,27 +1368,27 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[22rem] space-y-4 p-4">
           <div className="space-y-1.5">
-            <p className="text-[12.5px] font-bold text-muted-foreground">Section</p>
+            <p className="text-[12.5px] font-bold text-muted-foreground">{texts.filterSection}</p>
             <Combobox
               size="sm"
-              options={[{ value: '', label: 'All sections' }, ...sectionOptions]}
+              options={[{ value: '', label: texts.allSections }, ...sectionOptions]}
               value={sectionFilter}
               onChange={setSectionFilter}
-              placeholder="All sections"
-              searchPlaceholder="Search sections…"
-              aria-label="Section"
+              placeholder={texts.allSections}
+              searchPlaceholder={texts.searchSectionsPlaceholder}
+              aria-label={texts.filterSection}
               className="w-full"
             />
           </div>
           <div className="space-y-1.5">
-            <p className="text-[12.5px] font-bold text-muted-foreground">Status</p>
+            <p className="text-[12.5px] font-bold text-muted-foreground">{texts.filterStatus}</p>
             <QuickFilterPills
               options={statusFilterOptions}
               value={statusFilter}
               onChange={setStatusFilter}
-              allLabel="All"
+              allLabel={texts.filterAll}
               size="sm"
-              aria-label="Board status"
+              aria-label={texts.boardStatusLabel}
             />
           </div>
           {activeFilterCount > 0 && (
@@ -1400,7 +1400,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
                 setStatusFilter('');
               }}
             >
-              Clear filters
+              {texts.clearFilters}
             </Button>
           )}
         </PopoverContent>
@@ -1436,16 +1436,14 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
               type="button"
               className={TOOL_BUTTON_CLASS}
               aria-pressed={frameHeightMode === 'page'}
-              aria-label={frameHeightMode === 'page' ? 'Device frames: whole page' : 'Device frames: one screen'}
+              aria-label={texts.frameHeightModeLabel(frameHeightMode === 'page')}
               onClick={() => setFrameHeightMode(mode => (mode === 'page' ? 'viewport' : 'page'))}
             >
               {frameHeightMode === 'page' ? <FoldVertical className="size-4" /> : <UnfoldVertical className="size-4" />}
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            {frameHeightMode === 'page'
-              ? 'Responsive boards: whole page — show one screen per device'
-              : 'Responsive boards: one screen — show the whole page per device'}
+            {texts.frameHeightModeTooltip(frameHeightMode === 'page')}
           </TooltipContent>
         </Tooltip>
       )}
@@ -1471,7 +1469,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
               type="button"
               className={TOOL_BUTTON_CLASS}
               disabled={selectedBoardIds.size === 0}
-              aria-label={`Copy reference of ${selectedBoardIds.size} selected board(s) for an agent (C)`}
+              aria-label={texts.copySelectedReferences(selectedBoardIds.size)}
               onClick={copySelectedReferences}
             >
               <ClipboardCopy className="size-4" />
@@ -1484,7 +1482,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           </span>
         </TooltipTrigger>
         <TooltipContent side="bottom">
-          {selectedBoardIds.size === 0 ? 'Select boards to copy their reference' : 'Copy reference for an agent (C)'}
+          {selectedBoardIds.size === 0 ? texts.copyReferencesNoSelection : texts.copyReferencesShortcut}
         </TooltipContent>
       </Tooltip>
       {hasThemes && themes.length > 0 && (
@@ -1495,9 +1493,9 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           value={themeId ?? ''}
           onChange={value => setCanvasStateValue('theme', value === (referenceThemeId ?? '') ? '' : value)}
           isLoading={isLoadingThemes}
-          placeholder="Theme"
-          searchPlaceholder="Search themes…"
-          aria-label="Theme"
+          placeholder={texts.theme}
+          searchPlaceholder={texts.searchThemesPlaceholder}
+          aria-label={texts.theme}
           className="w-44"
         />
       )}
@@ -1568,7 +1566,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
                 type="button"
                 className={TOOL_BUTTON_CLASS}
                 disabled={!supportsDark}
-                aria-label={effectiveMode === 'dark' ? 'Light theme' : 'Dark theme'}
+                aria-label={texts.toggleDarkMode(effectiveMode === 'dark')}
                 aria-pressed={effectiveMode === 'dark'}
                 onClick={() => {
                   const nextMode: ThemeMode = effectiveMode === 'dark' ? 'light' : 'dark';
@@ -1580,7 +1578,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
             </span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            {supportsDark ? (effectiveMode === 'dark' ? 'Light theme' : 'Dark theme') : texts.themeWithoutDarkMode}
+            {supportsDark ? texts.toggleDarkMode(effectiveMode === 'dark') : texts.themeWithoutDarkMode}
           </TooltipContent>
         </Tooltip>
       )}
@@ -1589,7 +1587,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           <button
             type="button"
             className={cx(TOOL_BUTTON_CLASS, isCommentsPanelOpen && 'bg-brand-light text-brand-emphasis')}
-            aria-label={isCommentsPanelOpen ? 'Hide comments' : 'Show comments'}
+            aria-label={texts.toggleComments(isCommentsPanelOpen)}
             aria-pressed={isCommentsPanelOpen}
             onClick={toggleCommentsPanel}
           >
@@ -1601,21 +1599,21 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
             )}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{isCommentsPanelOpen ? 'Hide comments' : 'Show comments'}</TooltipContent>
+        <TooltipContent side="bottom">{texts.toggleComments(isCommentsPanelOpen)}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             type="button"
             className={cx(TOOL_BUTTON_CLASS, isFullscreen && 'bg-brand-light text-brand-emphasis')}
-            aria-label={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+            aria-label={texts.toggleFullscreen(isFullscreen)}
             aria-pressed={isFullscreen}
             onClick={() => setIsFullscreen(value => !value)}
           >
             {isFullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}</TooltipContent>
+        <TooltipContent side="bottom">{texts.toggleFullscreen(isFullscreen)}</TooltipContent>
       </Tooltip>
     </>
   );
@@ -1638,8 +1636,8 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         <div className="p-6">
           <StatusCallout
             tone="destructive"
-            title="The canvas could not be loaded"
-            description={normalizeDddError(error, 'Request failed').message}
+            title={texts.canvasLoadFailed}
+            description={normalizeDddError(error, texts.requestFailed).message}
           />
         </div>
       )}
@@ -1700,13 +1698,13 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
               ) : (
                 <div className="space-y-4">
                   <div>
-                    <h2 className="text-title-card font-semibold">Open comments</h2>
+                    <h2 className="text-title-card font-semibold">{texts.openComments}</h2>
                     <p className="text-sm text-muted-foreground">
-                      Click a board to see its status and comments, double-click to open it large.
+                      {texts.openCommentsHint}
                     </p>
                   </div>
                   {boardsWithOpenThreads.length === 0 && (
-                    <p className="text-sm text-muted-foreground">No open comments on this canvas.</p>
+                    <p className="text-sm text-muted-foreground">{texts.noOpenCanvasComments}</p>
                   )}
                   <ul className="space-y-1">
                     {boardsWithOpenThreads.map(nodeId => (

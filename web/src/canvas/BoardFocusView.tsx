@@ -307,7 +307,7 @@ export const BoardFocusView = ({
                 {breadcrumb}
                 <DialogTitle className="truncate text-lg font-semibold">{board.title}</DialogTitle>
                 <DialogDescription className="truncate text-xs">
-                  {presentLabel ? 'Present · ' : ''}
+                  {presentLabel ? `${texts.presentMode} · ` : ''}
                   {sectionTitle ? `${sectionTitle} · ` : ''}
                   {board.boardKey} · {shortContentHash(board.contentHash)} · {position.index} / {position.count}
                 </DialogDescription>
@@ -333,13 +333,13 @@ export const BoardFocusView = ({
                 />
               )}
               <div className="flex items-center gap-1">
-                <Button variant="outline" size="icon" aria-label="Previous board (←)" onClick={onPrevious}>
+                <Button variant="outline" size="icon" aria-label={texts.previousBoard} onClick={onPrevious}>
                   <ChevronLeft />
                 </Button>
-                <Button variant="outline" size="icon" aria-label="Next board (→)" onClick={onNext}>
+                <Button variant="outline" size="icon" aria-label={texts.nextBoard} onClick={onNext}>
                   <ChevronRight />
                 </Button>
-                <Button variant="ghost" size="icon" aria-label="Close focus view" onClick={onClose}>
+                <Button variant="ghost" size="icon" aria-label={texts.closeFocusView} onClick={onClose}>
                   <X />
                 </Button>
               </div>
@@ -395,7 +395,7 @@ export const BoardFocusView = ({
                           key={htmlUrl}
                           ref={frameRef}
                           src={htmlUrl}
-                          title={board.title ?? board.boardKey ?? 'Board'}
+                          title={board.title ?? board.boardKey ?? texts.boardFrameTitle}
                           sandbox={isResponsive ? 'allow-scripts' : boardSandbox(board)}
                           referrerPolicy="no-referrer"
                           width={width}
@@ -406,7 +406,7 @@ export const BoardFocusView = ({
                       {isPlacingPin && (
                         <button
                           type="button"
-                          aria-label="Place the pin here"
+                          aria-label={texts.placePinHere}
                           className="absolute inset-0 z-10 cursor-crosshair bg-brand/10"
                           onClick={placePin}
                         />
@@ -414,7 +414,7 @@ export const BoardFocusView = ({
                       {isMarkingRegion && (
                         <button
                           type="button"
-                          aria-label="Drag a rectangle to mark a region of the board"
+                          aria-label={texts.markRegionArea}
                           className="absolute inset-0 z-10 cursor-crosshair touch-none bg-brand/5"
                           onPointerDown={startRegion}
                           onPointerMove={moveRegion}
@@ -440,7 +440,7 @@ export const BoardFocusView = ({
                         <button
                           key={String(thread.root.id)}
                           type="button"
-                          aria-label={`Comment ${thread.pinNumber}`}
+                          aria-label={texts.pinLabel(thread.pinNumber ?? 0)}
                           onMouseEnter={() => setHighlightedCommentId(Number(thread.root.id))}
                           onClick={() => setHighlightedCommentId(Number(thread.root.id))}
                           className={cx(
@@ -477,7 +477,7 @@ export const BoardFocusView = ({
               </div>
               <aside className="flex min-h-0 w-full flex-col border-t border-border lg:w-[400px] lg:border-t-0 lg:border-l">
                 <div className="space-y-2 border-b border-border px-5 py-4">
-                  <p className="text-sm font-semibold">Reference for an agent</p>
+                  <p className="text-sm font-semibold">{texts.referenceForAgent}</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant={isMarkingRegion ? 'default' : 'outline'}
@@ -485,21 +485,25 @@ export const BoardFocusView = ({
                       aria-pressed={isMarkingRegion}
                       onClick={() => setIsMarkingRegion(marking => !marking)}
                     >
-                      <SquareDashedMousePointer /> {isMarkingRegion ? 'Drag on the board…' : 'Mark region'}
+                      <SquareDashedMousePointer /> {isMarkingRegion ? texts.markingRegion : texts.markRegion}
                     </Button>
                     {region && (
                       <Button variant="ghost" size="sm" onClick={() => setRegion(null)}>
-                        Clear region
+                        {texts.clearRegion}
                       </Button>
                     )}
                     <Button variant="outline" size="sm" className="ml-auto" onClick={copyReference}>
-                      <ClipboardCopy /> Copy reference
+                      <ClipboardCopy /> {texts.copyReference}
                     </Button>
                   </div>
                   {region && (
                     <p className="text-xs text-muted-foreground tabular-nums">
-                      Region {Math.round(region.x)},{Math.round(region.y)} · {Math.round(region.width)} ×{' '}
-                      {Math.round(region.height)} px
+                      {texts.regionSize(
+                        Math.round(region.x),
+                        Math.round(region.y),
+                        Math.round(region.width),
+                        Math.round(region.height)
+                      )}
                     </p>
                   )}
                   <Textarea
@@ -507,7 +511,7 @@ export const BoardFocusView = ({
                     onChange={event => setReferenceNote(event.target.value)}
                     placeholder={texts.referenceNotePlaceholder}
                     rows={2}
-                    aria-label="Note for the reference"
+                    aria-label={texts.referenceNote}
                   />
                 </div>
                 <div className="flex items-center gap-2 px-5 pt-4">
@@ -518,10 +522,10 @@ export const BoardFocusView = ({
                     aria-pressed={isPlacingPin}
                     onClick={() => setIsPlacingPin(placing => !placing)}
                   >
-                    <MapPinPlus /> {isPlacingPin ? 'Click on the board…' : 'Add pin'}
+                    <MapPinPlus /> {isPlacingPin ? texts.placingPinOnBoard : texts.addPin}
                   </Button>
                   <span className="text-xs text-muted-foreground">
-                    {threads.filter(thread => !thread.root.isResolved).length} open
+                    {texts.openThreadCount(threads.filter(thread => !thread.root.isResolved).length)}
                   </span>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
@@ -537,7 +541,7 @@ export const BoardFocusView = ({
                     writesAllowed={writesAllowed}
                     showResolved={showResolved}
                     onShowResolvedChange={setShowResolved}
-                    pinHint="“Add pin” marks a spot on the board"
+                    pinHint={texts.pinHintFocusView}
                     onCopyThreadReference={onCopyThreadReference}
                     onSelectViewport={isResponsive ? onViewportChange : undefined}
                     themeReference={themeReference}

@@ -116,6 +116,12 @@ hooks, router, UI primitives, session, storage, optional `texts`) for `DesignStu
 separate entry `@mgamadeus/ddd-design-studio/canvas`: load it client-only and lazily. Full contract and a wiring
 example: `web/README.md` of the module repository (the README of the npm package).
 
+Texts: every text a user reads in the package (start page, project page, canvas, side panel, comments, focus view,
+site view, reviews, menus, toasts, accessible names, placeholders, tooltips) is an entry of `DesignStudioTexts` with an
+English default in `web/src/provider/texts.ts`; a host translates through `environment.texts`; plurals and parameters
+are functions (0.16.2). A new visible text gets an entry there, its row in `web/README.md` › "Texts" and a CHANGELOG
+line; `web/src/provider/textLiterals.test.ts` fails on an English literal in a component (allowlist with a reason).
+
 Menus and copy keys (0.15.0): a board (right click on its frame or title row, "…" in its header, Shift+F10), a
 selection of boards, a start-page item and a comment thread each have one menu (head line, lucide icons, the key on the
 right, greyed-out entries with the reason), and Cmd/Ctrl+C / +Shift+C / +Alt+C copy the link, design reference and

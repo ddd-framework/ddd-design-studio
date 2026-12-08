@@ -1,5 +1,83 @@
 # Changelog
 
+## Unreleased
+
+**Every visible text of the web UI is translatable (patch, npm only; nothing to change for a host, 114 optional text
+keys).**
+
+- **Fixed (npm): the canvas, its side panel, the comments, the focus view, the site view and the reviews screen showed
+  fixed English texts a host could not translate.** Every text a user reads there (labels, buttons, empty and error
+  states, toasts, placeholders, tooltips, accessible names) now comes from `DesignStudioTexts`; today's English is the
+  default, so nothing changes without `environment.texts`. Counts are plural-aware functions (`canvasCounts`,
+  `hiddenPins`, `copySelectedReferences`, `zoomToSection`, `showResolvedThreads`), toggles take their state
+  (`toggleComments(isOpen)`, `toggleDecision(isDecision)`, …). The section of boards without a section was titled in
+  German (`Weitere Boards`); its default is now `Other boards` (`otherBoards`).
+- **Fixed (npm): the comments button of the site view had no accessible name;** it takes `toggleComments(isOpen)`.
+- **Changed (npm): `DesignStudioReviewsScreen`** takes its title, description and empty state from the texts
+  (`reviewsTitle`, `reviewsDescription`, `reviewsEmptyTitle`, `reviewsEmptyDescription`); its `description` and
+  `emptyDescription` props still win.
+- **Added (npm): a guard test** (`web/src/provider/textLiterals.test.ts`) fails on an English literal in JSX text, in a
+  prop users read, in a toast or in an error fallback outside `texts.ts`; allowlist: `HTML` (file format name).
+- **New text keys (npm)**, `web/README.md` › "Texts" › "New in 0.16.2" (key, default):
+  - Side panel of the canvas: `openFocusView` `Open focus view`; `boardVersion` `Version`;
+    `boardVersionTitle(contentHash)` `Content hash of the board file: 3f9c2a1…`; `pinHintSidePanel` `open the focus view
+    to pin it to a spot`; `statusChangedSince` `changed since`; `statusChangedSinceTitle` `The board file changed after
+    this status was set`; `boardStatusLabel` `Board status`; `openComments` `Open comments`; `openCommentsHint` `Click a
+    board to see its status and comments, double-click to open it large.`; `noOpenCanvasComments` `No open comments on
+    this canvas.`; `canvasLoadFailed` `The canvas could not be loaded`; `otherBoards` `Other boards`.
+  - Comments and threads: `newBoardComment` `New comment on the board`; `commentAtPin` `Comment at the placed pin`;
+    `commentPlaceholder(pinHint)` `Comment… (<pinHint>)`; `commentAtPinPlaceholder` `What should change here?`;
+    `decision` `Decision`; `removePin` `Remove pin`; `addComment` `Comment`; `showResolvedThreads(count)` `Show 2
+    resolved`; `noOpenBoardComments` `No open comments on this board.`; `commentAuthorAgent` `Agent`;
+    `commentAuthorUnknown` `Unknown`; `deleteComment` `Delete comment`; `threadLabel(pinNumber)` `Comment thread 2` /
+    `Comment thread`; `threadOnBoard` `Board`; `threadViewportTitle` `Pinned in this viewport: show the board in it`;
+    `threadResolved(resolvedByName)` `Resolved by Jane Doe` / `Resolved`; `threadBoardChangedSince` `Board changed
+    since`; `threadBoardChangedSinceTitle` `The board file is another version than the one this thread was written on`;
+    `threadExpiresSoon` `Expires soon`; `threadExpiresSoonTitle` `Idle threads are deleted; “Keep” or any reply
+    postpones that`; `replyPlaceholder` `Reply…`; `reply` `Reply`; `toggleDecision(isDecision)` `Decision` / `Not a
+    decision`; `copyThreadForAgent` `Copy for agent`; `keepThread` `Keep`; `reopenThread` `Reopen`; `resolveThread`
+    `Resolve`.
+  - Focus view: `presentMode` `Present`; `previousBoard` `Previous board (←)`; `nextBoard` `Next board (→)`;
+    `closeFocusView` `Close focus view`; `boardFrameTitle` `Board`; `placePinHere` `Place the pin here`;
+    `markRegionArea` `Drag a rectangle to mark a region of the board`; `pinLabel(pinNumber)` `Comment 2`;
+    `referenceForAgent` `Reference for an agent`; `markRegion` `Mark region`; `markingRegion` `Drag on the board…`;
+    `clearRegion` `Clear region`; `copyReference` `Copy reference`; `regionSize(x, y, width, height)` `Region 120,340 ·
+    600 × 200 px`; `referenceNote` `Note for the reference`; `pinHintFocusView` `“Add pin” marks a spot on the board`;
+    `addPin` `Add pin`; `placingPinOnBoard` `Click on the board…`.
+  - Board on the canvas: `copyBoardReferenceFor(title)` `Copy reference of <title> for an agent`;
+    `copyBoardReferenceShortcut` `Copy reference (C)`; `openBoardLarge(title)` `Open <title> large`; `expandBoard`
+    `Expand`; `downloadBoard(title)` `Download <title>`; `download` `Download`; `downloadPng(isFullSize)` `PNG` / `PNG
+    (thumbnail)`; `boardCutHeight(height)` `2400 px — full length in the focus view`; `selectBoard(title)` `<title>:
+    select (double-click or Shift+Enter opens it)`; `exportSvgFailed` `Export failed`.
+  - Canvas toolbar, help, zoom, filters: `canvasCounts(boardCount, sectionCount, matchingCount)` `1 board · 1 section` /
+    `12 boards · 3 sections` / `12 boards · 3 sections · 2 matching`; `searchBoardsPlaceholder` `Search boards…`;
+    `searchBoards` `Search boards`; `filterSection` `Section`; `allSections` `All sections`; `searchSectionsPlaceholder`
+    `Search sections…`; `canvasHelp` `Drag to pan · Scroll or pinch to zoom · Click selects · Double-click opens · + / −
+    / 0 · Shift+1 fits all`; `canvasMiniMap` `Canvas overview: click or drag to move`; `canvasTools` `Canvas tools`;
+    `toolPan` `Pan (H / Esc) — drag moves the canvas, click selects a board`; `toolSelectArea` `Select area (V) — drag a
+    rectangle to select boards, Space + drag pans`; `presentSection` `Present the section in view`;
+    `presentSectionTooltip` `Present this section (← / →)`; `zoomLevel(percent)` `Zoom 50 %`; `zoomIn` `Zoom in`;
+    `zoomOut` `Zoom out`; `fitAll` `Fit all`; `zoomToSection(title, boardCount)` `<title>: 4 boards — zoom in`;
+    `frameHeightModeLabel(isWholePage)` `Device frames: whole page` / `Device frames: one screen`;
+    `frameHeightModeTooltip(isWholePage)` `Responsive boards: whole page — show one screen per device` / `Responsive
+    boards: one screen — show the whole page per device`; `copySelectedReferences(count)` `Copy reference of 1 selected
+    board for an agent (C)` / `Copy reference of 3 selected boards for an agent (C)`; `copyReferencesNoSelection`
+    `Select boards to copy their reference`; `copyReferencesShortcut` `Copy reference for an agent (C)`; `theme`
+    `Theme`; `themeAsAuthored` `As authored`; `searchThemesPlaceholder` `Search themes…`; `toggleDarkMode(isDark)` `Dark
+    theme` / `Light theme`; `toggleComments(isOpen)` `Show comments` / `Hide comments`; `toggleFullscreen(isFullscreen)`
+    `Fullscreen (F)` / `Exit fullscreen (F)`.
+  - Viewport controls: `device` `Device`; `freeWidth` `Free width`; `rotateViewport` `Rotate`; `rotateViewportLabel`
+    `Rotate (landscape / portrait)`; `deviceFrame` `Device frame`; `hiddenPins(count)` `1 open pin in another width —
+    pick its size in the comment list` / `2 open pins in other widths — pick their size in the comment list`;
+    `viewportWidthHandle(width)` `Viewport width 900 px: drag to change`.
+  - Site view: `siteLoadFailed` `The site could not be loaded`; `siteNoPagesTitle` `This canvas has no pages`;
+    `siteNoPagesDescription` `A board becomes a page with "route": "/path" in canvas.json or <meta name="design-route"
+    content="/path"> in its file.`; `sitePage` `Page`; `placingPinOnPage` `Click on the page…`; `pinHintSitePage` `“Add
+    pin” marks a spot on the page`; `closeComments` `Close comments`.
+  - Reviews screen: `reviewsTitle` `Reviews`; `reviewsDescription` `Reviews with scores, linked to the boards.`;
+    `reviewsEmptyTitle` `No reviews imported yet`; `reviewsEmptyDescription` `Review documents (scores, findings linked
+    to boards, verified / adopted / rejected) come with a later step of the design studio.`.
+
 ## 0.16.1
 
 **Fixes of the board menu keys and the status names (patch, npm only; nothing to change for a host, one optional text
@@ -613,16 +691,27 @@ public route and a new renderer job field; everything additive).**
 - **What an overriding application must change.** PHP refuses a child method whose declaration does not match the
   parent's at class load, also when the parent only gained an optional trailing parameter. An application that
   overrides one of these methods must declare the new parameters (and pass them on):
-  - `DesignSystemDeliveryService::computeDependenciesHash(?string $assetsHash, DesignSystemState $designSystemState, ?DesignSystemFiles $componentFiles = null)`
-  - `DesignSystemDeliveryService::findDesignSystemStateForBoardState(…, ?string $currentAssetsHash, ?DesignSystemFiles $currentComponentFiles = null)`
-  - `DesignSystemDeliveryService::findAssetsHashForBoardState(?string $dependenciesHash, ?string $currentAssetsHash, DesignSystemState $currentDesignSystemState, ?DesignSystemFiles $currentComponentFiles = null)`
-  - `DesignSystemDeliveryService::buildDesignSystemStyleForBrowser(DesignSystemState $designSystemState, string $designSystemBasePath, string $tokenQuery, string $componentStyles = '')`
-  - `DesignSystemDeliveryService::buildDesignSystemStyleForDocument(DesignSystemDefinition $designSystemDefinition, DesignSystemState $designSystemState, string $componentStyles = '')`
-  - `DesignSystemDeliveryService::applyDesignSystemToDocument(string $html, DesignCanvasDefinition $canvasDefinition, ?string $themeStyle = null, string $runtimeDelivery = DesignRuntimeService::DELIVERY_INLINE)` (delegates to the new `buildDocument()`)
-  - `DesignSystemDeliveryService::createStateReference(?string $assetsHash, DesignSystemState $designSystemState, ?DesignSystemFiles $componentFiles = null)` (protected; also sets `componentLimits`)
-  - `DesignStudioFilesService::createKeptDesignSystemFile(mixed $filePath, mixed $contentHash, bool $mayBeComponentFile = false)` (protected)
-  - `DesignStudioBoardExportsService::addExportContentSecurityPolicy(string $html, array $scriptHashSources = [])` (static)
-  - `DesignStudioContentControllerTrait::getBoardHtmlContentSecurityPolicyDirectives(…, ?string $designSystemFilesSource = null, ?string $runtimeFilesSource = null, array $runtimeScriptHashSources = [])` (protected)
+  - `DesignSystemDeliveryService::computeDependenciesHash(?string $assetsHash, DesignSystemState $designSystemState,
+    ?DesignSystemFiles $componentFiles = null)`
+  - `DesignSystemDeliveryService::findDesignSystemStateForBoardState(…, ?string $currentAssetsHash, ?DesignSystemFiles
+    $currentComponentFiles = null)`
+  - `DesignSystemDeliveryService::findAssetsHashForBoardState(?string $dependenciesHash, ?string $currentAssetsHash,
+    DesignSystemState $currentDesignSystemState, ?DesignSystemFiles $currentComponentFiles = null)`
+  - `DesignSystemDeliveryService::buildDesignSystemStyleForBrowser(DesignSystemState $designSystemState, string
+    $designSystemBasePath, string $tokenQuery, string $componentStyles = '')`
+  - `DesignSystemDeliveryService::buildDesignSystemStyleForDocument(DesignSystemDefinition $designSystemDefinition,
+    DesignSystemState $designSystemState, string $componentStyles = '')`
+  - `DesignSystemDeliveryService::applyDesignSystemToDocument(string $html, DesignCanvasDefinition $canvasDefinition,
+    ?string $themeStyle = null, string $runtimeDelivery = DesignRuntimeService::DELIVERY_INLINE)` (delegates to the new
+    `buildDocument()`)
+  - `DesignSystemDeliveryService::createStateReference(?string $assetsHash, DesignSystemState $designSystemState,
+    ?DesignSystemFiles $componentFiles = null)` (protected; also sets `componentLimits`)
+  - `DesignStudioFilesService::createKeptDesignSystemFile(mixed $filePath, mixed $contentHash, bool $mayBeComponentFile
+    = false)` (protected)
+  - `DesignStudioBoardExportsService::addExportContentSecurityPolicy(string $html, array $scriptHashSources = [])`
+    (static)
+  - `DesignStudioContentControllerTrait::getBoardHtmlContentSecurityPolicyDirectives(…, ?string $designSystemFilesSource
+    = null, ?string $runtimeFilesSource = null, array $runtimeScriptHashSources = [])` (protected)
   - `DesignStudioThumbnailRenderRequestsService::startRender()` now returns `?DesignBoardRenderedThumbnails` (was
     `?ArgusDesignBoardRenderedThumbnails`): an override may keep the narrower Argus return type only if it never
     returns a runtime board's result; code that calls `parent::startRender()` gets a plain `DesignBoardRenderedThumbnails`

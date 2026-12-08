@@ -142,6 +142,8 @@ const packShelves = (grids: SectionGrid[], maxShelfWidth: number): { positions: 
 export const computeCanvasLayout = (
   sections: readonly LayoutSectionInput[],
   boards: readonly LayoutBoardInput[],
+  /** Title of the section that holds the boards without a (known) section (the text `otherBoards`). */
+  unsectionedTitle: string,
   targetAspectRatio: number = TARGET_ASPECT_RATIO
 ): CanvasLayout => {
   const boardsBySectionId = new Map<string, LayoutBoardInput[]>();
@@ -155,7 +157,7 @@ export const computeCanvasLayout = (
     (first, second) => first.displayOrder - second.displayOrder
   );
   if (boardsBySectionId.has(UNSECTIONED_ID)) {
-    orderedSections.push({ id: UNSECTIONED_ID, title: 'Weitere Boards', displayOrder: Number.MAX_SAFE_INTEGER });
+    orderedSections.push({ id: UNSECTIONED_ID, title: unsectionedTitle, displayOrder: Number.MAX_SAFE_INTEGER });
   }
   const sectionsWithBoards = orderedSections
     .map(section => ({

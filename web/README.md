@@ -286,7 +286,129 @@ here too:
 | `keyCtrl`, `keyShift`, `keyAlt`, `keyEnter` | `Ctrl`, `Shift`, `Alt`, `Enter` (shortcuts outside Apple platforms: `Strg+Umschalt+C`; a Mac shows ⌘ ⇧ ⌥ ↵) |
 | `breadcrumbLabel`, `breadcrumbStudio`, `breadcrumbMore` | `Breadcrumb` (the `nav`'s name), `Design Studio` (the first level), `Show the levels in between` (the "…" of a narrow breadcrumb) |
 
-The other texts of the canvas and the focus view are fixed English strings.
+Since 0.16.2 every other visible text of the canvas, its side panel, the comments, the focus view, the site view and
+the reviews screen comes from here too (accessible names, placeholders and tooltips included). A test
+(`src/provider/textLiterals.test.ts`) scans the components and fails on an English literal in JSX text, in a prop users
+read (`placeholder`, `title`, `aria-label`, `alt`, `label`, `description`, `…Label`, `…Placeholder`, `…Hint`, …), in a
+toast or in an error fallback; its allowlist names the few literals that are no language (`HTML` as a file format).
+Product names, board codes, hashes, units and numbers stay as they are. New in 0.16.2:
+
+| Entry | Default |
+|---|---|
+| `openFocusView` | `Open focus view` |
+| `boardVersion` | `Version` (side panel, before the short content hash) |
+| `boardVersionTitle(contentHash)` | `Content hash of the board file: 3f9c2a1…` |
+| `pinHintSidePanel` | `open the focus view to pin it to a spot` (side panel, inside `commentPlaceholder`) |
+| `statusChangedSince` | `changed since` (next to the status chips) |
+| `statusChangedSinceTitle` | `The board file changed after this status was set` |
+| `boardStatusLabel` | `Board status` |
+| `openComments` | `Open comments` |
+| `openCommentsHint` | `Click a board to see its status and comments, double-click to open it large.` |
+| `noOpenCanvasComments` | `No open comments on this canvas.` |
+| `canvasLoadFailed` | `The canvas could not be loaded` |
+| `otherBoards` | `Other boards` (the section of the boards without a section; before 0.16.2 the fixed German `Weitere Boards`) |
+| `newBoardComment` | `New comment on the board` |
+| `commentAtPin` | `Comment at the placed pin` |
+| `commentPlaceholder(pinHint)` | `Comment… (<pinHint>)` |
+| `commentAtPinPlaceholder` | `What should change here?` |
+| `decision` | `Decision` |
+| `removePin` | `Remove pin` |
+| `addComment` | `Comment` |
+| `showResolvedThreads(count)` | `Show 2 resolved` |
+| `noOpenBoardComments` | `No open comments on this board.` |
+| `commentAuthorAgent` | `Agent` |
+| `commentAuthorUnknown` | `Unknown` |
+| `deleteComment` | `Delete comment` |
+| `threadLabel(pinNumber)` | `Comment thread 2` / `Comment thread` |
+| `threadOnBoard` | `Board` |
+| `threadViewportTitle` | `Pinned in this viewport: show the board in it` |
+| `threadResolved(resolvedByName)` | `Resolved by Jane Doe` / `Resolved` |
+| `threadBoardChangedSince` | `Board changed since` |
+| `threadBoardChangedSinceTitle` | `The board file is another version than the one this thread was written on` |
+| `threadExpiresSoon` | `Expires soon` |
+| `threadExpiresSoonTitle` | `Idle threads are deleted; “Keep” or any reply postpones that` |
+| `replyPlaceholder` | `Reply…` |
+| `reply` | `Reply` |
+| `toggleDecision(isDecision)` | `Decision` / `Not a decision` |
+| `copyThreadForAgent` | `Copy for agent` |
+| `keepThread` | `Keep` |
+| `reopenThread` | `Reopen` |
+| `resolveThread` | `Resolve` |
+| `presentMode` | `Present` (focus view, first item under the title while presenting) |
+| `previousBoard` | `Previous board (←)` |
+| `nextBoard` | `Next board (→)` |
+| `closeFocusView` | `Close focus view` |
+| `boardFrameTitle` | `Board` |
+| `placePinHere` | `Place the pin here` |
+| `markRegionArea` | `Drag a rectangle to mark a region of the board` |
+| `pinLabel(pinNumber)` | `Comment 2` |
+| `referenceForAgent` | `Reference for an agent` |
+| `markRegion` | `Mark region` |
+| `markingRegion` | `Drag on the board…` |
+| `clearRegion` | `Clear region` |
+| `copyReference` | `Copy reference` |
+| `regionSize(x, y, width, height)` | `Region 120,340 · 600 × 200 px` |
+| `referenceNote` | `Note for the reference` |
+| `pinHintFocusView` | `“Add pin” marks a spot on the board` (focus view, inside `commentPlaceholder`) |
+| `addPin` | `Add pin` |
+| `placingPinOnBoard` | `Click on the board…` |
+| `copyBoardReferenceFor(title)` | `Copy reference of <title> for an agent` |
+| `copyBoardReferenceShortcut` | `Copy reference (C)` |
+| `openBoardLarge(title)` | `Open <title> large` |
+| `expandBoard` | `Expand` |
+| `downloadBoard(title)` | `Download <title>` |
+| `download` | `Download` |
+| `downloadPng(isFullSize)` | `PNG` / `PNG (thumbnail)` |
+| `boardCutHeight(height)` | `2400 px — full length in the focus view` (after `↓` at the foot of a cut board) |
+| `selectBoard(title)` | `<title>: select (double-click or Shift+Enter opens it)` |
+| `exportSvgFailed` | `Export failed` |
+| `canvasCounts(boardCount, sectionCount, matchingCount)` | `1 board · 1 section` / `12 boards · 3 sections` / `12 boards · 3 sections · 2 matching` (canvas, top left) |
+| `searchBoardsPlaceholder` | `Search boards…` |
+| `searchBoards` | `Search boards` |
+| `filterSection` | `Section` |
+| `allSections` | `All sections` |
+| `searchSectionsPlaceholder` | `Search sections…` |
+| `canvasHelp` | `Drag to pan · Scroll or pinch to zoom · Click selects · Double-click opens · + / − / 0 · Shift+1 fits all` (canvas, bottom left) |
+| `canvasMiniMap` | `Canvas overview: click or drag to move` |
+| `canvasTools` | `Canvas tools` |
+| `toolPan` | `Pan (H / Esc) — drag moves the canvas, click selects a board` |
+| `toolSelectArea` | `Select area (V) — drag a rectangle to select boards, Space + drag pans` |
+| `presentSection` | `Present the section in view` |
+| `presentSectionTooltip` | `Present this section (← / →)` |
+| `zoomLevel(percent)` | `Zoom 50 %` |
+| `zoomIn` | `Zoom in` |
+| `zoomOut` | `Zoom out` |
+| `fitAll` | `Fit all` |
+| `zoomToSection(title, boardCount)` | `<title>: 4 boards — zoom in` |
+| `frameHeightModeLabel(isWholePage)` | `Device frames: whole page` / `Device frames: one screen` |
+| `frameHeightModeTooltip(isWholePage)` | `Responsive boards: whole page — show one screen per device` / `Responsive boards: one screen — show the whole page per device` |
+| `copySelectedReferences(count)` | `Copy reference of 1 selected board for an agent (C)` / `Copy reference of 3 selected boards for an agent (C)` |
+| `copyReferencesNoSelection` | `Select boards to copy their reference` |
+| `copyReferencesShortcut` | `Copy reference for an agent (C)` |
+| `theme` | `Theme` (theme choice; the name of a theme without a label) |
+| `themeAsAuthored` | `As authored` |
+| `searchThemesPlaceholder` | `Search themes…` |
+| `toggleDarkMode(isDark)` | `Dark theme` / `Light theme` |
+| `toggleComments(isOpen)` | `Show comments` / `Hide comments` (canvas and site view) |
+| `toggleFullscreen(isFullscreen)` | `Fullscreen (F)` / `Exit fullscreen (F)` |
+| `device` | `Device` |
+| `freeWidth` | `Free width` |
+| `rotateViewport` | `Rotate` |
+| `rotateViewportLabel` | `Rotate (landscape / portrait)` |
+| `deviceFrame` | `Device frame` |
+| `hiddenPins(count)` | `1 open pin in another width — pick its size in the comment list` / `2 open pins in other widths — pick their size in the comment list` |
+| `viewportWidthHandle(width)` | `Viewport width 900 px: drag to change` |
+| `siteLoadFailed` | `The site could not be loaded` |
+| `siteNoPagesTitle` | `This canvas has no pages` |
+| `siteNoPagesDescription` | `A board becomes a page with "route": "/path" in canvas.json or <meta name="design-route" content="/path"> in its file.` |
+| `sitePage` | `Page` |
+| `placingPinOnPage` | `Click on the page…` |
+| `pinHintSitePage` | `“Add pin” marks a spot on the page` (site view, inside `commentPlaceholder`) |
+| `closeComments` | `Close comments` |
+| `reviewsTitle` | `Reviews` |
+| `reviewsDescription` | `Reviews with scores, linked to the boards.` (the screen's `description` prop wins) |
+| `reviewsEmptyTitle` | `No reviews imported yet` |
+| `reviewsEmptyDescription` | `Review documents (scores, findings linked to boards, verified / adopted / rejected) come with a later step of the design studio.` (the screen's `emptyDescription` prop wins) |
 
 ## Routes the application creates
 

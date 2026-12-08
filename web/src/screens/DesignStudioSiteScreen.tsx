@@ -164,8 +164,8 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
     return (
       <StatusCallout
         tone="destructive"
-        title="The site could not be loaded"
-        description={normalizeDddError(error, 'Request failed').message}
+        title={texts.siteLoadFailed}
+        description={normalizeDddError(error, texts.requestFailed).message}
       />
     );
   }
@@ -173,8 +173,8 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
   if (currentRoute === null || !board || !viewport) {
     return (
       <StatusCallout
-        title="This canvas has no pages"
-        description={'A board becomes a page with "route": "/path" in canvas.json or <meta name="design-route" content="/path"> in its file.'}
+        title={texts.siteNoPagesTitle}
+        description={texts.siteNoPagesDescription}
       />
     );
   }
@@ -189,7 +189,7 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
         </Link>
         <span className="text-muted-foreground">/</span>
         <select
-          aria-label="Page"
+          aria-label={texts.sitePage}
           className="h-8 rounded-lg border border-border bg-card px-2 text-sm"
           value={currentRoute}
           onChange={event => goToRoute(event.target.value)}
@@ -211,12 +211,13 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
             aria-pressed={isPlacingPin}
             onClick={() => setIsPlacingPin(placing => !placing)}
           >
-            <MapPinPlus /> {isPlacingPin ? 'Click on the page…' : 'Add pin'}
+            <MapPinPlus /> {isPlacingPin ? texts.placingPinOnPage : texts.addPin}
           </Button>
           <Button
             variant={isCommenting ? 'default' : 'outline'}
             size="sm"
             aria-pressed={isCommenting}
+            aria-label={texts.toggleComments(isCommenting)}
             onClick={() => setIsCommenting(open => !open)}
           >
             <MessageSquare /> {threads.filter(thread => !thread.root.isResolved).length}
@@ -244,7 +245,7 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
                     key={htmlUrl}
                     ref={frameRef}
                     src={htmlUrl}
-                    title={board.title ?? board.boardKey ?? 'Page'}
+                    title={board.title ?? board.boardKey ?? texts.sitePage}
                     sandbox="allow-scripts"
                     referrerPolicy="no-referrer"
                     width={width}
@@ -255,7 +256,7 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
                 {isPlacingPin && (
                   <button
                     type="button"
-                    aria-label="Place the pin here"
+                    aria-label={texts.placePinHere}
                     className="absolute inset-0 z-10 cursor-crosshair bg-brand/10"
                     onClick={placePin}
                   />
@@ -264,7 +265,7 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
                   <button
                     key={String(thread.root.id)}
                     type="button"
-                    aria-label={`Comment ${thread.pinNumber}`}
+                    aria-label={texts.pinLabel(thread.pinNumber ?? 0)}
                     onClick={() => {
                       setHighlightedCommentId(Number(thread.root.id));
                       setIsCommenting(true);
@@ -301,7 +302,7 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
           <aside className="flex min-h-0 w-full max-w-[400px] flex-col border-l border-border">
             <div className="flex items-center justify-between px-5 pt-4">
               <p className="text-sm font-semibold">{board.title ?? board.boardKey}</p>
-              <Button variant="ghost" size="icon" aria-label="Close comments" onClick={() => setIsCommenting(false)}>
+              <Button variant="ghost" size="icon" aria-label={texts.closeComments} onClick={() => setIsCommenting(false)}>
                 <X />
               </Button>
             </div>
@@ -318,7 +319,7 @@ export const DesignStudioSiteScreen = ({ projectKey, canvasKey, route }: DesignS
                 writesAllowed={writesAllowed}
                 showResolved={showResolved}
                 onShowResolvedChange={setShowResolved}
-                pinHint="“Add pin” marks a spot on the page"
+                pinHint={texts.pinHintSitePage}
                 onCopyThreadReference={() => undefined}
                 onSelectViewport={isResponsiveBoard(board) ? setChosenViewport : undefined}
                 themeReference={canvas?.themeReference ?? null}

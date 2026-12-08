@@ -9,6 +9,7 @@ import { ContextMenu, isViewerOnApplePlatform, MoreActionsButton, studioMenuTrig
 import { mayTakeShortcut, readStudioShortcut } from '../menu/contextMenuModel';
 import { buildThreadMenu } from '../menu/studioMenus';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
+import type { DesignStudioTexts } from '../provider/types';
 import { cx } from '../utils/cx';
 import { type DeviceViewport, viewportOfComment } from './deviceViewport';
 import { compareThreadState } from './threadState';
@@ -51,7 +52,7 @@ export const buildCommentThreads = (comments: DesignStudioComment[]): CommentThr
     }));
 };
 
-const errorMessage = (error: unknown) => normalizeDddError(error, 'Request failed').message;
+const errorMessage = (error: unknown, texts: DesignStudioTexts) => normalizeDddError(error, texts.requestFailed).message;
 
 interface CommentLineProps {
   comment: DesignStudioComment;
@@ -61,25 +62,26 @@ interface CommentLineProps {
 
 const CommentLine = ({ comment, isOwn, writesAllowed }: CommentLineProps) => {
   const { api, components, formatDateTime, notify } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const { Button } = components;
   const [deleteComment, { isLoading: isDeleting }] = api.useDeleteCommentMutation();
   return (
     <div className="space-y-1">
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {comment.authorKind === 'AGENT' && <Bot className="size-3.5 text-brand-emphasis" aria-label="Agent" />}
-        <span className="font-semibold text-foreground">{comment.authorName ?? 'Unknown'}</span>
+        {comment.authorKind === 'AGENT' && <Bot className="size-3.5 text-brand-emphasis" aria-label={texts.commentAuthorAgent} />}
+        <span className="font-semibold text-foreground">{comment.authorName ?? texts.commentAuthorUnknown}</span>
         <span>· {formatDateTime(comment.changeHistory?.createdTime)}</span>
         {isOwn && (
           <Button
             variant="ghost"
             size="icon-sm"
             className="ml-auto size-6"
-            aria-label="Delete comment"
+            aria-label={texts.deleteComment}
             disabled={!writesAllowed || isDeleting}
             onClick={() =>
               deleteComment({ designStudioCommentId: Number(comment.id) })
                 .unwrap()
-                .catch(error => notify.error(errorMessage(error)))
+                .catch(error => notify.error(errorMessage(error, texts)))
             }
           >
             <Trash2 className="size-3.5" />
@@ -155,11 +157,11 @@ const ThreadCard = ({
   const resolveFromMenu = () =>
     resolveThread({ designStudioCommentId, body: { replyText: null } })
       .unwrap()
-      .catch(error => notify.error(errorMessage(error)));
+      .catch(error => notify.error(errorMessage(error, texts)));
   const reopenFromMenu = () =>
     reopenThread({ designStudioCommentId })
       .unwrap()
-      .catch(error => notify.error(errorMessage(error)));
+      .catch(error => notify.error(errorMessage(error, texts)));
   const copyBoardLink = () => onCopyBoardLink?.();
   const copyBoardCode = () => onCopyBoardCode?.();
   const menu = buildThreadMenu(
@@ -209,7 +211,7 @@ const ThreadCard = ({
       }).unwrap();
       setReplyText('');
     } catch (error) {
-      notify.error(errorMessage(error));
+      notify.error(errorMessage(error, texts));
     }
   };
 
@@ -224,7 +226,7 @@ const ThreadCard = ({
       onMouseEnter={onHighlight}
       onFocus={onHighlight}
       role="group"
-      aria-label={`Comment thread${pinNumber ? ` ${pinNumber}` : ''}`}
+      aria-label={texts.threadLabel(pinNumber)}
       // focusable: the copy keys and the menu key work on the thread itself
       tabIndex={0}
       onContextMenu={menuHandlers.onContextMenu}
@@ -245,13 +247,13 @@ const ThreadCard = ({
             <MapPin aria-hidden /> {pinNumber}
           </Badge>
         ) : (
-          <Badge variant="outline">Board</Badge>
+          <Badge variant="outline">{texts.threadOnBoard}</Badge>
         )}
         {rootViewport && (
           <button
             type="button"
             className="rounded-full bg-tint px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums hover:bg-tint-strong hover:text-foreground disabled:cursor-default"
-            title="Pinned in this viewport: show the board in it"
+            title={texts.threadViewportTitle}
             disabled={!onSelectViewport}
             onClick={() => onSelectViewport?.(rootViewport)}
           >
@@ -261,21 +263,21 @@ const ThreadCard = ({
         )}
         {root.isDecision && (
           <Badge variant="outline" className="border-transparent bg-success/15 text-success">
-            <Flag aria-hidden /> Decision
+            <Flag aria-hidden /> {texts.decision}
           </Badge>
         )}
         {root.isResolved && (
           <Badge variant="outline" className="border-transparent bg-tint text-muted-foreground">
-            Resolved{root.resolvedByName ? ` by ${root.resolvedByName}` : ''}
+            {texts.threadResolved(root.resolvedByName ?? null)}
           </Badge>
         )}
         {hasBoardChangedSince && (
           <Badge
             variant="outline"
             className="border-transparent bg-warning/15 text-warning"
-            title="The board file is another version than the one this thread was written on"
+            title={texts.threadBoardChangedSinceTitle}
           >
-            <History aria-hidden /> Board changed since
+            <History aria-hidden /> {texts.threadBoardChangedSince}
           </Badge>
         )}
         {hasDependenciesOrThemeChangedSince && (
@@ -291,9 +293,9 @@ const ThreadCard = ({
           <Badge
             variant="outline"
             className="border-transparent bg-tint text-muted-foreground"
-            title="Idle threads are deleted; “Keep” or any reply postpones that"
+            title={texts.threadExpiresSoonTitle}
           >
-            <Hourglass aria-hidden /> Expires soon
+            <Hourglass aria-hidden /> {texts.threadExpiresSoon}
           </Badge>
         )}
         <MoreActionsButton
@@ -329,14 +331,14 @@ const ThreadCard = ({
       <Textarea
         value={replyText}
         onChange={event => setReplyText(event.target.value)}
-        placeholder="Reply…"
+        placeholder={texts.replyPlaceholder}
         rows={2}
-        aria-label="Reply"
+        aria-label={texts.reply}
         disabled={!writesAllowed}
       />
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" disabled={!writesAllowed || !replyText.trim() || isReplying} onClick={sendReply}>
-          Reply
+          {texts.reply}
         </Button>
         <Button
           size="sm"
@@ -349,13 +351,13 @@ const ThreadCard = ({
               body: { isDecision: !root.isDecision },
             })
               .unwrap()
-              .catch(error => notify.error(errorMessage(error)))
+              .catch(error => notify.error(errorMessage(error, texts)))
           }
         >
-          <Flag /> {root.isDecision ? 'Not a decision' : 'Decision'}
+          <Flag /> {texts.toggleDecision(Boolean(root.isDecision))}
         </Button>
-        <Button size="sm" variant="outline" onClick={() => onCopyReference(thread)} aria-label="Copy for agent">
-          <ClipboardCopy /> Copy for agent
+        <Button size="sm" variant="outline" onClick={() => onCopyReference(thread)} aria-label={texts.copyThreadForAgent}>
+          <ClipboardCopy /> {texts.copyThreadForAgent}
         </Button>
         {isExpiring && (
           <Button
@@ -365,10 +367,10 @@ const ThreadCard = ({
             onClick={() =>
               keepThread({ designStudioCommentId })
                 .unwrap()
-                .catch(error => notify.error(errorMessage(error)))
+                .catch(error => notify.error(errorMessage(error, texts)))
             }
           >
-            Keep
+            {texts.keepThread}
           </Button>
         )}
         {root.isResolved ? (
@@ -380,10 +382,10 @@ const ThreadCard = ({
             onClick={() =>
               reopenThread({ designStudioCommentId })
                 .unwrap()
-                .catch(error => notify.error(errorMessage(error)))
+                .catch(error => notify.error(errorMessage(error, texts)))
             }
           >
-            <RotateCcw /> Reopen
+            <RotateCcw /> {texts.reopenThread}
           </Button>
         ) : (
           <Button
@@ -399,11 +401,11 @@ const ThreadCard = ({
                 }).unwrap();
                 setReplyText('');
               } catch (error) {
-                notify.error(errorMessage(error));
+                notify.error(errorMessage(error, texts));
               }
             }}
           >
-            <CheckCircle2 /> Resolve
+            <CheckCircle2 /> {texts.resolveThread}
           </Button>
         )}
       </div>
@@ -468,6 +470,7 @@ export const BoardComments = ({
   const [text, setText] = useState('');
   const [isDecision, setIsDecision] = useState(false);
   const { api, components, notify, useCurrentAccountId } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const { Button, Checkbox, Label, Textarea } = components;
   const [createComment, { isLoading }] = api.useCreateCommentMutation();
   const authAccountId = useCurrentAccountId();
@@ -500,7 +503,7 @@ export const BoardComments = ({
       setIsDecision(false);
       onClearPendingPin();
     } catch (error) {
-      notify.error(errorMessage(error));
+      notify.error(errorMessage(error, texts));
     }
   };
 
@@ -510,17 +513,17 @@ export const BoardComments = ({
         <Label htmlFor="design-comment-text" className="flex items-center gap-1.5">
           {pendingPin ? (
             <>
-              <MapPin className="size-4 text-brand-emphasis" aria-hidden /> Comment at the placed pin
+              <MapPin className="size-4 text-brand-emphasis" aria-hidden /> {texts.commentAtPin}
             </>
           ) : (
-            'New comment on the board'
+            texts.newBoardComment
           )}
         </Label>
         <Textarea
           id="design-comment-text"
           value={text}
           onChange={event => setText(event.target.value)}
-          placeholder={pendingPin ? 'What should change here?' : `Comment… (${pinHint})`}
+          placeholder={pendingPin ? texts.commentAtPinPlaceholder : texts.commentPlaceholder(pinHint)}
           rows={3}
           disabled={!writesAllowed}
         />
@@ -533,16 +536,16 @@ export const BoardComments = ({
               disabled={!writesAllowed}
             />
             <Label htmlFor="design-comment-decision" className="font-normal">
-              Decision
+              {texts.decision}
             </Label>
           </div>
           {pendingPin && (
             <Button size="sm" variant="ghost" onClick={onClearPendingPin}>
-              Remove pin
+              {texts.removePin}
             </Button>
           )}
           <Button size="sm" className="ml-auto" disabled={!writesAllowed || !text.trim() || isLoading || !board.boardKey} onClick={addComment}>
-            Comment
+            {texts.addComment}
           </Button>
         </div>
       </div>
@@ -554,11 +557,11 @@ export const BoardComments = ({
             onCheckedChange={checked => onShowResolvedChange(checked === true)}
           />
           <Label htmlFor="design-comment-show-resolved" className="font-normal text-muted-foreground">
-            Show {resolvedCount} resolved
+            {texts.showResolvedThreads(resolvedCount)}
           </Label>
         </div>
       )}
-      {visibleThreads.length === 0 && <p className="text-sm text-muted-foreground">No open comments on this board.</p>}
+      {visibleThreads.length === 0 && <p className="text-sm text-muted-foreground">{texts.noOpenBoardComments}</p>}
       {visibleThreads.map(thread => {
         const threadState = compareThreadState(thread.root, board, themeHash);
         return (

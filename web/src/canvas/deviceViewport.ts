@@ -83,10 +83,14 @@ export const viewportWithWidth = (viewport: DeviceViewport, width: number): Devi
   deviceKey: null,
 });
 
-/** `iPhone 16 / 15 · 393 × 852`, `Free width · 900 × 852`. */
-export const viewportLabel = (viewport: DeviceViewport, devices: readonly DesignDevice[]): string => {
+/** `iPhone 16 / 15 · 393 × 852`, `Free width · 900 × 852` (`freeWidthLabel` names a viewport of no device). */
+export const viewportLabel = (
+  viewport: DeviceViewport,
+  devices: readonly DesignDevice[],
+  freeWidthLabel: string
+): string => {
   const device = viewport.deviceKey ? devices.find(candidate => candidate.deviceKey === viewport.deviceKey) : undefined;
-  return `${device?.label ?? (viewport.deviceKey ?? 'Free width')} · ${viewport.width} × ${viewport.height}`;
+  return `${device?.label ?? (viewport.deviceKey ?? freeWidthLabel)} · ${viewport.width} × ${viewport.height}`;
 };
 
 /**

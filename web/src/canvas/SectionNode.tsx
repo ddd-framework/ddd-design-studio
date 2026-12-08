@@ -3,6 +3,7 @@
 import { type Node, type NodeProps, useStore } from '@xyflow/react';
 import { memo } from 'react';
 
+import { useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { SECTION_PADDING } from './canvasLayout';
 import { useCanvasView } from './canvasView';
 
@@ -30,6 +31,7 @@ const OVERVIEW_TITLE_SCREEN_PX = 15;
  */
 const SectionNodeComponent = ({ data }: NodeProps<SectionFlowNode>) => {
   const { onZoomToSection } = useCanvasView();
+  const texts = useDesignStudioTexts();
   // follows the zoom only at the overview level (a handful of section cards), a constant 1 otherwise
   const zoom = useStore(state => (data.isOverview ? Math.round(state.transform[2] * 1000) / 1000 : 1));
 
@@ -42,7 +44,7 @@ const SectionNodeComponent = ({ data }: NodeProps<SectionFlowNode>) => {
           title={data.title}
         >
           <span className="text-[56px] leading-none font-bold tracking-tight text-foreground">{data.title}</span>
-          <span className="text-[28px] leading-none text-muted-foreground">{data.boardCount} boards</span>
+          <span className="text-[28px] leading-none text-muted-foreground">{texts.boardCount(data.boardCount)}</span>
         </div>
       </div>
     );
@@ -54,14 +56,14 @@ const SectionNodeComponent = ({ data }: NodeProps<SectionFlowNode>) => {
     <button
       type="button"
       onClick={() => onZoomToSection(data.sectionId)}
-      aria-label={`${data.title}: ${data.boardCount} boards — zoom in`}
+      aria-label={texts.zoomToSection(data.title, data.boardCount)}
       className="flex h-full w-full cursor-zoom-in flex-col overflow-hidden rounded-[64px] bg-card text-left shadow-surface-raised ring-1 ring-foreground/10 transition-shadow hover:ring-[24px] hover:ring-brand/40"
       style={{ padding: titleFontSize }}
     >
       <span className="block w-full" style={{ fontSize: titleFontSize, lineHeight: 1.2 }}>
         <span className="line-clamp-2 font-bold text-foreground">{data.title}</span>
         <span className="block text-muted-foreground" style={{ fontSize: titleFontSize * 0.8 }}>
-          {data.boardCount} boards
+          {texts.boardCount(data.boardCount)}
         </span>
       </span>
       <span
