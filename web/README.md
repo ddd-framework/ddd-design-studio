@@ -160,6 +160,7 @@ Pass one stable object (a module constant) to `DesignStudioProvider`. Entries na
 | `statuses` | `{ [statusKey]: { label, tone, icon?, description? } }` | presentation per review status; an unknown key shows as it is |
 | `statusColors` | optional `{ [statusKey]: cssColour }` | minimap colour per review status |
 | `texts` | optional `Partial<DesignStudioTexts>` | replacements for UI texts (see [Texts](#texts-designstudiotexts)) |
+| `breadcrumb` | optional `DesignStudioBreadcrumbOptions`: `{ isHidden?, onTrailChange? }` | hide the studio's breadcrumb, take its trail (see [Breadcrumb](#breadcrumb)) |
 
 Inside the package, components read it with `useDesignStudio()` or the narrower `useDesignStudioApi()`,
 `useDesignStudioComponents()`, `useDesignStudioRouter()`, `useDesignStudioPaths()`, `useDesignStudioNotify()`,
@@ -281,6 +282,7 @@ here too:
 | `copyFailed` | `Could not copy to the clipboard` |
 | `statusSet(label)` | `Status set: In review` |
 | `keyCtrl`, `keyShift`, `keyAlt`, `keyEnter` | `Ctrl`, `Shift`, `Alt`, `Enter` (shortcuts outside Apple platforms: `Strg+Umschalt+C`; a Mac shows ⌘ ⇧ ⌥ ↵) |
+| `breadcrumbLabel`, `breadcrumbStudio`, `breadcrumbMore` | `Breadcrumb` (the `nav`'s name), `Design Studio` (the first level), `Show the levels in between` (the "…" of a narrow breadcrumb) |
 
 The other texts of the canvas and the focus view are fixed English strings.
 
@@ -633,6 +635,43 @@ Keys, for the focused or selected thing (a key table to put into a host's help):
   Tab close it and give the focus back; while it is open no studio key acts behind it (also not the focus view's
   Escape). A click outside, scrolling, a wheel turn, resizing or the window losing the focus close it; it opens inside
   the viewport (left of / above the pointer near an edge).
+
+## Breadcrumb
+
+Since 0.15.0 the project page, the canvas page (a row above the canvas) and the focus view (above the board's title)
+show where the viewer is: **Design Studio › project › group › canvas › board**.
+
+- The group level only when the canvas belongs to a group; it links to the start page at the group's heading
+  (`<overview>#design-studio-group-<project>-<group>`, `groupAnchorId()`; the start page scrolls it into view once
+  loaded). The board level only when a board is selected or open in the focus view: its code and title
+  (`APP ONB-W2 · Welcome`).
+- Every level but the last is a link through `router.Link` (a real `<a href>` built with `paths`, so Ctrl/Cmd-click
+  and middle-click open a new tab); the last has `aria-current="page"`. `nav aria-label` (`breadcrumbLabel`) with an
+  `ol`.
+- A right click on a level (or the menu key, Shift+F10) opens the thing's own menu: the canvas the start page's canvas
+  menu, the board the canvas' board menu, the start page, a project or a group Open / Open in new tab / Copy link.
+- Long labels end in an ellipsis with the full label as `title`. Below the `sm` breakpoint the levels between the
+  first and the last fold into a "…" button (`breadcrumbMore`) with a menu of them.
+
+A host whose shell already shows a breadcrumb ("Design › Design Studio") takes the trail and hides the studio's:
+
+```tsx
+const onTrailChange = (trail: readonly DesignStudioTrailLevel[]) => setShellTrail(trail); // stable: module scope or useCallback
+
+const environment: DesignStudioEnvironment = {
+  // …
+  breadcrumb: { isHidden: true, onTrailChange },
+};
+```
+
+`onTrailChange` gets the page's trail whenever it changes (a board selected, the focus view opened; also while the
+studio's own is shown) and `[]` when the page is left. Each `DesignStudioTrailLevel` carries `kind` (`studio`,
+`project`, `group`, `canvas`, `board`), a stable `key`, `label`, `href` (the in-app path as `paths` builds it, for the
+host's `Link`; null on the last level), `isCurrent`, the keys (`projectKey`, `groupKey`, `canvasKey`, `boardKey`) and
+`code`; `kind` is a `DesignStudioTrailKind`. `buildDesignStudioTrail(input, paths, texts)` builds a trail from a
+`DesignStudioTrailInput` (`project`, `group?`, `canvas?`, `board?`), `DesignStudioBreadcrumb` (`DesignStudioBreadcrumbProps`:
+`trail`, `onLevelMenu?`, `className?`) draws one, `useReportDesignStudioTrail(trail)` reports one to the host: all exported from
+the main entry, for a host page of its own beside the studio's.
 
 ## Reference helpers
 

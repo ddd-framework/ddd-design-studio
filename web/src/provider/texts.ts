@@ -172,6 +172,9 @@ export const DEFAULT_DESIGN_STUDIO_TEXTS: DesignStudioTexts = {
   keyShift: 'Shift',
   keyAlt: 'Alt',
   keyEnter: 'Enter',
+  breadcrumbLabel: 'Breadcrumb',
+  breadcrumbStudio: 'Design Studio',
+  breadcrumbMore: 'Show the levels in between',
 };
 
 /** The defaults with the application's replacements on top; an entry that is missing or `undefined` keeps its default. */

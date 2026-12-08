@@ -22,6 +22,9 @@ request and joins them with the review state people (and agents) left in the dat
 - **Menus and copy keys (frontend)** — one context menu per board, selection, start-page item and thread (right click,
   "…", Shift+F10), and Cmd/Ctrl+C / +Shift / +Alt for links, design references and board codes; see the npm package's
   [web/README.md](web/README.md#context-menus-and-copy-keys).
+- **Breadcrumb (frontend)** — Design Studio › project › group › canvas › board on the project page, the canvas page and
+  in the focus view, with the same menus on right click; a host may hide it and take the trail into its own shell
+  breadcrumb ([web/README.md](web/README.md#breadcrumb)).
 
 ## The model: directory versus database
 

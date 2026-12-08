@@ -121,7 +121,9 @@ right, greyed-out entries with the reason), and Cmd/Ctrl+C / +Shift+C / +Alt+C c
 board code of the focused or selected thing (never with text selected, in a field or in a board iframe; a toast says
 what was copied). Set status and Comment here / Resolve follow the canvas view's `viewerRights` from
 `DesignAccessPolicyService::getViewerRights()` and `useCanWrite`. Key table, entries and texts: `web/README.md` ›
-"Context menus and copy keys".
+"Context menus and copy keys". Breadcrumb (0.15.0): Design Studio › project › group › canvas › board on the project
+page, the canvas page and the focus view; a host hides it and takes the trail with `environment.breadcrumb`
+(`isHidden`, `onTrailChange`; `DesignStudioTrailLevel`): `web/README.md` › "Breadcrumb".
 
 ## Start page
 

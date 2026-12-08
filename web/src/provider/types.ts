@@ -9,6 +9,7 @@ import type {
 } from 'react';
 
 import type { DesignStudioApi } from '../api/createDesignStudioApi';
+import type { DesignStudioTrailLevel } from '../breadcrumb/designStudioTrail';
 import type {
   DesignStudioCanvasChange,
   DesignStudioCanvasStatus,
@@ -586,6 +587,28 @@ export interface DesignStudioTexts {
   keyAlt: string;
   /** Name of the Enter key in shortcuts outside Apple platforms. */
   keyEnter: string;
+  /** Accessible name of the breadcrumb (`nav aria-label`). */
+  breadcrumbLabel: string;
+  /** The breadcrumb's first level: the start page. */
+  breadcrumbStudio: string;
+  /** The "…" button of a narrow breadcrumb that lists the levels between the first and the last. */
+  breadcrumbMore: string;
+}
+
+// --- breadcrumb ---------------------------------------------------------------------------------------------------
+
+/**
+ * The breadcrumb of the project page, the canvas page and the focus view (Design Studio › project › group › canvas ›
+ * board). A host that shows its own shell breadcrumb takes the trail and may hide the studio's.
+ */
+export interface DesignStudioBreadcrumbOptions {
+  /** `true`: the screens draw no breadcrumb of their own (the host merges the trail into its own). */
+  isHidden?: boolean;
+  /**
+   * Called with the trail of the page shown, whenever it changes (a board selected, the focus view opened), and with
+   * `[]` when the page is left. Keep it stable (a module function or a `useCallback`).
+   */
+  onTrailChange?: (trail: readonly DesignStudioTrailLevel[]) => void;
 }
 
 // --- environment ----------------------------------------------------------------------------------------------------
@@ -614,4 +637,6 @@ export interface DesignStudioEnvironment {
   statusColors?: Readonly<Record<string, string>>;
   /** Replacements for the studio's UI texts; an entry left out keeps its English default. */
   texts?: Partial<DesignStudioTexts>;
+  /** The breadcrumb: hide it, take its trail (0.15.0). */
+  breadcrumb?: DesignStudioBreadcrumbOptions;
 }

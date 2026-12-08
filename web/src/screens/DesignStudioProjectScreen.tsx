@@ -3,6 +3,8 @@
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
 import { Flag, LayoutGrid, MessageSquare } from 'lucide-react';
 
+import { DesignStudioBreadcrumb, useReportDesignStudioTrail } from '../breadcrumb/DesignStudioBreadcrumb';
+import { buildDesignStudioTrail } from '../breadcrumb/designStudioTrail';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 
 export interface DesignStudioProjectScreenProps {
@@ -11,7 +13,7 @@ export interface DesignStudioProjectScreenProps {
 
 /** One design project: its canvases as cards (projects and canvases come from the studio's overview). */
 export const DesignStudioProjectScreen = ({ projectKey }: DesignStudioProjectScreenProps) => {
-  const { api, components, paths, router } = useDesignStudio();
+  const { api, breadcrumb, components, paths, router } = useDesignStudio();
   const texts = useDesignStudioTexts();
   const { Card, CardContent, PageHeader, Skeleton, StatusCallout } = components;
   const { Link } = router;
@@ -19,9 +21,12 @@ export const DesignStudioProjectScreen = ({ projectKey }: DesignStudioProjectScr
   const project = data?.designStudioOverview.projects?.elements?.find(item => item.projectKey === projectKey);
   const canvases = project?.canvases?.elements ?? [];
   const isLoaded = !isLoading && !error;
+  const trail = buildDesignStudioTrail({ project: { projectKey, label: project?.label } }, paths, texts);
+  useReportDesignStudioTrail(trail);
 
   return (
     <>
+      {!breadcrumb?.isHidden && <DesignStudioBreadcrumb trail={trail} className="mb-2" />}
       <PageHeader
         title={project?.label ?? projectKey}
         description={project ? texts.projectDescription : undefined}

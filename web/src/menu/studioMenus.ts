@@ -223,6 +223,26 @@ export const buildStartItemMenu = (input: StartItemMenuInput, texts: DesignStudi
   };
 };
 
+export interface LinkMenuInput {
+  /** What the link opens (the head line). */
+  name: string;
+  actions: { open: () => void; openInNewTab: () => void; copyLink: () => void };
+}
+
+/** The menu of a plain link (a breadcrumb level of the start page, a project or a group): open and copy it. */
+export const buildLinkMenu = (input: LinkMenuInput, texts: DesignStudioTexts): StudioMenu => ({
+  head: input.name,
+  groups: [
+    {
+      entries: [
+        { id: 'open', label: texts.menuOpen, icon: 'open', shortcut: 'open', run: input.actions.open },
+        { id: 'open-new-tab', label: texts.menuOpenInNewTab, icon: 'openInNewTab', shortcut: 'openInNewTab', run: input.actions.openInNewTab },
+      ],
+    },
+    { entries: [{ id: 'copy-link', label: texts.menuCopyLink, icon: 'link', shortcut: 'copyLink', run: input.actions.copyLink }] },
+  ],
+});
+
 export interface ThreadMenuInput {
   pinNumber: number | null;
   boardName: string;

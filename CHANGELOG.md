@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Right-click menus and copy keys on the canvas and the start page (minor: 0.15.0).**
+**Right-click menus and copy keys on the canvas and the start page, and a breadcrumb (minor: 0.15.0).**
 
 - **Added (npm): one context menu per thing.** A right click opens it at the pointer, the "…" button under the button,
   the menu key or Shift+F10 on the focused thing. Each menu has a head line naming the thing, lucide line icons, the
@@ -30,6 +30,22 @@
   nowhere in particular. A toast says what was copied. In an open menu: arrows (wrapping), Home / End, typeahead,
   Enter / Space, Escape and Tab (focus back); a click outside, scrolling, a wheel turn, resizing or the window losing
   the focus close it; it opens inside the viewport.
+- **Added (npm): breadcrumb.** The project page, the canvas page (a row above the canvas) and the focus view (above
+  the board's title) show Design Studio › project › group › canvas › board. The group level only for a canvas in a
+  group (a link to the start page at the group's heading: new anchor ids `design-studio-group-<project>-<group>`, the
+  start page scrolls to them), the board level only for a selected or open board (code and title). Every level but the
+  last is a real `<a href>` through `router.Link` (Ctrl/Cmd-click and middle-click open a new tab); the last carries
+  `aria-current="page"`; `nav` with an `ol`. A right click (menu key, Shift+F10) on a level opens the thing's own menu
+  (canvas menu, board menu; Open / Open in new tab / Copy link for the start page, a project, a group). Long labels
+  end in an ellipsis with the full label as `title`; below `sm` the middle levels fold into a "…" menu.
+  - **Host point:** `environment.breadcrumb` (`DesignStudioBreadcrumbOptions`): `onTrailChange(trail)` hands the
+    typed trail (`DesignStudioTrailLevel`: `kind`, `key`, `label`, `href`, `isCurrent`, keys, `code`) to a host that
+    merges it into its own shell breadcrumb (`[]` when the page is left); `isHidden: true` hides the studio's own.
+  - **Exports (main entry):** `DesignStudioBreadcrumb` (`DesignStudioBreadcrumbProps`), `useReportDesignStudioTrail`,
+    `buildDesignStudioTrail` (`DesignStudioTrailInput`), `groupAnchorId`, types `DesignStudioTrailLevel`,
+    `DesignStudioTrailKind`, `DesignStudioBreadcrumbOptions`.
+  - **Changed layout:** the canvas page's frame is a column (breadcrumb row, then canvas and panel); a host that
+    styles `[data-page-frame]` children directly checks its rules.
 - **Added (Composer): `viewerRights` in the canvas view** (`DesignStudioCanvasView::$viewerRights`, a
   `DesignStudioViewerRights` with `canComment`, `canSetStatus`, `canDecide`, from the new
   `DesignAccessPolicyService::getViewerRights()`, built from the existing hooks). The menus, the status chips and the
@@ -45,8 +61,10 @@
   `menuBoardsHead(count)`, `menuThreadHead(pinNumber, boardName)`, `menuReasonNoBoardCode`, `menuReasonNoBoardCodes`,
   `menuReasonNoCanvasCode`, `menuReasonNoThumbnail`, `menuReasonMayNotSetStatus`, `menuReasonMayNotComment`,
   `linkCopied(count)`, `boardCodeCopied(count)`, `canvasCodeCopied`, `canvasReferenceCopied`, `copyFailed`,
-  `statusSet(label)`, `keyCtrl`, `keyShift`, `keyAlt`, `keyEnter` (38 keys; defaults in web/README.md › "Texts").
-- **Host steps:** none required. Translate the new texts where the host translates the studio. A host whose access
+  `statusSet(label)`, `keyCtrl`, `keyShift`, `keyAlt`, `keyEnter`, `breadcrumbLabel`, `breadcrumbStudio`,
+  `breadcrumbMore` (41 keys; defaults in web/README.md › "Texts").
+- **Host steps:** none required. Translate the new texts where the host translates the studio. A host with its own
+  shell breadcrumb sets `environment.breadcrumb` (`isHidden: true`, `onTrailChange`) to avoid two breadcrumbs. A host whose access
   policy refuses comments or statuses to some viewers sees those controls greyed out after the backend update (they
   failed with 403 before). A host help page can take the key table of web/README.md › "Context menus and copy keys".
 

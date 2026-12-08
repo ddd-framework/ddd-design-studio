@@ -9,7 +9,7 @@ import {
   SquareDashedMousePointer,
   X,
 } from 'lucide-react';
-import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { DesignDevice, DesignStudioBoardView } from '../api/types';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
@@ -78,6 +78,8 @@ export interface BoardFocusViewProps {
   themeLabel?: string;
   /** The renderer is configured: the focus view offers the SVG export (renderer 1.2.0). */
   isRendererEnabled?: boolean;
+  /** The breadcrumb above the board's title (the canvas screen passes it; null = none). */
+  breadcrumb?: ReactNode;
   /**
    * "Comment here" of the board's menu: the focus view opens with a pin at `pin` (null = a comment on the whole board)
    * and the comment field focused; a new `key` asks again.
@@ -118,6 +120,7 @@ export const BoardFocusView = ({
   themeHash,
   themeLabel = '',
   isRendererEnabled = false,
+  breadcrumb = null,
   commentRequest = null,
 }: BoardFocusViewProps) => {
   const { api, apiBaseUrl, components } = useDesignStudio();
@@ -301,6 +304,7 @@ export const BoardFocusView = ({
           <>
             <header className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
               <div className="min-w-0 flex-1">
+                {breadcrumb}
                 <DialogTitle className="truncate text-lg font-semibold">{board.title}</DialogTitle>
                 <DialogDescription className="truncate text-xs">
                   {presentLabel ? 'Present · ' : ''}

@@ -23,6 +23,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DesignStudioBoardView, DesignStudioComment } from '../api/types';
+import { DesignStudioBreadcrumb, useReportDesignStudioTrail } from '../breadcrumb/DesignStudioBreadcrumb';
+import { buildDesignStudioTrail, type DesignStudioTrailLevel } from '../breadcrumb/designStudioTrail';
 import { ContextMenu, isViewerOnApplePlatform, useStudioMenuState } from '../menu/ContextMenu';
 import { mayTakeShortcut, readStudioShortcut, type StudioMenu, type StudioMenuPlace, type StudioShortcut } from '../menu/contextMenuModel';
 import { buildBoardMenu, buildBoardsMenu, copyWithToast, resolveMenuRights } from '../menu/studioMenus';
@@ -294,6 +296,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const {
     api,
     apiBaseUrl,
+    breadcrumb: breadcrumbOptions,
     components,
     notify,
     paths,
@@ -1206,6 +1209,36 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const selectedBoard = selectedBoardId ? (boardsByNodeId.get(selectedBoardId) ?? null) : null;
   const focusedBoard = focusedBoardId ? (boardsByNodeId.get(focusedBoardId) ?? null) : null;
   const focusViewport = initialViewportForBoard(focusedBoard, chosenFocusViewport);
+
+  // The breadcrumb: Design Studio › project › group › canvas › board (the board open in the focus view, else the
+  // selected one). The host takes the trail (`environment.breadcrumb.onTrailChange`) and may hide the studio's own.
+  const trailGroupKey = canvasSummary?.groupKey ?? null;
+  const trailGroup = trailGroupKey
+    ? {
+        groupKey: trailGroupKey,
+        label: projectSummary?.groups?.elements?.find(group => group.groupKey === trailGroupKey)?.label ?? null,
+      }
+    : null;
+  const trailOf = (board: DesignStudioBoardView | null) =>
+    buildDesignStudioTrail(
+      {
+        project: { projectKey, label: projectSummary?.label },
+        group: trailGroup,
+        canvas: { canvasKey, label: canvasName, code: canvas?.code ?? canvasSummary?.code ?? null },
+        board: board?.boardKey ? { boardKey: board.boardKey, title: board.title, code: board.code } : null,
+      },
+      paths,
+      texts
+    );
+  const canvasTrail = trailOf(focusedBoard ?? selectedBoard);
+  useReportDesignStudioTrail(canvasTrail);
+  const isBreadcrumbShown = !breadcrumbOptions?.isHidden;
+  /** A right click on the board level opens the board's own menu. */
+  const openTrailLevelMenu = (level: DesignStudioTrailLevel, place: StudioMenuPlace, returnFocus: HTMLElement | null) => {
+    if (level.kind !== 'board' || !level.boardKey) return false;
+    openBoardMenu(boardNodeId(level.boardKey), place, returnFocus, null);
+    return true;
+  };
   // the viewer's recent visits (start page): the canvas when it opens, a board when it opens in focus
   useRecordVisit(projectKey, canvasKey, null, Boolean(currentCanvas));
   useRecordVisit(projectKey, canvasKey, focusedBoard?.boardKey ?? null, Boolean(focusedBoard?.boardKey));
@@ -1548,10 +1581,14 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       data-canvas-fullscreen={isFullscreen ? '' : undefined}
       className={cx(
         // on the shell's cloud background (transparent); fullscreen covers the shell with the flat sky colour
-        'relative flex h-[calc(100dvh_-_var(--nav-h))] min-h-[560px] flex-col lg:flex-row',
+        'relative flex h-[calc(100dvh_-_var(--nav-h))] min-h-[560px] flex-col',
         isFullscreen && 'fixed inset-0 z-40 h-dvh bg-background'
       )}
     >
+      {isBreadcrumbShown && (
+        <DesignStudioBreadcrumb trail={canvasTrail} onLevelMenu={openTrailLevelMenu} className="shrink-0 px-4 pt-2 pb-1" />
+      )}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       {error && (
         <div className="p-6">
           <StatusCallout
@@ -1651,6 +1688,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           )}
         </CanvasViewContext.Provider>
       )}
+      </div>
       <BoardFocusView
         projectKey={projectKey}
         canvasKey={canvasKey}
@@ -1688,6 +1726,11 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         themeHash={canvas?.themeHash ?? null}
         themeLabel={shownThemeLabel}
         isRendererEnabled={isRendererEnabled}
+        breadcrumb={
+          isBreadcrumbShown && focusedBoard ? (
+            <DesignStudioBreadcrumb trail={trailOf(focusedBoard)} onLevelMenu={openTrailLevelMenu} className="mb-0.5" />
+          ) : null
+        }
       />
       {openedBoardMenu && boardMenu && (
         <ContextMenu

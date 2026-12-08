@@ -39,6 +39,7 @@ import {
   togglePinnedCanvas,
 } from '../overview/overviewModel';
 import { useMediaQuery } from '../overview/useMediaQuery';
+import { GROUP_ANCHOR_PREFIX, groupAnchorId } from '../breadcrumb/designStudioTrail';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import type { DesignStudioPaths } from '../provider/types';
 
@@ -195,6 +196,20 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
     sort
   );
   const hasProjectWithGroups = (project: DesignStudioProjectSummary) => (project.groups?.elements ?? []).length > 0;
+
+  // The breadcrumb's group level links to `#design-studio-group-<project>-<group>`: scroll that group's heading into
+  // view once the groups are drawn (the browser's own jump comes before the data), and on a later hash change.
+  const hasSections = sections.length > 0;
+  useEffect(() => {
+    if (!hasSections || typeof window === 'undefined') return;
+    const scrollToGroupOfHash = () => {
+      const anchorId = decodeURIComponent(window.location.hash.slice(1));
+      if (anchorId.startsWith(GROUP_ANCHOR_PREFIX)) document.getElementById(anchorId)?.scrollIntoView({ block: 'start' });
+    };
+    scrollToGroupOfHash();
+    window.addEventListener('hashchange', scrollToGroupOfHash);
+    return () => window.removeEventListener('hashchange', scrollToGroupOfHash);
+  }, [hasSections]);
 
   // Open a board by its code: `?code=` on this page, or Enter on a full code in the search
   const codeParam = router.useSearchParams().get(CODE_PARAM);
@@ -417,7 +432,11 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
               ? texts.ungroupedCanvases
               : null;
           return (
-            <section key={section.sectionKey} className="min-w-0 space-y-3">
+            <section
+              key={section.sectionKey}
+              id={section.group?.groupKey ? groupAnchorId(projectKey, section.group.groupKey) : undefined}
+              className="min-w-0 scroll-mt-4 space-y-3"
+            >
               {isFirstOfProject && projects.length > 1 && (
                 <div>
                   <Link href={paths.project(projectKey)} className="text-title-card font-semibold hover:underline">

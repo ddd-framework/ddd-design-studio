@@ -14,6 +14,18 @@ export {
 } from './api/createDesignStudioApi';
 export type * from './api/types';
 export {
+  DesignStudioBreadcrumb,
+  type DesignStudioBreadcrumbProps,
+  useReportDesignStudioTrail,
+} from './breadcrumb/DesignStudioBreadcrumb';
+export {
+  buildDesignStudioTrail,
+  type DesignStudioTrailInput,
+  type DesignStudioTrailKind,
+  type DesignStudioTrailLevel,
+  groupAnchorId,
+} from './breadcrumb/designStudioTrail';
+export {
   type BoardRegion,
   buildBoardDeepLink,
   buildDesignReference,
