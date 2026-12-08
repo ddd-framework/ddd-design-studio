@@ -8,9 +8,13 @@ use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoards;
 use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardExportRegion;
+use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardPictureExport;
 use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardVectorExport;
+use DDD\Domain\DesignStudio\Entities\Runtime\DesignRuntimeDocument;
+use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignBoardRenderedThumbnails;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardSvgExportView;
 use DDD\Domain\DesignStudio\Repo\Argus\Exports\ArgusDesignBoardVectorExport;
+use DDD\Domain\DesignStudio\Repo\Argus\Thumbnails\ArgusDesignBoardRenderedThumbnails;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
@@ -22,8 +26,9 @@ use ImagickException;
 
 /**
  * Boards as files for use outside the studio: one board version of this checkout in one look as SVG, made by the
- * renderer service (job `vector`; needs the renderer, config `DesignStudio.renderer`, renderer 1.2.0), or as the
- * self-contained HTML the studio delivers (no renderer needed). Nothing is stored.
+ * renderer service (job `vector`; needs the renderer, config `DesignStudio.renderer`, renderer 1.2.0), as PNG at a
+ * device scale factor (job `thumbnails`; scale 2 needs renderer 1.4.0; kept in the thumbnail store by version, look
+ * and scale), or as the self-contained HTML the studio delivers (no renderer needed).
  */
 class DesignStudioBoardExportsService extends Service
 {
@@ -32,6 +37,24 @@ class DesignStudioBoardExportsService extends Service
 
     /** @var int Quality of the WebP the export compares its SVG with (as a site would serve the raster picture) */
     public const int COMPARISON_WEBP_QUALITY = 80;
+
+    /** @var int[] Device scale factors of the PNG export */
+    public const array PICTURE_SCALES = [1, 2];
+
+    /** @var int Device scale factor of the PNG export when none is asked for */
+    public const int DEFAULT_PICTURE_SCALE = 2;
+
+    /**
+     * @var string Quota type of the picture route (`#[Quota]`): without an entry in the application's
+     *      `Common.Quota` `types` it limits nothing
+     */
+    public const string PICTURE_QUOTA_TYPE = 'designStudio.boardPicture';
+
+    /** @var int Widest board the renderer renders (wider boards are cut there) */
+    public const int RENDERER_MAXIMUM_WIDTH = 4000;
+
+    /** @var string Why a picture above scale 1 is refused when the renderer answered 1x (before renderer 1.4.0) */
+    public const string RENDERER_WITHOUT_SCALE_REASON = 'the renderer renders at scale 1 only: scale 2 needs design-board-renderer 1.4.0 (device scale factor); ask for scale 1';
 
     /**
      * The board of a canvas named by its file name or its code (`APP ONB-W2`, on its canvas also `ONB-W2` or `W2`).
@@ -84,26 +107,11 @@ class DesignStudioBoardExportsService extends Service
         if (!$designStudioThumbnailsService->isRendererEnabled()) {
             throw new BadRequestException('No renderer is configured (config DesignStudio.renderer): a board can only be exported through the renderer service');
         }
-        /** @var DesignDirectoryReaderService $designDirectoryReaderService */
-        $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
-        $boardContent = $designDirectoryReaderService->readBoardContent($canvasDefinition, (string)$designDirectoryBoard->boardKey);
-        if ($boardContent === null) {
-            throw new BadRequestException("Board $designDirectoryBoard->boardKey cannot be read in this checkout");
-        }
-        /** @var DesignBoardAssetsService $designBoardAssetsService */
-        $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
         $themeStyle = $this->findThemeStyle($canvasDefinition, $themeReference);
         $renderTarget = $this->findRenderTarget($designDirectoryBoard, $frameDeviceKey);
         /** @var DesignSystemDeliveryService $designSystemDeliveryService */
         $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
-        // the renderer loads nothing from the network: the asset files (and the design system's files) travel inside
-        // the board; a runtime is named by hash and uploaded when the renderer lacks it (contract 2)
-        $designRuntimeDocument = $designSystemDeliveryService->buildDocument(
-            $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition),
-            $canvasDefinition,
-            null,
-            DesignRuntimeService::DELIVERY_RENDERER
-        );
+        $designRuntimeDocument = $this->buildRenderDocument($canvasDefinition, $this->readBoardContentForExport($canvasDefinition, $designDirectoryBoard));
         $argusDesignBoardVectorExport = $designRuntimeDocument->usesRuntime() ? new DesignBoardVectorExport() : $this->createVectorExport();
         $argusDesignBoardVectorExport->html = $designRuntimeDocument->html;
         $argusDesignBoardVectorExport->width = max(1, $renderTarget->width);
@@ -123,6 +131,285 @@ class DesignStudioBoardExportsService extends Service
         $designRendererRuntimeClientService = DDDService::instance()->getService(DesignRendererRuntimeClientService::class);
         return $designRendererRuntimeClientService->exportVector(
             $argusDesignBoardVectorExport,
+            $designRuntimeDocument->runtime,
+            $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition)
+        );
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @return string the board file of this checkout as it is now (its content hash can differ from the listing's when
+     *                the file changed in between)
+     * @throws BadRequestException the board cannot be read
+     */
+    protected function readBoardContentForExport(DesignCanvasDefinition $canvasDefinition, DesignDirectoryBoard $designDirectoryBoard): string
+    {
+        /** @var DesignDirectoryReaderService $designDirectoryReaderService */
+        $designDirectoryReaderService = DDDService::instance()->getService(DesignDirectoryReaderService::class);
+        $boardContent = $designDirectoryReaderService->readBoardContent($canvasDefinition, (string)$designDirectoryBoard->boardKey);
+        if ($boardContent === null) {
+            throw new BadRequestException("Board $designDirectoryBoard->boardKey cannot be read in this checkout");
+        }
+        return $boardContent;
+    }
+
+    /**
+     * The board as the renderer gets it: its asset files inlined and, on a canvas with a design system, the design
+     * system element (a board with a code component: its runtime named by hash, uploaded when the renderer lacks it,
+     * contract 2). The renderer loads nothing from the network.
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string $boardContent readBoardContentForExport()
+     * @return DesignRuntimeDocument
+     * @throws BadRequestException
+     * @throws InternalErrorException when the store fails
+     */
+    protected function buildRenderDocument(DesignCanvasDefinition $canvasDefinition, string $boardContent): DesignRuntimeDocument
+    {
+        /** @var DesignBoardAssetsService $designBoardAssetsService */
+        $designBoardAssetsService = DDDService::instance()->getService(DesignBoardAssetsService::class);
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+        return $designSystemDeliveryService->buildDocument(
+            $designBoardAssetsService->inlineAssetReferences($boardContent, $canvasDefinition),
+            $canvasDefinition,
+            null,
+            DesignRuntimeService::DELIVERY_RENDERER
+        );
+    }
+
+    /**
+     * Exports a board of this checkout as PNG at a device scale factor, without SVG and without comparison. A responsive
+     * board is exported in one device frame (the whole page at the device's width). The whole picture is kept in the
+     * thumbnail store under computeBoardPictureKey() (board version, what it pulls in, look, frame, scale, renderer
+     * version) and read from there the next time; at scale 1 the board's thumbnail is used when there is one. A region
+     * is cut from the whole picture. Never upscaled: a renderer that answers 1x to scale 2 fails the export
+     * (RENDERER_WITHOUT_SCALE_REASON).
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @param string|null $themeReference `<themeId>[:<mode>]`; null = the board as authored
+     * @param DesignBoardExportRegion|null $region a part of the board in board pixels; null = the whole board
+     * @param string|null $frameDeviceKey the device frame of a responsive board; null = its first frame
+     * @param int $scale device scale factor, one of PICTURE_SCALES
+     * @return DesignBoardPictureExport the PNG, or the failure (failureReason)
+     * @throws BadRequestException the renderer is not configured, an unknown scale, theme or device frame, the board
+     *         cannot be read
+     * @throws InternalErrorException when the store fails
+     * @throws ImagickException when a region cannot be cut
+     */
+    public function exportBoardAsPng(
+        DesignCanvasDefinition $canvasDefinition,
+        DesignDirectoryBoard $designDirectoryBoard,
+        ?string $themeReference,
+        ?DesignBoardExportRegion $region = null,
+        ?string $frameDeviceKey = null,
+        int $scale = self::DEFAULT_PICTURE_SCALE
+    ): DesignBoardPictureExport {
+        static::assertPictureScale($scale);
+        /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
+        $designStudioThumbnailsService = DDDService::instance()->getService(DesignStudioThumbnailsService::class);
+        if (!$designStudioThumbnailsService->isRendererEnabled()) {
+            throw new BadRequestException('No renderer is configured (config DesignStudio.renderer): a board can only be exported as PNG through the renderer service');
+        }
+        $themeStyle = $this->findThemeStyle($canvasDefinition, $themeReference);
+        $renderTarget = $this->findRenderTarget($designDirectoryBoard, $frameDeviceKey);
+        /** @var DesignCanvasThemesService $designCanvasThemesService */
+        $designCanvasThemesService = DDDService::instance()->getService(DesignCanvasThemesService::class);
+        $themeHash = $designCanvasThemesService->computeThemeHashForCanvas($canvasDefinition, $themeStyle);
+        $pictureKey = $this->computeBoardPictureKey($renderTarget, $themeHash, $scale);
+        $designBoardPictureExport = new DesignBoardPictureExport();
+        $designBoardPictureExport->scale = $scale;
+        $png = $pictureKey !== null ? $this->findStoredBoardPicture($renderTarget, $themeHash, $pictureKey, $scale) : null;
+        if ($png !== null) {
+            $designBoardPictureExport->isFromStore = true;
+        } else {
+            $boardContent = $this->readBoardContentForExport($canvasDefinition, $designDirectoryBoard);
+            $readContentHash = DesignDirectoryReaderService::computeContentHash($boardContent);
+            $designRuntimeDocument = $this->buildRenderDocument($canvasDefinition, $boardContent);
+            $designBoardRenderedThumbnails = $designRuntimeDocument->usesRuntime()
+                ? new DesignBoardRenderedThumbnails()
+                : $this->createRenderedPicture();
+            $designBoardRenderedThumbnails->html = $designRuntimeDocument->html;
+            $designBoardRenderedThumbnails->width = max(1, (int)$renderTarget->width);
+            $designBoardRenderedThumbnails->height = max(1, (int)$renderTarget->height);
+            $designBoardRenderedThumbnails->fullPage = $renderTarget->frameDeviceKey !== null;
+            $designBoardRenderedThumbnails->runsScripts = $renderTarget->runsScripts;
+            $designBoardRenderedThumbnails->themeHash = $themeHash;
+            /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+            $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+            $designBoardRenderedThumbnails->themeStyle = $designSystemDeliveryService->inlineThemeStyleForDocument($themeStyle, $canvasDefinition) ?? '';
+            $designBoardRenderedThumbnails->scale = $scale;
+            $designBoardRenderedThumbnails = $this->renderBoardPicture($designBoardRenderedThumbnails, $designRuntimeDocument, $canvasDefinition);
+            if ($designBoardRenderedThumbnails->failureReason !== null || $designBoardRenderedThumbnails->png === null) {
+                $designBoardPictureExport->failureStatusCode = $designBoardRenderedThumbnails->failureStatusCode;
+                $designBoardPictureExport->failureReason = $designBoardRenderedThumbnails->failureReason ?? 'the renderer answered no picture';
+                $designBoardPictureExport->isFinalFailure = $designBoardRenderedThumbnails->isFinalFailure;
+                return $designBoardPictureExport;
+            }
+            $png = $designBoardRenderedThumbnails->png;
+            $scaleProblem = static::findPictureScaleProblem($png, $designBoardRenderedThumbnails->width, $scale);
+            if ($scaleProblem !== null) {
+                $designBoardPictureExport->failureReason = $scaleProblem;
+                $designBoardPictureExport->isFinalFailure = true;
+                return $designBoardPictureExport;
+            }
+            // only the version the key names is kept: a file that changed since the listing is rendered, not stored
+            if ($pictureKey !== null && $readContentHash === $renderTarget->contentHash) {
+                /** @var DesignStudioFilesService $designStudioFilesService */
+                $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
+                $designBoardPictureExport->isStored = $designStudioFilesService->storeBoardPicture($pictureKey, $png) !== null;
+            }
+        }
+        if ($region !== null) {
+            $png = static::cutRegionOfPicture($png, $region, $scale);
+        }
+        $imageSize = getimagesizefromstring($png);
+        $designBoardPictureExport->png = $png;
+        $designBoardPictureExport->width = $imageSize ? (int)$imageSize[0] : null;
+        $designBoardPictureExport->height = $imageSize ? (int)$imageSize[1] : null;
+        return $designBoardPictureExport;
+    }
+
+    /**
+     * @param int $scale
+     * @return void
+     * @throws BadRequestException for a scale outside PICTURE_SCALES
+     */
+    public static function assertPictureScale(int $scale): void
+    {
+        if (!in_array($scale, static::PICTURE_SCALES, true)) {
+            throw new BadRequestException("Unknown scale $scale (available: " . implode(', ', static::PICTURE_SCALES) . ')');
+        }
+    }
+
+    /**
+     * @param DesignDirectoryBoard $renderTarget a board or the device frame of a responsive board
+     * @param string $themeHash DesignCanvasThemesService::computeThemeHashForCanvas()
+     * @param int $scale
+     * @return string|null the key of the exported picture: the board's thumbnail key (version, what it pulls in, look,
+     *                     frame, scripts, renderer version) with the scale; null for a board without content
+     */
+    public function computeBoardPictureKey(DesignDirectoryBoard $renderTarget, string $themeHash, int $scale): ?string
+    {
+        /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
+        $designStudioThumbnailsService = DDDService::instance()->getService(DesignStudioThumbnailsService::class);
+        $thumbnailKey = $designStudioThumbnailsService->computeThumbnailKeyForBoard($renderTarget, $themeHash);
+        return $thumbnailKey !== null ? hash('sha256', $thumbnailKey . ':picture:scale-' . $scale) : null;
+    }
+
+    /**
+     * @param DesignDirectoryBoard $renderTarget
+     * @param string $themeHash
+     * @param string $pictureKey
+     * @param int $scale
+     * @return string|null the kept picture: an earlier export of the same key, at scale 1 also the board's thumbnail
+     *                     (the same picture); null when neither is kept or no store is configured
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     */
+    protected function findStoredBoardPicture(DesignDirectoryBoard $renderTarget, string $themeHash, string $pictureKey, int $scale): ?string
+    {
+        /** @var DesignStudioFilesService $designStudioFilesService */
+        $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
+        $png = $designStudioFilesService->readBoardPicture($pictureKey);
+        if ($png === null && $scale === 1) {
+            /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
+            $designStudioThumbnailsService = DDDService::instance()->getService(DesignStudioThumbnailsService::class);
+            $thumbnailKey = (string)$designStudioThumbnailsService->computeThumbnailKeyForBoard($renderTarget, $themeHash);
+            $designStudioThumbnail = $designStudioThumbnailsService->findByThumbnailKey($thumbnailKey);
+            $png = $designStudioThumbnail !== null ? $designStudioFilesService->readThumbnail((string)$designStudioThumbnail->objectKey) : null;
+        }
+        return $png !== null && RasterImageDecoder::detectFormat($png) === RasterImageDecoder::FORMAT_PNG ? $png : null;
+    }
+
+    /**
+     * Checks the renderer's picture against the scale asked for, by the PNG header only. Never scales a picture.
+     * @param string $png
+     * @param int $boardWidth the width sent to the renderer (CSS pixels)
+     * @param int $scale
+     * @return string|null why the picture is refused: no PNG, 1x for a scale above 1 (a renderer before 1.4.0:
+     *                     RENDERER_WITHOUT_SCALE_REASON), another width; null when it is boardWidth × scale wide
+     */
+    public static function findPictureScaleProblem(string $png, int $boardWidth, int $scale): ?string
+    {
+        $imageSize = RasterImageDecoder::detectFormat($png) === RasterImageDecoder::FORMAT_PNG ? getimagesizefromstring($png) : false;
+        if (!$imageSize) {
+            return 'the renderer answered no PNG';
+        }
+        $cssWidth = min(static::RENDERER_MAXIMUM_WIDTH, max(1, $boardWidth));
+        $pixelWidth = (int)$imageSize[0];
+        if ($pixelWidth === $cssWidth * $scale) {
+            return null;
+        }
+        if ($scale > 1 && $pixelWidth === $cssWidth) {
+            return static::RENDERER_WITHOUT_SCALE_REASON;
+        }
+        return "the renderer answered a picture $pixelWidth px wide, expected " . ($cssWidth * $scale) . " px (board $cssWidth px at scale $scale)";
+    }
+
+    /**
+     * @param string $png the whole picture at `scale`
+     * @param DesignBoardExportRegion $region in board (CSS) pixels
+     * @param int $scale
+     * @return string PNG of the region (clamped to the picture), decoded with the PNG coder fixed
+     * @throws BadRequestException when the region lies outside the picture
+     * @throws ImagickException
+     */
+    public static function cutRegionOfPicture(string $png, DesignBoardExportRegion $region, int $scale): string
+    {
+        $imagick = DesignStudioFilesService::readPng($png);
+        try {
+            $x = $region->x * $scale;
+            $y = $region->y * $scale;
+            $width = min($region->width * $scale, $imagick->getImageWidth() - $x);
+            $height = min($region->height * $scale, $imagick->getImageHeight() - $y);
+            if ($width < 1 || $height < 1) {
+                throw new BadRequestException('Region ' . $region->toRegionText() . ' lies outside the board ('
+                    . intdiv($imagick->getImageWidth(), $scale) . ' × ' . intdiv($imagick->getImageHeight(), $scale) . ' px)');
+            }
+            $imagick->cropImage($width, $height, $x, $y);
+            $imagick->setImagePage(0, 0, 0, 0);
+            RasterImageDecoder::setOutputFormat($imagick, RasterImageDecoder::FORMAT_PNG);
+            return $imagick->getImageBlob();
+        } finally {
+            $imagick->clear();
+        }
+    }
+
+    /**
+     * @return ArgusDesignBoardRenderedThumbnails a new picture through the renderer (a test double replaces it)
+     */
+    protected function createRenderedPicture(): ArgusDesignBoardRenderedThumbnails
+    {
+        return new ArgusDesignBoardRenderedThumbnails();
+    }
+
+    /**
+     * Renders one picture with the renderer's `thumbnails` job, within DesignStudio.renderer.timeoutSeconds: a board
+     * without a code component through Argus, one with a code component with contract 2.
+     * @param DesignBoardRenderedThumbnails $designBoardRenderedThumbnails the job (html, size, theme, scale)
+     * @param DesignRuntimeDocument $designRuntimeDocument
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @return DesignBoardRenderedThumbnails the job with png or the failure
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     */
+    protected function renderBoardPicture(
+        DesignBoardRenderedThumbnails $designBoardRenderedThumbnails,
+        DesignRuntimeDocument $designRuntimeDocument,
+        DesignCanvasDefinition $canvasDefinition
+    ): DesignBoardRenderedThumbnails {
+        if ($designBoardRenderedThumbnails instanceof ArgusDesignBoardRenderedThumbnails) {
+            $designBoardRenderedThumbnails->startRender();
+            $designBoardRenderedThumbnails->finishRender();
+            return $designBoardRenderedThumbnails;
+        }
+        /** @var DesignSystemDeliveryService $designSystemDeliveryService */
+        $designSystemDeliveryService = DDDService::instance()->getService(DesignSystemDeliveryService::class);
+        /** @var DesignRendererRuntimeClientService $designRendererRuntimeClientService */
+        $designRendererRuntimeClientService = DDDService::instance()->getService(DesignRendererRuntimeClientService::class);
+        return $designRendererRuntimeClientService->renderThumbnail(
+            $designBoardRenderedThumbnails,
             $designRuntimeDocument->runtime,
             $designSystemDeliveryService->getDesignSystemDefinitionOfCanvas($canvasDefinition)
         );
@@ -274,18 +561,21 @@ class DesignStudioBoardExportsService extends Service
      * @param string|null $themeReference
      * @param string|null $frameDeviceKey
      * @param DesignBoardExportRegion|null $region
-     * @param string $extension file extension without the dot (`svg`, `html`)
-     * @return string `<board>[-<theme>][-<device>][-<region>].<extension>`, only letters, digits, `-` and `_`
+     * @param string $extension file extension without the dot (`svg`, `html`, `png`)
+     * @param int|null $scale device scale factor of a picture above 1 (`-2x`); null or 1 = no part
+     * @return string `<board>[-<theme>][-<device>][-<region>][-<scale>x].<extension>`, only letters, digits, `-` and `_`
+     *                before the extension
      */
     public static function buildFileName(
         string $boardKey,
         ?string $themeReference,
         ?string $frameDeviceKey,
         ?DesignBoardExportRegion $region,
-        string $extension = 'svg'
+        string $extension = 'svg',
+        ?int $scale = null
     ): string {
         $parts = [(string)preg_replace('/(\.dc)?\.html$/', '', $boardKey)];
-        foreach ([$themeReference, $frameDeviceKey, $region?->toRegionText()] as $part) {
+        foreach ([$themeReference, $frameDeviceKey, $region?->toRegionText(), $scale !== null && $scale > 1 ? $scale . 'x' : null] as $part) {
             if ($part !== null && $part !== '') {
                 $parts[] = $part;
             }

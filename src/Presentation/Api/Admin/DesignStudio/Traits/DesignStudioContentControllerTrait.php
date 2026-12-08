@@ -9,6 +9,7 @@ use DDD\Domain\DesignStudio\Entities\Components\DesignComponentExpansion;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
 use DDD\Domain\DesignStudio\Services\DesignBoardAssetsService;
 use DDD\Domain\DesignStudio\Services\DesignBoardContentService;
+use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\DesignStudio\Services\DesignComponentsService;
 use DDD\Domain\DesignStudio\Services\DesignRuntimeService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
@@ -19,14 +20,18 @@ use DDD\Domain\DesignStudio\Services\DesignSystemReaderService;
 use DDD\Domain\DesignStudio\Services\DesignThemeProviderService;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioAssetContentGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardContentGetRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardPictureGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioDesignSystemFileContentGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioRuntimeFileContentGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioRuntimeFileResponseDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioThumbnailContentGetRequestDto;
+use DDD\Infrastructure\Exceptions\BadGatewayException;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
+use DDD\Infrastructure\Quota\Quota;
 use DDD\Infrastructure\Services\DDDService;
+use DDD\Infrastructure\Untrusted\UntrustedContentHeaders;
 use DDD\Presentation\Base\Dtos\FileResponseDto;
 use DDD\Presentation\Base\Dtos\HtmlResponseDto;
 use DDD\Presentation\Base\Dtos\ImageResponseDto;
@@ -508,6 +513,78 @@ trait DesignStudioContentControllerTrait
         $response = new ImageResponseDto($image, 200, [], in_array($mediaType, ['image/png', 'image/webp', 'image/jpeg'], true) ? $mediaType : 'application/octet-stream');
         $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
         $this->setDesignStudioContentHeaders($response, sha1($image), true);
+        return $response;
+    }
+
+    /**
+     * A board of the checkout as PNG download at a device scale factor (`scale` 1 or 2, default 2; the `pngUrl` of the
+     * board view), in the look `theme`, a responsive board in the device frame `device` (default its first). Access as
+     * on the thumbnail and board routes, every failure a 404: the content token, the canvas visible to its account
+     * (getCanvasDefinition()), the board's version on a canvas the account may view (isBoardContentVisibleTo()); a
+     * `contentHash` that is no longer the checkout's version answers 404. The picture is rendered by the renderer's
+     * picture job within DesignStudio.renderer.timeoutSeconds and kept in the thumbnail store by version, look, frame
+     * and scale (DesignStudioBoardExportsService::exportBoardAsPng()), so a second download renders nothing; the quota
+     * type DesignStudioBoardExportsService::PICTURE_QUOTA_TYPE lets the application limit renders. Served as
+     * `attachment` with a file name of letters, digits, `-` and `_` only.
+     * @param DesignStudioBoardPictureGetRequestDto $requestDto
+     * @param DesignBoardContentService $designBoardContentService
+     * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
+     * @param DesignStudioBoardExportsService $designStudioBoardExportsService
+     * @return ImageResponseDto
+     * @throws BadGatewayException the renderer failed (busy, unreachable, the board failed)
+     * @throws BadRequestException an unknown theme, device or scale, a renderer that cannot render at the scale, no
+     *         renderer configured
+     * @throws InternalErrorException
+     * @throws NotFoundException
+     */
+    #[Get('/pictures/{projectKey}/{canvasKey}/{boardKey}', requirements: ['boardKey' => '[^/]+'])]
+    #[Quota(DesignStudioBoardExportsService::PICTURE_QUOTA_TYPE)]
+    public function getBoardPicture(
+        DesignStudioBoardPictureGetRequestDto $requestDto,
+        DesignBoardContentService $designBoardContentService,
+        DesignStudioCanvasViewsService $designStudioCanvasViewsService,
+        DesignStudioBoardExportsService $designStudioBoardExportsService
+    ): ImageResponseDto {
+        $account = $designBoardContentService->authenticateContentToken($requestDto->token);
+        $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
+        $designDirectoryBoard = $designStudioCanvasViewsService->getDirectoryBoard($canvasDefinition, $requestDto->boardKey);
+        if (
+            $designDirectoryBoard->contentHash === null
+            || ($requestDto->contentHash !== null && $requestDto->contentHash !== $designDirectoryBoard->contentHash)
+            || !$designStudioCanvasViewsService->isBoardContentVisibleTo($account, $designDirectoryBoard->contentHash)
+        ) {
+            throw new NotFoundException('Design content not found');
+        }
+        $scale = $requestDto->scale ?? DesignStudioBoardExportsService::DEFAULT_PICTURE_SCALE;
+        $themeReference = $requestDto->theme !== null && trim($requestDto->theme) !== '' ? $requestDto->theme : null;
+        $designBoardPictureExport = $designStudioBoardExportsService->exportBoardAsPng(
+            $canvasDefinition,
+            $designDirectoryBoard,
+            $themeReference,
+            null,
+            $requestDto->device,
+            $scale
+        );
+        if ($designBoardPictureExport->failureReason !== null || $designBoardPictureExport->png === null) {
+            $failureReason = 'The renderer could not render the board: ' . ($designBoardPictureExport->failureReason ?? 'no picture');
+            throw $designBoardPictureExport->isFinalFailure ? new BadRequestException($failureReason) : new BadGatewayException($failureReason);
+        }
+        $response = new ImageResponseDto($designBoardPictureExport->png, 200, [], 'image/png');
+        $response->headers->set('Content-Disposition', UntrustedContentHeaders::buildContentDisposition(
+            false,
+            DesignStudioBoardExportsService::buildFileName(
+                (string)$designDirectoryBoard->boardKey,
+                $themeReference,
+                $designDirectoryBoard->isResponsive ? $requestDto->device : null,
+                null,
+                'png',
+                $scale
+            )
+        ));
+        $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
+        // never immutable: the theme's style and the files the board pulls in can change under the same URL; the
+        // store keeps the picture by all of them, so a repeated download renders nothing anyway
+        $this->setDesignStudioContentHeaders($response, sha1($designBoardPictureExport->png), false);
         return $response;
     }
 

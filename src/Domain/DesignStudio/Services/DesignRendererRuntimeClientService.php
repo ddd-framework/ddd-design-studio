@@ -50,7 +50,7 @@ class DesignRendererRuntimeClientService extends Service
     /**
      * Renders one picture of a board that uses a code component.
      * @param DesignBoardRenderedThumbnails $designBoardRenderedThumbnails html (renderer document with the runtime's
-     *        elements and the theme marker), width, height, fullPage, runsScripts, themeHash, themeStyle
+     *        elements and the theme marker), width, height, fullPage, runsScripts, themeHash, themeStyle, scale
      * @param DesignRuntime $designRuntime the runtime the document uses
      * @param DesignSystemDefinition $designSystemDefinition its design system (the files to upload)
      * @return DesignBoardRenderedThumbnails the same instance with png or the failure
@@ -71,6 +71,10 @@ class DesignRendererRuntimeClientService extends Service
         }
         if ($designBoardRenderedThumbnails->runsScripts) {
             $body['scripts'] = true;
+        }
+        if ($designBoardRenderedThumbnails->scale > 1) {
+            // the PNG export (renderer 1.4.0); thumbnails never send it
+            $body['scale'] = $designBoardRenderedThumbnails->scale;
         }
         $designRendererAnswer = $this->sendRuntimeJob('thumbnails', $body, $designRuntime, $designSystemDefinition);
         $data = $designRendererAnswer->data;

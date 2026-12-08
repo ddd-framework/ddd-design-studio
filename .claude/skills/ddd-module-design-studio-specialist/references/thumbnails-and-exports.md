@@ -139,6 +139,30 @@ php bin/console app:design-studio:export app onboarding home.html --device=iphon
 - In the studio: the "SVG" button of the focus view (shown when the renderer is configured) exports the board in the
   canvas' look, the marked region when one is marked, and offers the download with the same numbers and comparison.
 
+## Export a board as PNG (scale 2: renderer 1.4.0)
+
+```bash
+php bin/console app:design-studio:export app onboarding "APP ONB-W2" --format=png --theme=brand:1:dark      # scale 2 (default)
+php bin/console app:design-studio:export app onboarding home.html --format=png --scale=1 --device=iphone-16 --region=0,560,393,200
+```
+
+- Only the renderer's picture job (`thumbnails`, the configured endpoint): no SVG step, no comparison, no diff.
+  `--region`, `--device`, `--theme`, `--out` as for SVG; default file `<board>[-<theme>][-<device>][-<region>][-2x].png`.
+  `--raster-out` / `--comparison-out` are refused for png, `--scale` for svg and html; a scale other than 1 or 2 too.
+- `--scale` is the browser's device scale factor (default 2): twice the pixels, same layout. The job carries `scale`
+  only above 1 (thumbnails keep their request). Renderer 1.4.0 knows the field; an older one answers 1x, the studio
+  reads the PNG header and refuses with "the renderer renders at scale 1 only: scale 2 needs design-board-renderer
+  1.4.0 …" (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`). Never upscaled.
+- The whole picture is kept in the thumbnail store as `<prefix>/pictures/<pictureKey>.png`
+  (`computeBoardPictureKey()`: thumbnail key + scale) and read the next time (the output says "kept from an earlier
+  render"); at scale 1 the board's thumbnail serves when it exists. A region is cut from the whole picture. The
+  `pictures/` objects are outside `prune-thumbnails`.
+- The studio's "Download PNG" uses the content route `GET <contentBasePath>/pictures/{projectKey}/{canvasKey}/{boardKey}`
+  (`pngUrl` of the board view; query `token`, `contentHash`, `theme`, `device`, `scale`): access as the thumbnail
+  route (404 for everything refused, a stale `contentHash` included), `attachment` with a safe file name, 502 on a
+  renderer failure, quota type `designStudio.boardPicture` (key it `BY_IP`: the route is public at the firewall).
+  A frontend before 0.15.1 keeps downloading the thumbnail; a backend before 0.15.1 sends no `pngUrl`.
+
 Export the delivered board as one self-contained HTML file (no renderer needed; design system, assets and theme inlined):
 
 ```bash
@@ -146,7 +170,7 @@ php bin/console app:design-studio:export app onboarding welcome.html --format=ht
 ```
 
 - `--theme` defaults to the canvas' reference theme (a theme file of its design system too); default file
-  `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused.
+  `<board>[-<theme>].html`; `--region`, `--device`, `--scale`, `--raster-out`, `--comparison-out` are refused.
 - `<script>` elements are removed unless the canvas runs board scripts. Without board scripts the file starts its
   `<head>` with a `<meta>` CSP (`DesignStudioBoardExportsService::EXPORT_CONTENT_SECURITY_POLICY`: inline styles,
   `data:` images, fonts and media only), so handlers and `javascript:` URLs left in the markup never run from disk. A

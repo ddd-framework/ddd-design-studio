@@ -9,6 +9,10 @@ use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComment;
 use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComments;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
+use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
+use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardExportRegion;
+use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardPictureExport;
+use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioOverview;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioProjectSummaries;
@@ -16,12 +20,16 @@ use DDD\Domain\DesignStudio\Services\DesignAccessPolicyService;
 use DDD\Domain\DesignStudio\Services\DesignBoardAssetsService;
 use DDD\Domain\DesignStudio\Services\DesignBoardContentService;
 use DDD\Domain\DesignStudio\Services\DesignProjectDefinitionsService;
+use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailsService;
+use DDD\Infrastructure\Exceptions\BadGatewayException;
+use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Infrastructure\Services\AuthService;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioAssetContentGetRequestDto;
+use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioBoardPictureGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioCommentGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioCommentPatchRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioCommentReplyRequestDto;
@@ -40,8 +48,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * Every route honours DesignAccessPolicyService::canViewProject() / canViewCanvas(): a canvas the viewer may not see
- * answers 404 on the comment-id routes (before the action runs), on the content routes (board, asset, thumbnail), and
- * is left out of the expiring threads.
+ * answers 404 on the comment-id routes (before the action runs), on the content routes (board, asset, thumbnail, PNG
+ * download), and is left out of the expiring threads.
  */
 class DesignStudioCanvasVisibilityTest extends DesignSystemTestCase
 {
@@ -372,6 +380,155 @@ class DesignStudioCanvasVisibilityTest extends DesignSystemTestCase
         $designStudioThumbnailsService->contentHash = $contentHashesByCanvasKey['onboarding'];
         $controller->getThumbnail($thumbnailRequestDto, $this->createContentService(), $designStudioThumbnailsService);
         $this->assertSame(1, $designStudioThumbnailsService->deliveredCount);
+    }
+
+    /**
+     * An exports service that records the pictures it is asked for and answers a PNG (or the failure set).
+     */
+    protected function createRecordingPictureExportsService(): DesignStudioBoardExportsService
+    {
+        return new class extends DesignStudioBoardExportsService {
+            /** @var array<int, array{boardKey: ?string, scale: int, device: ?string, theme: ?string}> */
+            public array $pictureCalls = [];
+
+            public ?string $failureReason = null;
+
+            public bool $isFinalFailure = false;
+
+            public function exportBoardAsPng(
+                DesignCanvasDefinition $canvasDefinition,
+                DesignDirectoryBoard $designDirectoryBoard,
+                ?string $themeReference,
+                ?DesignBoardExportRegion $region = null,
+                ?string $frameDeviceKey = null,
+                int $scale = self::DEFAULT_PICTURE_SCALE
+            ): DesignBoardPictureExport {
+                $this->pictureCalls[] = ['boardKey' => $designDirectoryBoard->boardKey, 'scale' => $scale, 'device' => $frameDeviceKey, 'theme' => $themeReference];
+                $designBoardPictureExport = new DesignBoardPictureExport();
+                $designBoardPictureExport->scale = $scale;
+                $designBoardPictureExport->failureReason = $this->failureReason;
+                $designBoardPictureExport->isFinalFailure = $this->isFinalFailure;
+                $designBoardPictureExport->png = $this->failureReason === null ? "\x89PNG\r\n\x1a\npicture" : null;
+                return $designBoardPictureExport;
+            }
+        };
+    }
+
+    protected function createPictureRequest(string $canvasKey, string $boardKey, ?string $contentHash = null): DesignStudioBoardPictureGetRequestDto
+    {
+        $pictureRequestDto = new DesignStudioBoardPictureGetRequestDto();
+        $pictureRequestDto->projectKey = 'app';
+        $pictureRequestDto->canvasKey = $canvasKey;
+        $pictureRequestDto->boardKey = $boardKey;
+        $pictureRequestDto->token = 't';
+        $pictureRequestDto->contentHash = $contentHash;
+        return $pictureRequestDto;
+    }
+
+    public function testPictureRouteAnswers404LikeTheContentRoutesAndRendersNothing(): void
+    {
+        $controller = new class {
+            use DesignStudioContentControllerTrait;
+        };
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $refusedRequests = [
+            'hidden canvas' => [$this->createPictureRequest('secret', 's.html'), new DesignStudioCanvasViewsService()],
+            'board not on the canvas' => [$this->createPictureRequest('onboarding', 'missing.html'), new DesignStudioCanvasViewsService()],
+            'version no longer the checkout\'s' => [$this->createPictureRequest('onboarding', 'a.html', str_repeat('0', 40)), new DesignStudioCanvasViewsService()],
+            'board version on no visible canvas' => [$this->createPictureRequest('onboarding', 'a.html'), new class extends DesignStudioCanvasViewsService {
+                public function isBoardContentVisibleTo(?Account $account, string $contentHash): bool
+                {
+                    return false;
+                }
+            }],
+        ];
+        foreach ($refusedRequests as $case => [$pictureRequestDto, $designStudioCanvasViewsService]) {
+            try {
+                $controller->getBoardPicture($pictureRequestDto, $this->createContentService(), $designStudioCanvasViewsService, $designStudioBoardExportsService);
+                $this->fail("The picture route answered: $case");
+            } catch (NotFoundException) {
+            }
+        }
+        $invalidTokenContentService = new class extends DesignBoardContentService {
+            public function authenticateContentToken(?string $contentToken): Account
+            {
+                throw new NotFoundException('Design content not found');
+            }
+        };
+        try {
+            $controller->getBoardPicture($this->createPictureRequest('onboarding', 'a.html'), $invalidTokenContentService, new DesignStudioCanvasViewsService(), $designStudioBoardExportsService);
+            $this->fail('The picture route answered without a valid token');
+        } catch (NotFoundException) {
+        }
+        $this->assertSame([], $designStudioBoardExportsService->pictureCalls);
+    }
+
+    public function testPictureRouteServesTheBoardAsPngAttachmentAtScale2(): void
+    {
+        $controller = new class {
+            use DesignStudioContentControllerTrait;
+        };
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $designStudioCanvasViewsService = new DesignStudioCanvasViewsService();
+        $contentHash = $designStudioCanvasViewsService->getDirectoryBoard($designStudioCanvasViewsService->getCanvasDefinition('app', 'onboarding'), 'a.html')->contentHash;
+        $pictureRequestDto = $this->createPictureRequest('onboarding', 'a.html', $contentHash);
+        $pictureRequestDto->theme = 'brand:1:dark';
+
+        $response = $controller->getBoardPicture($pictureRequestDto, $this->createContentService(), $designStudioCanvasViewsService, $designStudioBoardExportsService);
+
+        $this->assertSame([['boardKey' => 'a.html', 'scale' => 2, 'device' => null, 'theme' => 'brand:1:dark']], $designStudioBoardExportsService->pictureCalls);
+        $this->assertSame('image/png', $response->headers->get('Content-Type'));
+        $this->assertSame('attachment; filename=a-brand-1-dark-2x.png', $response->headers->get('Content-Disposition'));
+        $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+        $this->assertSame("default-src 'none'; sandbox", $response->headers->get('Content-Security-Policy'));
+        $this->assertStringContainsString('no-cache', (string)$response->headers->get('Cache-Control'));
+
+        $pictureRequestDto->scale = 1;
+        $pictureRequestDto->theme = null;
+        $response = $controller->getBoardPicture($pictureRequestDto, $this->createContentService(), $designStudioCanvasViewsService, $designStudioBoardExportsService);
+        $this->assertSame(1, $designStudioBoardExportsService->pictureCalls[1]['scale']);
+        $this->assertSame('attachment; filename=a.png', $response->headers->get('Content-Disposition'));
+    }
+
+    public function testThePictureUrlOfABoardViewNamesTheVersionAndTheLook(): void
+    {
+        $designStudioCanvasViewsService = new class extends DesignStudioCanvasViewsService {
+            public function buildBoardPictureUrlForTest(...$arguments): string
+            {
+                return $this->buildBoardPictureUrl(...$arguments);
+            }
+        };
+        $designDirectoryBoard = new DesignDirectoryBoard();
+        $designDirectoryBoard->boardKey = 'a b.html';
+        $designDirectoryBoard->contentHash = str_repeat('c', 40);
+        $designAppliedTheme = new DesignAppliedTheme();
+        $designAppliedTheme->themeReference = 'brand:1:dark';
+
+        $this->assertSame(
+            '/content/pictures/app/onboarding/a%20b.html?token=t&contentHash=' . str_repeat('c', 40) . '&theme=brand%3A1%3Adark',
+            $designStudioCanvasViewsService->buildBoardPictureUrlForTest('/content/pictures/app/onboarding/', 'token=t', $designDirectoryBoard, $designAppliedTheme)
+        );
+        $this->assertStringEndsWith('&contentHash=' . str_repeat('c', 40), $designStudioCanvasViewsService->buildBoardPictureUrlForTest('/p/', 'token=t', $designDirectoryBoard, null));
+    }
+
+    public function testPictureRouteNamesTheRenderersFailure(): void
+    {
+        $controller = new class {
+            use DesignStudioContentControllerTrait;
+        };
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $designStudioBoardExportsService->failureReason = 'renderer busy';
+        try {
+            $controller->getBoardPicture($this->createPictureRequest('onboarding', 'a.html'), $this->createContentService(), new DesignStudioCanvasViewsService(), $designStudioBoardExportsService);
+            $this->fail('A failed render answered');
+        } catch (BadGatewayException $badGatewayException) {
+            $this->assertStringContainsString('renderer busy', $badGatewayException->getMessage());
+        }
+        $designStudioBoardExportsService->failureReason = DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON;
+        $designStudioBoardExportsService->isFinalFailure = true;
+        $this->expectException(BadRequestException::class);
+        $this->expectExceptionMessage('scale 2 needs design-board-renderer 1.4.0');
+        $controller->getBoardPicture($this->createPictureRequest('onboarding', 'a.html'), $this->createContentService(), new DesignStudioCanvasViewsService(), $designStudioBoardExportsService);
     }
 
     /**

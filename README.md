@@ -530,7 +530,8 @@ Object keys: `<prefix>/snapshots/<contentHash>.html`, the snapshot files of a co
 (for a board that uses components with the versions of its component files; the files themselves under `snapshots/assets/`),
 `<prefix>/snapshots/themes/<themeHash>.files.json`, `<prefix>/snapshots/runtime/<sha256>` (runtime files and
 manifests of a commented state, by content hash),
-see [Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbnails/<thumbnailKey>.png` and
+see [Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/pictures/<pictureKey>.png` (exported board
+pictures, [Exporting a board as PNG](#exporting-a-board-as-png); in the thumbnail store), `<prefix>/thumbnails/<thumbnailKey>.png` and
 `<prefix>/thumbnails/<thumbnailKey>-w120.png`, and a preview for middle zoom levels, at most 640 px wide, as
 `<prefix>/thumbnails/<thumbnailKey>-w640.webp` (`.jpg` where Imagick has no WebP). The canvas loads the full PNG only
 when a board is drawn wider than 800 px; a thumbnail stored before previews existed gets its preview on first request.
@@ -1167,11 +1168,13 @@ Comments written through the API have the author kind `USER`. A comment text has
 |---|---|---|
 | GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe in the state the URL names; query `token` (required), `contentHash`, `assetsHash`, `theme`, `themeHash`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
 | GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG, `cover` WebP / JPEG: the top of the board for the start page, up to 1280 px wide, `coverMedium`: the same up to 640 px) |
+| GET | `/pictures/{projectKey}/{canvasKey}/{boardKey}` | the board of the checkout as full-size PNG download ([Exporting a board as PNG](#exporting-a-board-as-png)); query `token` (required), `contentHash` (a version that is no longer the checkout's: 404), `theme`, `device` (a responsive board's frame; default its first), `scale` (`1` or `2`, default `2`). Rendered on the first request within `DesignStudio.renderer.timeoutSeconds`, then kept; `attachment` with a safe file name; quota type `designStudio.boardPicture` |
 | GET | `/assets/{projectKey}/{canvasKey}/{assetPath}` | an image of the canvas' `assets/` folder; query `token` (required), `v` (the file's blob hash: the checkout's file when it matches, else the copy kept with a commented version) |
 | GET | `/designSystems/{designSystemKey}/runtime/{fileName}` | a file of the design system's runtime ([Runtime route](#runtime-route)); query `token` (required), `v` (SHA-256 of the file) |
 | GET | `/designSystems/{designSystemKey}/{filePath}` | a stylesheet, font or image of a design system (`styles/…`, `fonts/…`, `images/…`); query `token` (required), `v` (the file's blob hash, as for asset files), `designSystemHash` (stylesheets: the state whose file versions the rewritten references name; without it the checkout's state, not immutable) |
 
-The canvas view carries ready-made URLs (`htmlUrl`, `thumbnailUrl`, `thumbnailSmallUrl`), including the token. `htmlUrl`
+The canvas view carries ready-made URLs (`htmlUrl`, `thumbnailUrl`, `thumbnailSmallUrl`, and with a renderer `pngUrl`:
+the PNG download at scale 2 in the view's look), including the token. `htmlUrl`
 carries `assetsHash` for a board that pulls in files and `theme` with `themeHash` when a theme applies; a board without
 asset files and without a theme, on a canvas without a design system, has the parameters it had before. The parameter
 keeps the name `assetsHash` but carries the board's **dependencies hash** (`dependenciesHash` of the board view): on a
@@ -1218,7 +1221,7 @@ canvas. Boards are the files of the checkout the command runs in.
 | `app:design-studio:status` | `project canvas board status` | `--as=<name>` (default `Agent`) | sets the review status of a board |
 | `app:design-studio:theme` | `[theme]` | `--search=<text>` | without argument: lists the themes of the provider; with a theme reference: prints its `<style>` element (theme files of design systems are not listed here) |
 | `app:design-studio:thumbnails` | `project canvas` | `--theme=<reference>`, `--render` | reports how many pictures (fixed boards and device frames of responsive boards) have a thumbnail in the look and the newest render request with its failed pictures; warns when the theme provider answers a different style on each call; `--render` files a request for the missing ones |
-| `app:design-studio:export` | `project canvas board` | `--format=svg\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=html` writes the delivered board (components expanded) as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused) |
+| `app:design-studio:export` | `project canvas board` | `--format=svg\|png\|html`, `--theme=<reference>`, `--out=<file>`, `--region=x,y,width,height`, `--device=<key>`, `--scale=1\|2`, `--raster-out=<file.webp\|.png>`, `--comparison-out=<file.png>` | exports a board (file name or code) as SVG through the renderer (renderer 1.2.0) and prints the SVG's size (and gzip size) next to the raster picture's as WebP and PNG and the share of pixels that differ from the raster picture. See "Exporting a board as SVG". `--format=png` writes the board as PNG through the renderer's picture job only, at `--scale` 1 or 2 (default 2; 2 needs renderer 1.4.0), without SVG and comparison (default `<board>[-<theme>][-<device>][-<region>][-2x].png`; `--raster-out`, `--comparison-out` are refused). See "Exporting a board as PNG". `--format=html` writes the delivered board (components expanded) as one self-contained HTML file without the renderer (default `<board>[-<theme>].html`; `--region`, `--device`, `--raster-out`, `--comparison-out` are refused). `--scale` applies to png only |
 | `app:design-studio:prune` | — | `--dryRun` | deletes expired comment threads (or reports them) and lists the ones expiring soon; thumbnails: `app:design-studio:prune-thumbnails` |
 | `app:design-studio:prune-thumbnails` | — | `--delete`, `--graceDays=<days>` (default `7`), `--project=<key>`, `-v` | reports the thumbnails nothing shows any more (kept / prunable by reason with the bytes of their full pictures / skipped by the grace period); `--delete` deletes their pictures and rows; `-v` lists each key with its reason and status. Exit code 1 when a delete failed. See "Pruning thumbnails" |
 
@@ -1232,6 +1235,7 @@ php bin/console app:design-studio:comments app onboarding --resolve=42 --text="d
 php bin/console app:design-studio:status app onboarding welcome.html IN_REVIEW
 php bin/console app:design-studio:export app onboarding "APP ONB-W2" --theme=brand:1:dark --out=welcome.svg --comparison-out=welcome-comparison.png
 php bin/console app:design-studio:export app onboarding welcome.html --format=html --theme=ocean
+php bin/console app:design-studio:export app onboarding "APP ONB-W2" --format=png --scale=2 --theme=brand:1:dark --out=welcome@2x.png
 ```
 
 ### Exporting a board as HTML
@@ -1265,6 +1269,51 @@ converts it to SVG.
   for animation by the board's ids.
 - The endpoint is the configured thumbnails endpoint with `/thumbnails` replaced by `/vector`; an older renderer answers
   404 ("it needs renderer 1.2.0").
+
+### Exporting a board as PNG
+
+`app:design-studio:export --format=png` and the content route `/pictures/{projectKey}/{canvasKey}/{boardKey}` (the
+`pngUrl` of the board view, "Download PNG" in the studio) render the board of the checkout — asset files inlined, in
+the theme, a responsive board in one device frame as a whole page — with the renderer's picture job (`thumbnails`, the
+configured endpoint), nothing else: no SVG, no comparison.
+
+- **Scale.** `--scale` / `scale` is the browser's device scale factor: `2` (default) gives twice the pixels in each
+  direction with the same layout (a 390 px phone board becomes 780 px wide), `1` the board's own pixels. Scale 2 needs
+  renderer 1.4.0 (`scale` field of the job). An older renderer answers 1x; the studio reads the PNG header and refuses
+  (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`) instead of upscaling. `--scale=1` works with every
+  renderer.
+- **Kept.** The whole picture is stored in the thumbnail store as `<prefix>/pictures/<pictureKey>.png`
+  (`DesignStudioBoardExportsService::computeBoardPictureKey()`: the board's thumbnail key — board version, what it pulls
+  in, theme, device frame, scripts, `rendererVersion` — with the scale) and read from there the next time; at scale 1
+  the board's thumbnail is used when it exists. A board file that changed while it was read is rendered but not kept.
+  Without a configured store every request renders. These objects are named by content (a changed board or theme gets
+  a new key) and are not removed by `prune-thumbnails`.
+- **Region.** `--region` (command only) is cut from the whole picture at the scale (`10,20,100,50` at scale 2: 200 ×
+  100 px from 20,40); the whole picture is what is kept.
+- **Route.** Access exactly as the thumbnail and board routes (content token, canvas visible to its account,
+  `isBoardContentVisibleTo()`), every failure a 404; a `contentHash` that is no longer the checkout's version answers
+  404 (the picture is always the checkout's). The answer is `image/png`, `Content-Disposition: attachment` with the
+  file name of the command's default (letters, digits, `-`, `_`), `nosniff`, `Content-Security-Policy: default-src
+  'none'; sandbox`, `private, no-cache`. A render takes at most `DesignStudio.renderer.timeoutSeconds` (default 60);
+  a renderer failure answers 502 with the reason, a renderer without the scale 400. The route is marked
+  `#[Quota('designStudio.boardPicture')]` (`PICTURE_QUOTA_TYPE`): without an entry in the application's
+  `config/app/Common/Quota.php` it limits nothing; with one, e.g. `'designStudio.boardPicture' => [['keyBy' =>
+  QuotaKeyStrategy::BY_IP, 'limits' => ['minute' => 6]]]` (format: Core's `Common.Quota`), it answers 429. Key it by
+  IP: the route is public at the firewall (the account comes from the token inside the action), so `BY_ACCOUNT` finds
+  no account when the quota is checked and lets every request through.
+- **Code.** The route is `DesignStudioContentControllerTrait::getBoardPicture()` with
+  `DesignStudioBoardPictureGetRequestDto`; the board view's field is `DesignStudioBoardView::$pngUrl`. The export is
+  `DesignStudioBoardExportsService::exportBoardAsPng()`, answering a `DesignBoardPictureExport` (`png`, `width`,
+  `height`, `scale`, `isFromStore`, `isStored`, `failureReason`, `isFinalFailure`); the scale is checked by
+  `DesignStudioBoardExportsService::assertPictureScale()` against `DesignStudioBoardExportsService::PICTURE_SCALES`
+  (default `DesignStudioBoardExportsService::DEFAULT_PICTURE_SCALE`), the renderer's answer by
+  `DesignStudioBoardExportsService::findPictureScaleProblem()` (a board is at most
+  `DesignStudioBoardExportsService::RENDERER_MAXIMUM_WIDTH` pixels wide), a region cut by
+  `DesignStudioBoardExportsService::cutRegionOfPicture()`; the quota type is
+  `DesignStudioBoardExportsService::PICTURE_QUOTA_TYPE`. The job's field is `DesignBoardRenderedThumbnails::$scale`.
+  The store: `DesignStudioFilesService::storeBoardPicture()`, `DesignStudioFilesService::readBoardPicture()`,
+  `DesignStudioFilesService::getBoardPictureObjectKey()`. The command's formats are `DesignStudioExport::FORMATS`
+  (`DesignStudioExport::FORMAT_PNG`), its scale is read by `DesignStudioExport::readScale()`.
 
 ## Review state and retention
 

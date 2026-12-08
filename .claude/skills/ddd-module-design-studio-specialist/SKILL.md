@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access policy per project and canvas, themes, board codes, the start page (groups, canvas status, covers, tile layout, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG or HTML, composing or showing app components, sharing styles, or debugging thumbnails piling up, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed or a 504/404 on board content."
+description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access policy per project and canvas, themes, board codes, the start page (groups, canvas status, covers, tile layout, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG, PNG or HTML, composing or showing app components, sharing styles, or debugging thumbnails piling up, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed or a 504/404 on board content."
 metadata:
   author: mgamadeus
   version: "0.15.0"
@@ -25,7 +25,8 @@ configuration, route and command reference is the module's `README.md`.
 - Restricting who may use the studio, or offering themes
 - Sharing stylesheets, fonts, images and theme files between canvases (design systems)
 - Showing the application's real components in boards (code components, the runtime)
-- Exporting a board as SVG (renderer) or as one self-contained HTML file
+- Exporting a board as SVG or full-size PNG at scale 1 or 2 (renderer), or as one self-contained HTML file; the PNG
+  download route
 - Debugging: empty canvas, missing board, "No handler for message", thumbnails that never appear, 404 on board content
 
 ## Mental model (read first)
@@ -354,7 +355,10 @@ php bin/console app:design-studio:prune --dryRun                    # expired th
 Thumbnails are off by default (`DesignStudio.renderer.enabled`). Switching them on: renderer config, the Messenger
 handler and transport, consumers (one picture per message; pictures at once = consumer processes), then
 `app:design-studio:thumbnails <project> <canvas> [--theme=…] --render`. `app:design-studio:export` writes a board as
-SVG (renderer job `vector`) or with `--format=html` as one self-contained file (no renderer). Boards with a code
+SVG (renderer job `vector`), with `--format=png --scale=1|2` as PNG through the picture job only (no SVG, no diff;
+scale 2 needs renderer 1.4.0, a 1x answer is refused, never upscaled), or with `--format=html` as one self-contained
+file (no renderer). The content route `/pictures/{projectKey}/{canvasKey}/{boardKey}` (`pngUrl` of the board view)
+serves the same PNG as download, kept in the thumbnail store by version, look, frame and scale. Boards with a code
 component need renderer contract 2. Steps, request statuses, retries, thumbnail keys and the export options:
 [references/thumbnails-and-exports.md](references/thumbnails-and-exports.md).
 
@@ -459,6 +463,8 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Thumbnails of boards with a code component fail "renderer too old for boards with a runtime" | The renderer does not report contract 2 on `/healthz`: deploy the module's renderer image of this version (or update an own copy, `renderer/README.md`) |
 | A component's image or font is missing | It is referenced as `assets/…` (refused in components) or not as `../images/…` / `../fonts/…`, or the file is missing or outside the allow-list |
 | `app:design-studio:export` fails with `unknown job "vector"` / status 404 | The renderer is older than 1.2.0, or the endpoint does not end in `/thumbnails` (the export replaces that segment by `/vector`) |
+| `export --format=png` (or "Download PNG") fails with "the renderer renders at scale 1 only: scale 2 needs design-board-renderer 1.4.0" | The renderer ignores the job's `scale` field (before 1.4.0) and answered 1x; the studio refuses rather than upscale. Roll out the module's renderer image of this version (an own copy: take over `jobs.js`, `renderer.js`, `app.js` of 1.4.0), or use `--scale=1` |
+| "Download PNG" answers 502 / takes a minute | The first download renders (at most `DesignStudio.renderer.timeoutSeconds`); 502 names the renderer's failure (busy, unreachable, the board failed). The picture is then kept in the thumbnail store (`<prefix>/pictures/`): without a configured store every download renders |
 | Thumbnail store keeps growing; `prune-thumbnails` reports only "age unknown" | The thumbnail store has the narrow contract (no head request, so no age): run `--graceDays=0` when no other checkout renders into the same database. A stop with `no <folder>/canvas.json in this checkout`: run it where every configured canvas is deployed |
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
 | Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |

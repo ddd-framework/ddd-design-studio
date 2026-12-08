@@ -12,6 +12,9 @@ use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComments;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\BoardVersions\DesignStudioBoardVersions;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
+use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardExportRegion;
+use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardPictureExport;
+use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardVectorExport;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvases;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectorySections;
 use DDD\Domain\DesignStudio\Entities\Themes\DesignAppliedTheme;
@@ -28,6 +31,7 @@ use DDD\Domain\DesignStudio\Services\DesignStudioBoardVersionsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCanvasViewsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Domain\DesignStudio\Services\DesignThemeProviderService;
+use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Presentation\Api\Admin\DesignStudio\Dtos\DesignStudioThemesGetRequestDto;
 use DDD\Presentation\Api\Admin\DesignStudio\Traits\DesignStudioCanvasesControllerTrait;
 use DDD\Symfony\Commands\DesignStudio\DesignStudioComments as DesignStudioCommentsCommand;
@@ -42,7 +46,8 @@ use Symfony\Component\Console\Tester\CommandTester;
  * The console commands an agent works with: a thread started with `comments --new` is written in the theme the create
  * route would use; `show --board` names every change since a thread or a status (board file, what the board pulls in,
  * the theme); `export --format=html` writes the delivered board without a renderer; the themes route answers the
- * themes of the canvas it names; the export expands a board's components and `show` lists their problems.
+ * themes of the canvas it names; the export expands a board's components and `show` lists their problems;
+ * `export --format=png` reads and checks `--scale` and runs the picture export only (no SVG, no comparison).
  */
 class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
 {
@@ -60,7 +65,7 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
     protected function tearDown(): void
     {
         $testContainer = $this->getTestContainer();
-        foreach ([DesignStudioCommentsService::class, DesignStudioCanvasViewsService::class] as $serviceClass) {
+        foreach ([DesignStudioCommentsService::class, DesignStudioCanvasViewsService::class, DesignStudioBoardExportsService::class] as $serviceClass) {
             $testContainer->setTestInstance($serviceClass, null);
         }
         parent::tearDown();
@@ -278,6 +283,112 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
         $this->assertStringContainsString('<body><button class="btn">Export me</button></body>', $html);
         $this->assertStringContainsString("/* components/button.html */\n.btn{margin:0}\n}</style>", $html);
         $this->assertStringNotContainsString('<design-component', $html);
+    }
+
+    /**
+     * An exports service that records the picture exports it is asked for and fails on any SVG export.
+     */
+    protected function createRecordingPictureExportsService(): DesignStudioBoardExportsService
+    {
+        return new class extends DesignStudioBoardExportsService {
+            /** @var array<int, array{scale: int, region: ?string, device: ?string, theme: ?string}> */
+            public array $pictureCalls = [];
+
+            public int $svgCallCount = 0;
+
+            public function exportBoardAsSvg(
+                DesignCanvasDefinition $canvasDefinition,
+                DesignDirectoryBoard $designDirectoryBoard,
+                ?string $themeReference,
+                ?DesignBoardExportRegion $region = null,
+                ?string $frameDeviceKey = null
+            ): DesignBoardVectorExport {
+                $this->svgCallCount++;
+                throw new \LogicException('the PNG export must not run the SVG export');
+            }
+
+            public function exportBoardAsPng(
+                DesignCanvasDefinition $canvasDefinition,
+                DesignDirectoryBoard $designDirectoryBoard,
+                ?string $themeReference,
+                ?DesignBoardExportRegion $region = null,
+                ?string $frameDeviceKey = null,
+                int $scale = self::DEFAULT_PICTURE_SCALE
+            ): DesignBoardPictureExport {
+                $this->pictureCalls[] = ['scale' => $scale, 'region' => $region?->toRegionText(), 'device' => $frameDeviceKey, 'theme' => $themeReference];
+                $designBoardPictureExport = new DesignBoardPictureExport();
+                $designBoardPictureExport->png = "\x89PNG picture";
+                $designBoardPictureExport->width = 390 * $scale;
+                $designBoardPictureExport->height = 844 * $scale;
+                $designBoardPictureExport->scale = $scale;
+                return $designBoardPictureExport;
+            }
+        };
+    }
+
+    public function testExportAsPngRunsThePictureExportAtScale2WithoutSvg(): void
+    {
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $this->getTestContainer()->setTestInstance(DesignStudioBoardExportsService::class, $designStudioBoardExportsService);
+        $outPath = $this->projectRootDirectory . '/a.png';
+
+        $display = $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'png', '--region' => '0,10,100,50', '--out' => $outPath]);
+
+        $this->assertSame([['scale' => 2, 'region' => '0,10,100,50', 'device' => null, 'theme' => 'brand']], $designStudioBoardExportsService->pictureCalls);
+        $this->assertSame(0, $designStudioBoardExportsService->svgCallCount);
+        $this->assertSame("\x89PNG picture", file_get_contents($outPath));
+        $this->assertStringContainsString('780x1688 px at scale 2', $display);
+        $this->assertStringNotContainsString('SVG', $display);
+
+        $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'PNG', '--scale' => '1', '--out' => $outPath]);
+        $this->assertSame(1, $designStudioBoardExportsService->pictureCalls[1]['scale']);
+    }
+
+    public function testExportAsPngNamesItsFileWithTheScale(): void
+    {
+        $this->getTestContainer()->setTestInstance(DesignStudioBoardExportsService::class, $this->createRecordingPictureExportsService());
+        $workingDirectory = getcwd();
+        chdir($this->projectRootDirectory);
+        try {
+            $display = $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'png', '--theme' => 'ocean:dark']);
+        } finally {
+            chdir((string)$workingDirectory);
+        }
+        $this->assertStringStartsWith('a-ocean-dark-2x.png: ', $display);
+        $this->assertFileExists($this->projectRootDirectory . '/a-ocean-dark-2x.png');
+    }
+
+    /**
+     * @return array<string, array{0: array<string, string>, 1: string}>
+     */
+    public static function provideRefusedExportOptions(): array
+    {
+        return [
+            'scale 3' => [['--format' => 'png', '--scale' => '3'], 'Unknown scale 3 (available: 1, 2)'],
+            'scale not a number' => [['--format' => 'png', '--scale' => '2x'], 'Unknown scale 2x (available: 1, 2)'],
+            'scale 1.5' => [['--format' => 'png', '--scale' => '1.5'], 'Unknown scale 1.5 (available: 1, 2)'],
+            'scale with svg' => [['--scale' => '2'], '--scale applies to --format=png only'],
+            'scale with html' => [['--format' => 'html', '--scale' => '1'], '--scale applies to --format=png only'],
+            'raster-out with png' => [['--format' => 'png', '--raster-out' => 'x.png'], '--raster-out applies to --format=svg only'],
+            'comparison-out with png' => [['--format' => 'png', '--comparison-out' => 'x.png'], '--comparison-out applies to --format=svg only'],
+            'unknown format' => [['--format' => 'jpeg'], 'Unknown format jpeg (available: svg, png, html)'],
+        ];
+    }
+
+    /**
+     * @dataProvider provideRefusedExportOptions
+     */
+    public function testExportRefusesWrongOptionsWithAClearMessage(array $options, string $expectedMessage): void
+    {
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $this->getTestContainer()->setTestInstance(DesignStudioBoardExportsService::class, $designStudioBoardExportsService);
+        try {
+            $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--out' => $this->projectRootDirectory . '/x'] + $options);
+            $this->fail('The export accepted ' . json_encode($options));
+        } catch (BadRequestException $badRequestException) {
+            $this->assertStringContainsString($expectedMessage, $badRequestException->getMessage());
+        }
+        $this->assertSame([], $designStudioBoardExportsService->pictureCalls, 'nothing is rendered for wrong options');
     }
 
     public function testShowListsTheComponentProblemsOfTheCanvas(): void

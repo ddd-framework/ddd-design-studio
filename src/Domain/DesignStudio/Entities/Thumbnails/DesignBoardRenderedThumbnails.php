@@ -45,6 +45,13 @@ class DesignBoardRenderedThumbnails extends ValueObject
 
     public string $themeHash = '';
 
+    /**
+     * @var int Device scale factor of the picture (renderer 1.4.0): 1 = one pixel per CSS pixel (every thumbnail), 2 =
+     *      twice the pixels in each direction (the PNG export). Sent only above 1: a renderer before 1.4.0 ignores the
+     *      field and answers 1x, which the export detects by the picture's size and refuses
+     */
+    public int $scale = 1;
+
     /** @var string The theme's `<style data-design-theme>` element, empty = no theme */
     public string $themeStyle = '';
 

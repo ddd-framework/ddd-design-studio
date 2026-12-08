@@ -128,6 +128,10 @@ class ArgusDesignBoardRenderedThumbnails extends DesignBoardRenderedThumbnails
             // sent only when set: a renderer without the field removes the scripts and renders the state before them
             $body['scripts'] = true;
         }
+        if ($this->scale > 1) {
+            // sent only above 1: thumbnails keep the request they always had (renderer 1.4.0 knows the field)
+            $body['scale'] = $this->scale;
+        }
         return [
             'body' => $body,
             'headers' => $headers,
@@ -165,6 +169,6 @@ class ArgusDesignBoardRenderedThumbnails extends DesignBoardRenderedThumbnails
 
     public function uniqueKey(): string
     {
-        return static::uniqueKeyStatic(hash('sha256', $this->html . $this->themeHash));
+        return static::uniqueKeyStatic(hash('sha256', $this->html . $this->themeHash . ($this->scale > 1 ? ':scale-' . $this->scale : '')));
     }
 }

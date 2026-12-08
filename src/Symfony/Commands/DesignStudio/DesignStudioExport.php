@@ -9,6 +9,7 @@ use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
 use DDD\Domain\DesignStudio\Entities\Exports\DesignBoardExportRegion;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Infrastructure\Exceptions\BadRequestException;
+use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Services\DDDService;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -16,10 +17,11 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use ImagickException;
 
 #[AsCommand(
     name: 'app:design-studio:export',
-    description: 'Exports a board of a design studio canvas in a theme: as SVG through the renderer, with its file size, the size of the same picture as WebP and the share of pixels that differ from the raster picture; or as the self-contained HTML the studio delivers (--format=html, no renderer needed)'
+    description: 'Exports a board of a design studio canvas in a theme: as SVG through the renderer, with its file size, the size of the same picture as WebP and the share of pixels that differ from the raster picture; as PNG through the renderer at scale 1 or 2 (--format=png, no SVG step); or as the self-contained HTML the studio delivers (--format=html, no renderer needed)'
 )]
 class DesignStudioExport extends DesignStudioCommand
 {
@@ -29,15 +31,22 @@ class DesignStudioExport extends DesignStudioCommand
     /** @var string The board as the studio delivers it, self-contained (no renderer needed) */
     public const string FORMAT_HTML = 'html';
 
+    /** @var string Raster picture through the renderer at a device scale factor, without SVG and comparison */
+    public const string FORMAT_PNG = 'png';
+
+    /** @var string[] Every export format */
+    public const array FORMATS = [self::FORMAT_SVG, self::FORMAT_PNG, self::FORMAT_HTML];
+
     protected function configure(): void
     {
         $this->addCanvasArguments();
         $this->addArgument('board', InputArgument::REQUIRED, 'File name or code of the board (`APP ONB-W2`, on its canvas also `W2`)')
-            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'Export format: svg (through the renderer) or html (the delivered board as one self-contained file)', self::FORMAT_SVG)
+            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'Export format: svg (through the renderer, with the raster comparison), png (through the renderer at --scale, no SVG step) or html (the delivered board as one self-contained file)', self::FORMAT_SVG)
             ->addOption('theme', null, InputOption::VALUE_REQUIRED, 'Theme reference `<themeId>[:<mode>]`; omitted = the reference theme of the canvas, without one the board as authored')
-            ->addOption('out', null, InputOption::VALUE_REQUIRED, 'File the export is written to; omitted = `<board>[-<theme>][-<device>][-<region>].svg` (html: `<board>[-<theme>].html`) in the current folder')
-            ->addOption('region', null, InputOption::VALUE_REQUIRED, 'svg only: a part of the board: `x,y,width,height` in board pixels (e.g. the region of a design reference)')
-            ->addOption('device', null, InputOption::VALUE_REQUIRED, 'svg only: device frame of a responsive board (device key); omitted = its first frame')
+            ->addOption('out', null, InputOption::VALUE_REQUIRED, 'File the export is written to; omitted = `<board>[-<theme>][-<device>][-<region>].svg` (png: `…[-2x].png`, html: `<board>[-<theme>].html`) in the current folder')
+            ->addOption('region', null, InputOption::VALUE_REQUIRED, 'svg and png: a part of the board: `x,y,width,height` in board pixels (e.g. the region of a design reference)')
+            ->addOption('device', null, InputOption::VALUE_REQUIRED, 'svg and png: device frame of a responsive board (device key); omitted = its first frame')
+            ->addOption('scale', null, InputOption::VALUE_REQUIRED, 'png only: device scale factor, 1 or 2 (default ' . DesignStudioBoardExportsService::DEFAULT_PICTURE_SCALE . '; 2 needs renderer 1.4.0)')
             ->addOption('raster-out', null, InputOption::VALUE_REQUIRED, 'svg only: also write the raster picture of the same version (`.webp` or `.png` by the file extension)')
             ->addOption('comparison-out', null, InputOption::VALUE_REQUIRED, 'svg only: also write the comparison picture (PNG: raster | SVG | differing pixels in red)');
     }
@@ -46,8 +55,19 @@ class DesignStudioExport extends DesignStudioCommand
     {
         $this->authenticate();
         $format = strtolower((string)$input->getOption('format'));
-        if (!in_array($format, [self::FORMAT_SVG, self::FORMAT_HTML], true)) {
-            throw new BadRequestException('Unknown format ' . $input->getOption('format') . ' (available: ' . self::FORMAT_SVG . ', ' . self::FORMAT_HTML . ')');
+        if (!in_array($format, static::FORMATS, true)) {
+            throw new BadRequestException('Unknown format ' . $input->getOption('format') . ' (available: ' . implode(', ', static::FORMATS) . ')');
+        }
+        $scale = $format === self::FORMAT_PNG ? static::readScale($input->getOption('scale')) : null;
+        if ($format !== self::FORMAT_PNG && $input->getOption('scale') !== null) {
+            throw new BadRequestException('--scale applies to --format=' . self::FORMAT_PNG . ' only');
+        }
+        if ($format === self::FORMAT_PNG) {
+            foreach (['raster-out', 'comparison-out'] as $svgOptionName) {
+                if ($input->getOption($svgOptionName) !== null) {
+                    throw new BadRequestException("--$svgOptionName applies to --format=" . self::FORMAT_SVG . ' only (--format=' . self::FORMAT_PNG . ' writes the picture to --out)');
+                }
+            }
         }
         $canvasDefinition = $this->getCanvasDefinition($input);
         /** @var DesignStudioBoardExportsService $designStudioBoardExportsService */
@@ -59,6 +79,9 @@ class DesignStudioExport extends DesignStudioCommand
         }
         $regionText = $input->getOption('region');
         $region = $regionText !== null ? DesignBoardExportRegion::fromRegionText((string)$regionText) : null;
+        if ($format === self::FORMAT_PNG) {
+            return $this->exportAsPng($input, $output, $canvasDefinition, $designDirectoryBoard, $themeReference, $region, (int)$scale);
+        }
         $designBoardVectorExport = $designStudioBoardExportsService->exportBoardAsSvg(
             $canvasDefinition,
             $designDirectoryBoard,
@@ -138,7 +161,8 @@ class DesignStudioExport extends DesignStudioCommand
     ): int {
         foreach (['region', 'device', 'raster-out', 'comparison-out'] as $svgOptionName) {
             if ($input->getOption($svgOptionName) !== null) {
-                throw new BadRequestException("--$svgOptionName applies to --format=" . self::FORMAT_SVG . ' only');
+                throw new BadRequestException("--$svgOptionName applies to --format=" . self::FORMAT_SVG . ' only'
+                    . (in_array($svgOptionName, ['region', 'device'], true) ? ' and --format=' . self::FORMAT_PNG : ''));
             }
         }
         /** @var DesignStudioBoardExportsService $designStudioBoardExportsService */
@@ -159,6 +183,86 @@ class DesignStudioExport extends DesignStudioCommand
             $themeReference !== null ? "in $themeReference" : 'as authored',
             $this->formatByteSize(strlen($html)),
             ($canvasDefinition->designSystemKey ?? null) !== null ? ', with design system ' . $canvasDefinition->designSystemKey : ''
+        ));
+        return Command::SUCCESS;
+    }
+
+    /**
+     * @param mixed $scaleOption the `--scale` option; null = DesignStudioBoardExportsService::DEFAULT_PICTURE_SCALE
+     * @return int the device scale factor
+     * @throws BadRequestException for anything but a whole number of DesignStudioBoardExportsService::PICTURE_SCALES
+     */
+    public static function readScale(mixed $scaleOption): int
+    {
+        if ($scaleOption === null) {
+            return DesignStudioBoardExportsService::DEFAULT_PICTURE_SCALE;
+        }
+        $scaleText = trim((string)$scaleOption);
+        if (!preg_match('/^\d{1,2}$/', $scaleText) || !in_array((int)$scaleText, DesignStudioBoardExportsService::PICTURE_SCALES, true)) {
+            throw new BadRequestException('Unknown scale ' . $scaleOption . ' (available: ' . implode(', ', DesignStudioBoardExportsService::PICTURE_SCALES) . ')');
+        }
+        return (int)$scaleText;
+    }
+
+    /**
+     * Writes the board as PNG at a device scale factor, through the renderer's picture job only (no SVG, no comparison).
+     * @param InputInterface $input
+     * @param OutputInterface $output
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @param string|null $themeReference
+     * @param DesignBoardExportRegion|null $region
+     * @param int $scale
+     * @return int
+     * @throws BadRequestException
+     * @throws InternalErrorException
+     * @throws ImagickException
+     */
+    protected function exportAsPng(
+        InputInterface $input,
+        OutputInterface $output,
+        DesignCanvasDefinition $canvasDefinition,
+        DesignDirectoryBoard $designDirectoryBoard,
+        ?string $themeReference,
+        ?DesignBoardExportRegion $region,
+        int $scale
+    ): int {
+        /** @var DesignStudioBoardExportsService $designStudioBoardExportsService */
+        $designStudioBoardExportsService = DDDService::instance()->getService(DesignStudioBoardExportsService::class);
+        $frameDeviceKey = $input->getOption('device');
+        $designBoardPictureExport = $designStudioBoardExportsService->exportBoardAsPng(
+            $canvasDefinition,
+            $designDirectoryBoard,
+            $themeReference,
+            $region,
+            $frameDeviceKey,
+            $scale
+        );
+        if ($designBoardPictureExport->failureReason !== null || $designBoardPictureExport->png === null) {
+            $output->writeln('<error>Export failed: ' . ($designBoardPictureExport->failureReason ?? 'no picture') . '</error>');
+            return Command::FAILURE;
+        }
+        $outPath = (string)($input->getOption('out') ?? DesignStudioBoardExportsService::buildFileName(
+            (string)$designDirectoryBoard->boardKey,
+            $themeReference,
+            $frameDeviceKey,
+            $region,
+            self::FORMAT_PNG,
+            $scale
+        ));
+        $this->writeFile($outPath, $designBoardPictureExport->png);
+        $output->writeln(sprintf(
+            '%s: %s %s%s, %dx%d px at scale %d%s, %s%s',
+            $outPath,
+            $designDirectoryBoard->code ?? $designDirectoryBoard->boardKey,
+            $themeReference !== null ? "in $themeReference" : 'as authored',
+            $region !== null ? ', region ' . $region->toRegionText() : '',
+            (int)$designBoardPictureExport->width,
+            (int)$designBoardPictureExport->height,
+            $scale,
+            $frameDeviceKey !== null ? ', device ' . $frameDeviceKey : '',
+            $this->formatByteSize(strlen($designBoardPictureExport->png)),
+            $designBoardPictureExport->isFromStore ? ' (kept from an earlier render)' : ($designBoardPictureExport->isStored ? ' (rendered, kept for the next export)' : ' (rendered)')
         ));
         return Command::SUCCESS;
     }

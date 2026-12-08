@@ -325,6 +325,14 @@ class DesignStudioCanvasViewsService extends Service
             }
             if ($designDirectoryBoard->contentHash !== null) {
                 $designStudioBoardView->htmlUrl = $this->buildBoardHtmlUrl($boardBasePath, $tokenQuery, $designDirectoryBoard, $designAppliedTheme);
+                if ($isRendererEnabled) {
+                    $designStudioBoardView->pngUrl = $this->buildBoardPictureUrl(
+                        $contentBasePath . '/pictures/' . rawurlencode($projectKey) . '/' . rawurlencode($canvasKey) . '/',
+                        $tokenQuery,
+                        $designDirectoryBoard,
+                        $designAppliedTheme
+                    );
+                }
                 $thumbnailKey = $designStudioThumbnailsService->computeThumbnailKey(
                     $designDirectoryBoard->contentHash,
                     $themeHash,
@@ -413,6 +421,24 @@ class DesignStudioCanvasViewsService extends Service
             . ($designAppliedTheme !== null
                 ? '&theme=' . rawurlencode((string)$designAppliedTheme->themeReference) . '&themeHash=' . $designAppliedTheme->themeHash
                 : '');
+    }
+
+    /**
+     * @param string $pictureBasePath `<contentBasePath>/pictures/<project>/<canvas>/`
+     * @param string $tokenQuery `token=…`
+     * @param DesignDirectoryBoard $designDirectoryBoard
+     * @param DesignAppliedTheme|null $designAppliedTheme the look of the canvas view, null = none
+     * @return string the board's PNG download (getBoardPicture() of the content routes) at the default scale
+     */
+    protected function buildBoardPictureUrl(
+        string $pictureBasePath,
+        string $tokenQuery,
+        DesignDirectoryBoard $designDirectoryBoard,
+        ?DesignAppliedTheme $designAppliedTheme
+    ): string {
+        return $pictureBasePath . rawurlencode((string)$designDirectoryBoard->boardKey) . '?' . $tokenQuery
+            . '&contentHash=' . $designDirectoryBoard->contentHash
+            . ($designAppliedTheme !== null ? '&theme=' . rawurlencode((string)$designAppliedTheme->themeReference) : '');
     }
 
     /**

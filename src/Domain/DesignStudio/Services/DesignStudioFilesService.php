@@ -787,6 +787,49 @@ class DesignStudioFilesService extends Service
     }
 
     /**
+     * Keeps an exported board picture (DesignStudioBoardExportsService::exportBoardAsPng()) in the thumbnail store,
+     * uploaded only when the object is not there yet: the key names the content.
+     * @param string $pictureKey SHA-256 that identifies the picture (DesignStudioBoardExportsService::computeBoardPictureKey())
+     * @param string $png PNG bytes
+     * @return string|null the object key, null when no store is configured or the key is not a picture key
+     * @throws InternalErrorException when the store fails
+     */
+    public function storeBoardPicture(string $pictureKey, string $png): ?string
+    {
+        $objectStorage = $this->getThumbnailObjectStorage();
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $pictureKey)) {
+            return null;
+        }
+        $objectKey = $this->getBoardPictureObjectKey($pictureKey);
+        if (!$objectStorage->objectExists($objectKey)) {
+            $objectStorage->putObject($objectKey, $png, 'image/png');
+        }
+        return $objectKey;
+    }
+
+    /**
+     * @param string $pictureKey
+     * @return string|null PNG bytes of an exported board picture, null when it is not kept or no store is configured
+     * @throws InternalErrorException when the store fails
+     */
+    public function readBoardPicture(string $pictureKey): ?string
+    {
+        if (!preg_match('/^[0-9a-f]{64}$/', $pictureKey)) {
+            return null;
+        }
+        return $this->getThumbnailObjectStorage()?->getObjectContent($this->getBoardPictureObjectKey($pictureKey));
+    }
+
+    /**
+     * @param string $pictureKey
+     * @return string `<prefix>/pictures/<pictureKey>.png`: an exported board picture (outside the thumbnail prune)
+     */
+    public function getBoardPictureObjectKey(string $pictureKey): string
+    {
+        return $this->getKeyPrefix() . '/pictures/' . $pictureKey . '.png';
+    }
+
+    /**
      * @return bool a thumbnail store is configured
      * @throws InternalErrorException
      */
