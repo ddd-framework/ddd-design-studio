@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 **Board pictures as full-size PNG: `export --format=png --scale=1|2` and a download route (minor: 0.16.0, a new
 public route and a new renderer job field; everything additive).**
