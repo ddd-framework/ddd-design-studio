@@ -16,7 +16,7 @@
         }
     ],
     "require": {
-        "mgamadeus/ddd": "^3.59.0",
+        "mgamadeus/ddd": "^3.63.0",
         "mgamadeus/ddd-argus": "^1.7.0"
     },
     "require-dev": {

@@ -6,6 +6,7 @@ namespace DDD\Symfony\Commands\DesignStudio;
 
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Infrastructure\Services\DDDService;
+use DDD\Infrastructure\Untrusted\UnsafeNameCharacters;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -40,14 +41,14 @@ class DesignStudioDecisions extends DesignStudioCommand
             if ($designStudioComment->isThreadRoot() && isset($decisionRootIds[(int)$designStudioComment->id])) {
                 $output->writeln('');
                 $createdTime = $designStudioComment->changeHistory->createdTime ?? null;
-                $output->writeln("## $designStudioComment->boardKey — #$designStudioComment->id, $designStudioComment->authorName"
+                $output->writeln("## $designStudioComment->boardKey — #$designStudioComment->id, " . UnsafeNameCharacters::escapeUnsafeNameCharacters((string)$designStudioComment->authorName)
                     . ($createdTime ? ', ' . $createdTime->format('Y-m-d') : '')
                     . ' (version ' . substr((string)$designStudioComment->contentHash, 0, 7) . ')');
                 $output->writeln('');
                 $output->writeln((string)$designStudioComment->text);
             } elseif (isset($decisionRootIds[(int)($designStudioComment->parentDesignStudioCommentId ?? 0)])) {
                 $output->writeln('');
-                $output->writeln("- $designStudioComment->authorName: " . str_replace("\n", ' ', (string)$designStudioComment->text));
+                $output->writeln("- " . UnsafeNameCharacters::escapeUnsafeNameCharacters((string)$designStudioComment->authorName) . ": " . str_replace("\n", ' ', (string)$designStudioComment->text));
             }
         }
         if (!$decisionRootIds) {

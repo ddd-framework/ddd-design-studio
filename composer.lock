@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "952b7f3b04b5da544bf3b57c8a5d5aab",
+    "content-hash": "50ec6303e2767425124ad26b613c13b6",
     "packages": [
         {
             "name": "beberlei/doctrineextensions",
@@ -2715,16 +2715,16 @@
         },
         {
             "name": "mgamadeus/ddd",
-            "version": "3.59.0",
+            "version": "3.63.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/ddd-framework/ddd.git",
-                "reference": "02e358ea3b62c44f51378d58c45e4d4157f99354"
+                "reference": "c1674f11936d5847f63e509b452ce99745b6c20d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/ddd-framework/ddd/zipball/02e358ea3b62c44f51378d58c45e4d4157f99354",
-                "reference": "02e358ea3b62c44f51378d58c45e4d4157f99354",
+                "url": "https://api.github.com/repos/ddd-framework/ddd/zipball/c1674f11936d5847f63e509b452ce99745b6c20d",
+                "reference": "c1674f11936d5847f63e509b452ce99745b6c20d",
                 "shasum": ""
             },
             "require": {
@@ -2820,7 +2820,7 @@
                 "issues": "https://github.com/ddd-framework/ddd/issues",
                 "source": "https://github.com/ddd-framework/ddd"
             },
-            "time": "2026-12-06T17:14:33+00:00"
+            "time": "2026-12-07T21:45:22+00:00"
         },
         {
             "name": "mgamadeus/ddd-argus",

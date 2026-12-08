@@ -13,8 +13,15 @@ Since: v0.12.7
 - **`GET /overview` is the start page of the signed-in account** (summary, recent visits, preferences, groups, status,
   last change, pictures, sections, open threads, board index). — README.md "API routes"; AGENTS.md "Start page" flow;
   web/README.md "Routes the application creates".
-- **Per-project and per-canvas visibility** (`canViewProject()`, `canViewCanvas()`). — README.md access policy table;
-  AGENTS.md service table, rights flow and extension points; SKILL.md policy methods.
+- **Per-project and per-canvas visibility** (`canViewProject()`, `canViewCanvas()`) on every route, the expiring
+  threads and the console (`getCanvasDefinitionOfComment()`, `filterCommentsOfVisibleCanvases()`,
+  `isBoardContentVisibleTo()`, the `show` note). — README.md access policy table and "Console commands"; AGENTS.md
+  rights flow; SKILL.md policy methods; references/start-page.md "Who sees what" and "Symbols".
+- **Author names escaped** (`UnsafeNameCharacters::escapeUnsafeNameCharacters()`), floor `mgamadeus/ddd` ^3.63.0. —
+  README.md "Start page values"; references/start-page.md "Who sees what"; CHANGELOG host steps.
+- **Degrade warning level** (one `warning` per table and process, unseen where the issues log keeps errors only; the
+  schema diff is the dependable check). — README.md "Create the tables"; SKILL.md install step and troubleshooting;
+  references/start-page.md "Before the tables exist".
 - **Two tables** `DesignStudioBoardVersions`, `DesignStudioViewerStates` and their degrade behaviour. — README.md
   "Create the tables" and the model table; AGENTS.md "The rule of the module" (the two exceptions); SKILL.md install
   step, troubleshooting rows, checklist; references/start-page.md.
@@ -49,5 +56,11 @@ Pending: to be done by a session that did not build the change, before the tag.
 
 - Version fields to bump at release: composer.json `version`, web/package.json `version`, SKILL.md
   `metadata.version` (all `0.12.7`).
-- web/README.md carries an older duplicate of "Routes the application creates" and "Wiring with the Next.js App
-  Router" (before this change); only its table row was updated.
+- web/README.md: the duplicate "Routes the application creates" / "Wiring with the Next.js App Router" sections are
+  merged into one (the newer router helpers with the full environment and pages).
+- Board keys are compared case-sensitively (visits, versions, statuses); on a case-insensitive file system two
+  spellings of one file count apart. Documented in the CHANGELOG, not changed.
+- Recording a visit reads and writes the viewer's row without a lock: two visits of one account at the same moment can
+  overwrite each other (one visit lost). Documented in the CHANGELOG, not changed.
+- The thumbnail route reads the canvases of the checkout to find one with the thumbnail's content (file hashes are
+  cached); with many canvases and default hooks this is the cost of the check.

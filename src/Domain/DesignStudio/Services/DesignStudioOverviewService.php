@@ -43,6 +43,7 @@ use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
+use DDD\Infrastructure\Untrusted\UnsafeNameCharacters;
 use Psr\Cache\InvalidArgumentException;
 use ReflectionException;
 use Throwable;
@@ -508,7 +509,7 @@ class DesignStudioOverviewService extends Service
             $designStudioThreadPreview->boardKey = $openThread->boardKey;
             $designStudioThreadPreview->boardCode = $boardsByKey[(string)$openThread->boardKey]->code ?? null;
             $designStudioThreadPreview->text = static::shortenText((string)($openThread->text ?? ''), DesignStudioThreadPreview::TEXT_MAXIMUM_LENGTH);
-            $designStudioThreadPreview->authorName = $openThread->authorName ?? null;
+            $designStudioThreadPreview->authorName = isset($openThread->authorName) ? UnsafeNameCharacters::escapeUnsafeNameCharacters($openThread->authorName) : null;
             $designStudioThreadPreview->isDecision = (bool)($openThread->isDecision ?? false);
             $designStudioThreadPreview->createdAt = $openThread->getCreatedTime();
             $designStudioCanvasSummary->newestOpenThreads->add($designStudioThreadPreview);
@@ -701,7 +702,8 @@ class DesignStudioOverviewService extends Service
     /**
      * @param string $kind
      * @param DateTime|null $changedAt
-     * @param string|null $authorName
+     * @param string|null $authorName written with its invisible and text-direction characters escaped
+     *        (UnsafeNameCharacters::escapeUnsafeNameCharacters())
      * @param string $boardKey
      * @param DesignDirectoryBoard[] $boardsByKey
      * @return DesignStudioCanvasChange
@@ -711,7 +713,7 @@ class DesignStudioOverviewService extends Service
         $designStudioCanvasChange = new DesignStudioCanvasChange();
         $designStudioCanvasChange->kind = $kind;
         $designStudioCanvasChange->changedAt = $changedAt;
-        $designStudioCanvasChange->authorName = $authorName;
+        $designStudioCanvasChange->authorName = $authorName !== null ? UnsafeNameCharacters::escapeUnsafeNameCharacters($authorName) : null;
         $designStudioCanvasChange->boardKey = $boardKey !== '' ? $boardKey : null;
         $designStudioCanvasChange->boardCode = $boardsByKey[$boardKey]->code ?? null;
         return $designStudioCanvasChange;

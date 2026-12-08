@@ -59,14 +59,32 @@ Routes: `GET` / `PATCH /viewerPreferences`, `POST /canvases/{projectKey}/{canvas
 ## Before the tables exist
 
 Both tables degrade: no board history (`hasBoardVersionHistory` false, "No change history yet"), default preferences
-(`isStored` false), visits not kept; one warning per process in the issues log; never an error. Create them with the
-schema diff.
+(`isStored` false), visits not kept; never an error. The first failure per table and process is logged through
+`IssuesLogService::logThrowable()` at level `warning` — an application whose issues log keeps errors only does not see
+it, so the schema diff (which lists the missing tables) is the dependable check. Create them with the schema diff.
 
 ## Who sees what
 
 `DesignAccessPolicyService::canViewProject()` and `canViewCanvas()` (default `canView()`) decide per project and canvas:
-a canvas that fails is missing from the start page, its search, the summary and the recent visits, and every route
-of it answers 404 for the signed-in account.
+a canvas that fails is missing from the start page, its search, the summary, the recent visits and the expiring threads
+(`GET /comments/expiring`), and every route of it answers 404 for the signed-in account:
+
+- routes with a project and canvas key resolve it through `DesignStudioCanvasViewsService::getCanvasDefinition()`;
+- the comment-id routes (reply, change, resolve, reopen, keep, delete) through
+  `DesignStudioCanvasViewsService::getCanvasDefinitionOfComment()`, before the action runs (a comment on a canvas no
+  longer configured is a 404 too);
+- the content routes (board, asset) check with the content token's account; the thumbnail route asks
+  `DesignStudioCanvasViewsService::isBoardContentVisibleTo()`: thumbnails are addressed by content, so one shows when a
+  board of a visible canvas has that content;
+- the expiring threads go through `DesignStudioCanvasViewsService::filterCommentsOfVisibleCanvases()`.
+
+Console commands follow the same hooks for the CLI account: a hidden canvas is not found (also by board code), the
+overview leaves it out and `show` prints "No canvas visible to the console account" when nothing is left; `prune` lists
+only visible expiring threads but deletes expired ones as the system.
+
+Author names (a board's `author`, `<meta name="design-author">`, comment and status authors on the start page and in the
+console) are escaped with `UnsafeNameCharacters::escapeUnsafeNameCharacters()` of Core: invisible, control and
+text-direction characters show as `<U+202E>` instead of reversing or hiding the name.
 
 ## Symbols
 
@@ -105,7 +123,9 @@ Answer of `GET /overview` (`DesignStudioOverview`):
 Services and routes:
 
 - `DesignAccessPolicyService::canViewProject()`, `DesignAccessPolicyService::canViewCanvas()`;
-  `DesignStudioCanvasViewsService::isCanvasVisibleTo()` asks both.
+  `DesignStudioCanvasViewsService::isCanvasVisibleTo()` asks both;
+  `DesignStudioCanvasViewsService::getCanvasDefinitionOfComment()`, `DesignStudioCanvasViewsService::filterCommentsOfVisibleCanvases()`,
+  `DesignStudioCanvasViewsService::isBoardContentVisibleTo()` apply them to comments and thumbnails.
 - One query for all canvases: `DesignStudioCommentsService::findForProjects()`,
   `DesignStudioBoardStatusesService::findForProjects()`, `DesignStudioThumbnailsService::findByThumbnailKeys()`.
 - Routes of `DesignStudioCanvasesControllerTrait`: `DesignStudioCanvasesControllerTrait::getViewerPreferences()` and

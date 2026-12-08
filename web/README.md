@@ -387,75 +387,6 @@ const useNavigate = () => {
 };
 
 const ENVIRONMENT: DesignStudioEnvironment = {
-  // …
-  texts: { reload: 'Refresh (R)', boardsUpdated: count => `${count} screens changed` },
-};
-```
-
-The other texts of the studio are fixed English strings.
-
-## Routes the application creates
-
-The package has no router. The application creates one page per screen and tells the studio their paths through
-`environment.paths`:
-
-| Page | Screen | `paths` entry |
-|---|---|---|
-| the start page | `DesignStudioOverviewScreen` | `overview()` |
-| one project and its canvases | `DesignStudioProjectScreen` (`projectKey`) | `project(projectKey)` |
-| one canvas | `DesignStudioCanvasScreen` (`projectKey`, `canvasKey`) from `/canvas` | `canvas(projectKey, canvasKey)` |
-| a canvas as a website (optional) | `DesignStudioSiteScreen` (`projectKey`, `canvasKey`, `route`: the rest of the path, e.g. `/pricing`) | `site(projectKey, canvasKey, route)`; without it the canvas offers no "Open as website" |
-| reviews (optional; an empty state in this version) | `DesignStudioReviewsScreen` | none: linked by the application's own navigation |
-
-The canvas page keeps its state in search parameters: `board` (the focus view), `q`, `section`, `status`, `theme`,
-`mode`, `vp`. `code` opens a board by its code (see Board codes) and is removed from the URL once handled. Project and canvas keys in a URL should be validated by the application before a screen is rendered.
-
-## Wiring with the Next.js App Router
-
-A minimal example. `@/…` stands for the application's own modules.
-
-```ts
-// src/design-studio/designStudioApi.ts: once, at module scope
-import { createDesignStudioApi } from '@mgamadeus/ddd-design-studio';
-
-import { baseApi } from '@/api/baseApi';
-
-export const designStudioApi = createDesignStudioApi({ baseApi, apiPrefix: '/api/admin/designStudio' });
-```
-
-```tsx
-// src/design-studio/AppDesignStudioProvider.tsx: the environment built from the application's own pieces
-'use client';
-
-import { DesignStudioProvider, type DesignStudioEnvironment } from '@mgamadeus/ddd-design-studio';
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { type ReactNode, useCallback } from 'react';
-
-import { designStudioApi } from './designStudioApi';
-
-/**
- * Replaces search parameters of the current page; `null` removes one. Simplified: the contract also asks for writes
- * made in the same tick to be merged into one navigation (queue them and flush in a microtask).
- */
-const useSearchParamsWriter = () => {
-  const pathname = usePathname();
-  const router = useRouter();
-  return useCallback(
-    (updates: Readonly<Record<string, string | null>>) => {
-      const next = new URLSearchParams(window.location.search);
-      for (const [key, value] of Object.entries(updates)) {
-        if (value) next.set(key, value);
-        else next.delete(key);
-      }
-      const query = next.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-    },
-    [pathname, router]
-  );
-};
-
-const ENVIRONMENT: DesignStudioEnvironment = {
   api: designStudioApi,
   apiBaseUrl: '',
   router: { Link, useSearchParams, useSearchParamsWriter, useUrlState, useNavigate },
@@ -476,6 +407,7 @@ const ENVIRONMENT: DesignStudioEnvironment = {
   },
   useCanWrite: () => useAppSelector(selectCanWrite),
   useCurrentAccountId: () => useAppSelector(selectAccountId),
+  texts: { reload: 'Refresh (R)' }, // optional: DesignStudioTexts
   statuses: {
     DRAFT: { label: 'Draft', tone: 'neutral' },
     IN_REVIEW: { label: 'In review', tone: 'info' },

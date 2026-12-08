@@ -6,6 +6,7 @@ namespace DDD\Symfony\Commands\DesignStudio;
 
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardView;
 use DDD\Domain\DesignStudio\Services\DesignBoardCodesService;
+use DDD\Domain\DesignStudio\Services\DesignProjectDefinitionsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
 use DDD\Infrastructure\Services\DDDService;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -44,6 +45,8 @@ class DesignStudioShow extends DesignStudioCommand
                 return Command::FAILURE;
             }
             [$canvasDefinition, $designDirectoryBoard] = $found;
+            // the canvas under the visibility rule of the console account (a hidden canvas is not found)
+            $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition((string)$canvasDefinition->projectKey, (string)$canvasDefinition->canvasKey);
             $boardKey = $designDirectoryBoard->boardKey;
         } elseif (!$input->getArgument('project') || !$input->getArgument('canvas')) {
             $designStudioOverview = $designStudioCanvasViewsService->getOverview();
@@ -79,6 +82,16 @@ class DesignStudioShow extends DesignStudioCommand
                         $output->writeln("    <comment>warning: $warning</comment>");
                     }
                 }
+            }
+            if ($designStudioOverview->projects->count() === 0) {
+                /** @var DesignProjectDefinitionsService $designProjectDefinitionsService */
+                $designProjectDefinitionsService = DDDService::instance()->getService(DesignProjectDefinitionsService::class);
+                // commands follow DesignAccessPolicyService::canViewProject() / canViewCanvas() for the console account
+                $output->writeln(
+                    $designProjectDefinitionsService->getProjectDefinitions()->count() > 0
+                        ? '<comment>No canvas visible to the console account (the policy hooks canViewProject() / canViewCanvas() hide every one)</comment>'
+                        : '<comment>No design project configured</comment>'
+                );
             }
             $output->writeln('statuses: ' . implode(', ', $designStudioOverview->statuses)
                 . " · threads idle for $designStudioOverview->threadIdleDays days are deleted ($designStudioOverview->expiringThreadCount expiring soon)");

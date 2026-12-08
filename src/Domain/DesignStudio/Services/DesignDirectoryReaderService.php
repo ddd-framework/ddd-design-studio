@@ -18,6 +18,7 @@ use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Libs\Config;
 use DDD\Infrastructure\Services\DDDService;
 use DDD\Infrastructure\Services\Service;
+use DDD\Infrastructure\Untrusted\UnsafeNameCharacters;
 use JsonException;
 
 /**
@@ -586,12 +587,14 @@ class DesignDirectoryReaderService extends Service
 
     /**
      * @param string|null $authorName an author as written in a board file or canvas.json
-     * @return string|null one line of at most AUTHOR_MAXIMUM_LENGTH characters, null when empty
+     * @return string|null one line of at most AUTHOR_MAXIMUM_LENGTH characters before escaping, null when empty;
+     *         invisible, control and text-direction characters are written visibly as `<U+202E>`
+     *         (UnsafeNameCharacters::escapeUnsafeNameCharacters()), so a name from a file never renders reversed or blank
      */
     public static function normalizeAuthorName(?string $authorName): ?string
     {
-        $authorName = trim(preg_replace('/\s+/', ' ', (string)$authorName));
-        return $authorName === '' ? null : mb_substr($authorName, 0, static::AUTHOR_MAXIMUM_LENGTH);
+        $authorName = trim((string)preg_replace('/\s+/u', ' ', mb_convert_encoding((string)$authorName, 'UTF-8', 'UTF-8')));
+        return $authorName === '' ? null : UnsafeNameCharacters::escapeUnsafeNameCharacters(mb_substr($authorName, 0, static::AUTHOR_MAXIMUM_LENGTH));
     }
 
     /**

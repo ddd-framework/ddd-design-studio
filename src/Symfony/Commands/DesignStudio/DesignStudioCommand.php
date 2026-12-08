@@ -12,6 +12,7 @@ use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
 use DDD\Infrastructure\Services\AuthService;
 use DDD\Infrastructure\Services\DDDService;
+use DDD\Infrastructure\Untrusted\UnsafeNameCharacters;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -108,7 +109,7 @@ abstract class DesignStudioCommand extends Command
             '%s#%d %s (%s%s)%s: %s',
             $designStudioComment->isThreadRoot() ? '' : '   ↳ ',
             $designStudioComment->id,
-            $designStudioComment->authorName ?? 'unknown',
+            UnsafeNameCharacters::escapeUnsafeNameCharacters($designStudioComment->authorName ?? 'unknown'),
             strtolower((string)($designStudioComment->authorKind ?? '')),
             $createdTime ? ', ' . $createdTime->format('Y-m-d H:i') : '',
             $flags ? ' [' . implode(', ', $flags) . ']' : '',

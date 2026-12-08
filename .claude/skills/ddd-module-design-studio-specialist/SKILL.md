@@ -67,7 +67,7 @@ The directory says what exists; the database stores only what people said.
 2. Create the tables through the schema diff (`ddd-database-schema-diff-specialist`): `DesignStudioComments`,
    `DesignStudioBoardStatuses`, `DesignStudioThumbnails`, `DesignStudioThumbnailRenderRequests`,
    `DesignStudioThumbnailRenderPictures`, `DesignStudioBoardVersions`, `DesignStudioViewerStates` (the last two since
-   0.13; without them the start page shows no board changes and default preferences, and logs one warning). On an update, run the schema diff before the new version serves requests: new
+   0.13; without them the start page shows no board changes and default preferences, and logs one `warning`-level issue per process, unseen where the issues log keeps errors only). On an update, run the schema diff before the new version serves requests: new
    columns are nullable, rows without them behave as before (0.10: `dependenciesHash`, `themeReference`, `themeHash` on
    `DesignStudioComments`, `dependenciesHash` on `DesignStudioBoardStatuses`; take the DDL from the diff).
 3. Declare projects in `config/app/DesignStudio/projects.php` (next section).
@@ -392,7 +392,9 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 
 - Policy methods: `canView()`, `canViewProject()`, `canViewCanvas()`, `canComment()`, `canSetStatus()`, `canDecide()`
   (all but `canView()` default to `canView()`), `getAccountDisplayName()`. A canvas failing `canViewCanvas()` (or its
-  project failing `canViewProject()`) is left out of the start page, its search and recent visits, and is a 404. `canView()` also gates every database row of the module and the content token.
+  project failing `canViewProject()`) is left out of the start page, its search, recent visits and expiring threads, and is a 404 on
+  every route: canvas routes, comment-id routes (before the action), board, asset and thumbnail content; the console commands
+  follow it for the CLI account (`show` prints "No canvas visible to the console account" when that empties the overview). `canView()` also gates every database row of the module and the content token.
 - Theme provider methods to override: `findThemes(?string $searchText)`, `getTheme(string $themeId)`,
   `getThemeStyle(string $themeId, string $mode)`. `getThemeStyle()` returns a complete `<style data-design-theme>`
   element (CSS variables); it is placed first in the board's `<head>`. A reference is `<themeId>` or
@@ -447,7 +449,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
 | Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |
 | `Comment #<id> is not on this canvas` | Wrong project / canvas arguments for that comment id, or the comment was deleted |
-| Start page: "No change history yet", every canvas without a board change | `DesignStudioBoardVersions` does not exist yet (run the schema diff; one warning per process in the issues log), or the studio saw the canvas for the first time: its first versions are the baseline, changes count from the next one |
+| Start page: "No change history yet", every canvas without a board change | `DesignStudioBoardVersions` does not exist yet (run the schema diff, which lists it; the one `warning` per process is unseen where the issues log keeps errors only), or the studio saw the canvas for the first time: its first versions are the baseline, changes count from the next one |
 | Start page forgets the view, pins and recent visits | `DesignStudioViewerStates` does not exist yet (`isStored` false on `GET /viewerPreferences`); the page keeps the view in the URL until then |
 | `Design studio config: … group …` / `status` / `description` / `coverBoards` | An unknown `group`, a group without `label`, a status other than draft / in_review / approved / built, a description over 160 characters or with a line break, `coverBoards` not 1–3 names |
 | A canvas shows the wrong derived status | Derivation uses the module's default board status keys (IN_REVIEW, CHOSEN, REJECTED); with other `DesignStudio.statuses` keys set `status` per canvas |

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace DDD\Domain\DesignStudio\Services;
 
+use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComment;
+use DDD\Domain\DesignStudio\Entities\Comments\DesignStudioComments;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryBoard;
@@ -34,6 +36,7 @@ use Doctrine\ORM\NonUniqueResultException;
 use Doctrine\ORM\OptimisticLockException;
 use Psr\Cache\InvalidArgumentException;
 use ReflectionException;
+use Throwable;
 
 /**
  * What the studio pages show: the boards of the checkout joined with the review state of the database. Nothing here
@@ -92,6 +95,81 @@ class DesignStudioCanvasViewsService extends Service
         return $projectDefinition !== null
             && $designAccessPolicyService->canViewProject($account, $projectDefinition)
             && $designAccessPolicyService->canViewCanvas($account, $canvasDefinition);
+    }
+
+    /**
+     * The canvas of a comment, under the same rule as getCanvasDefinition(): a comment on a canvas the signed-in
+     * account may not view, or on a canvas no longer configured, does not exist for it.
+     * @param DesignStudioComment $designStudioComment
+     * @return DesignCanvasDefinition
+     * @throws BadRequestException
+     * @throws NotFoundException when the canvas is not configured or hidden from the signed-in account
+     */
+    public function getCanvasDefinitionOfComment(DesignStudioComment $designStudioComment): DesignCanvasDefinition
+    {
+        return $this->getCanvasDefinition((string)$designStudioComment->projectKey, (string)$designStudioComment->canvasKey);
+    }
+
+    /**
+     * @param Account|null $account
+     * @param DesignStudioComments $designStudioComments
+     * @return DesignStudioComments the comments whose canvas is configured and visible to the account
+     *         (isCanvasVisibleTo()), in their order
+     * @throws BadRequestException
+     */
+    public function filterCommentsOfVisibleCanvases(?Account $account, DesignStudioComments $designStudioComments): DesignStudioComments
+    {
+        /** @var DesignProjectDefinitionsService $designProjectDefinitionsService */
+        $designProjectDefinitionsService = DDDService::instance()->getService(DesignProjectDefinitionsService::class);
+        $visibilityByCanvasKey = [];
+        $visibleDesignStudioComments = new DesignStudioComments();
+        foreach ($designStudioComments->getElements() as $designStudioComment) {
+            $canvasKey = $designStudioComment->projectKey . '/' . $designStudioComment->canvasKey;
+            if (!isset($visibilityByCanvasKey[$canvasKey])) {
+                $canvasDefinition = $designProjectDefinitionsService->getCanvasDefinition(
+                    (string)$designStudioComment->projectKey,
+                    (string)$designStudioComment->canvasKey
+                );
+                $visibilityByCanvasKey[$canvasKey] = $canvasDefinition !== null && $this->isCanvasVisibleTo($account, $canvasDefinition);
+            }
+            if ($visibilityByCanvasKey[$canvasKey]) {
+                $visibleDesignStudioComments->add($designStudioComment);
+            }
+        }
+        return $visibleDesignStudioComments;
+    }
+
+    /**
+     * Whether a board version belongs to a canvas the account may view: a board of the checkout with this content
+     * hash on a visible canvas. Thumbnails are addressed by content, not by canvas, so the thumbnail route asks this.
+     * Reads the canvases of the checkout (file hashes are cached); a canvas that cannot be read is skipped.
+     * @param Account|null $account
+     * @param string $contentHash
+     * @return bool
+     * @throws BadRequestException
+     */
+    public function isBoardContentVisibleTo(?Account $account, string $contentHash): bool
+    {
+        /** @var DesignProjectDefinitionsService $designProjectDefinitionsService */
+        $designProjectDefinitionsService = DDDService::instance()->getService(DesignProjectDefinitionsService::class);
+        foreach ($designProjectDefinitionsService->getProjectDefinitions()->getElements() as $projectDefinition) {
+            foreach ($projectDefinition->canvasDefinitions->getElements() as $canvasDefinition) {
+                if (!$this->isCanvasVisibleTo($account, $canvasDefinition, $projectDefinition)) {
+                    continue;
+                }
+                try {
+                    $designDirectoryCanvas = $this->getDesignDirectoryReaderService()->readCanvas($canvasDefinition);
+                } catch (Throwable) {
+                    continue;
+                }
+                foreach ($designDirectoryCanvas->boards->getElements() as $designDirectoryBoard) {
+                    if ($designDirectoryBoard->contentHash === $contentHash) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**

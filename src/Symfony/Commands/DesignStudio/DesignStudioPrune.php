@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DDD\Symfony\Commands\DesignStudio;
 
 use DDD\Domain\DesignStudio\Services\DesignStudioCommentsService;
+use DDD\Infrastructure\Services\AuthService;
 use DDD\Infrastructure\Services\DDDService;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -34,7 +35,11 @@ class DesignStudioPrune extends DesignStudioCommand
         foreach ($expiredThreads->getElements() as $designStudioComment) {
             $output->writeln("  $designStudioComment->projectKey/$designStudioComment->canvasKey/$designStudioComment->boardKey " . $this->formatComment($designStudioComment));
         }
-        $expiringThreads = $designStudioCommentsService->findExpiringThreads();
+        // deleting is system work over every canvas; the list of what expires soon follows the console account's view
+        $expiringThreads = $this->getDesignStudioCanvasViewsService()->filterCommentsOfVisibleCanvases(
+            AuthService::instance()->getAccount(),
+            $designStudioCommentsService->findExpiringThreads()
+        );
         $output->writeln($expiringThreads->count() . ' thread(s) expiring soon');
         foreach ($expiringThreads->getElements() as $designStudioComment) {
             $output->writeln("  $designStudioComment->projectKey/$designStudioComment->canvasKey/$designStudioComment->boardKey " . $this->formatComment($designStudioComment));

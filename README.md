@@ -93,7 +93,9 @@ Create the seven tables through the framework's schema diff (see the `ddd-databa
 - `DesignStudioViewerStates` (0.13.0: start page preferences and recent visits, one row per account)
 
 The studio works before the two 0.13.0 tables exist: the start page shows no board changes and the default
-preferences, keeps nothing, and logs one warning per process (`IssuesLogService`). It never fails because of them.
+preferences, keeps nothing, and never fails because of them. The first failure per table and process goes to the issues
+log at level `warning` (`IssuesLogService::logThrowable()`, as other modules log a pending table); an application whose
+issues log keeps errors only does not see it. The dependable signal is the schema diff, which lists the missing tables.
 
 On an update, run the schema diff again before the new version serves requests. New columns are nullable; rows without
 them behave as before (0.10.0 adds `dependenciesHash`, `themeReference`, `themeHash` to `DesignStudioComments` and
@@ -354,7 +356,7 @@ and everyone else nothing.
 |---|---|---|
 | `canView(?Account $account): bool` | see canvases, boards, comments, statuses | account has an admin role |
 | `canViewProject(?Account $account, DesignProjectDefinition $projectDefinition): bool` | see a project (start page; its canvases count as not found) | `canView()` |
-| `canViewCanvas(?Account $account, DesignCanvasDefinition $canvasDefinition): bool` | see a canvas: left out of the start page, its search and recent visits; its routes answer 404 | `canView()` |
+| `canViewCanvas(?Account $account, DesignCanvasDefinition $canvasDefinition): bool` | see a canvas: left out of the start page, its search, recent visits and expiring threads; every route of it answers 404 — the canvas routes, the comment-id routes (reply, change, resolve, reopen, keep, delete: before the action), the board and asset routes and the thumbnails of its boards (a thumbnail shows when a board of a visible canvas has its content); the console commands follow it for the CLI account | `canView()` |
 | `canComment(?Account $account): bool` | write, reply, resolve, reopen, delete comments | `canView()` |
 | `canSetStatus(?Account $account): bool` | set a board status | `canView()` |
 | `canDecide(?Account $account): bool` | set or clear the decision flag | `canView()` |
@@ -560,6 +562,8 @@ How `DesignDirectoryReaderService` reads it:
   "…" and a warning. `coverBoards`: board file names or codes; after the third the rest is left out with a warning; the
   configuration's `coverBoards` wins. A board's **author** is `<meta name="design-author" content="…">` in its file,
   else `author` of its entry (at most 80 characters); it names who changed the board last on the start page.
+  Invisible, control and text-direction characters in it are written visibly as `<U+202E>`
+  (`UnsafeNameCharacters::escapeUnsafeNameCharacters()` of Core), in the API and in the console.
 - A board whose file is missing or larger than `boardMaximumBytes` is left out and reported in the canvas' `warnings`.
 - **Sections** come from `notes`. With `sections` patterns in the configuration, a note is a section when its key
   matches one; without patterns, when its `kind` starts with `title`. Note fields: `x`, `y` (default `0`), `text`
@@ -1155,7 +1159,11 @@ that skips this delivers empty mount points, so follow the trait's action.
 ## Console commands
 
 All commands run as the framework's account for CLI operations (`CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS`). That
-account must pass the access policy. Boards are the files of the checkout the command runs in.
+account must pass the access policy, and the commands follow canvas visibility for it: a canvas or project its
+`canViewCanvas()` / `canViewProject()` refuses is "Design canvas not found" (also by board code), is left out of the
+overview and of the threads `prune` lists as expiring soon. When the overview is empty because of these hooks, `show`
+prints "No canvas visible to the console account". Deleting expired threads (`prune`) stays system work over every
+canvas. Boards are the files of the checkout the command runs in.
 
 | Command | Arguments | Options | Purpose |
 |---|---|---|---|

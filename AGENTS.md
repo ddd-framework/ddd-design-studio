@@ -283,8 +283,12 @@ All in `DDD\Domain\DesignStudio\Services\` (public via `DesignStudioModule::getP
   console commands.
 - **Rights:** `DesignStudioRightsTrait::applyReadRightsQuery()` on the DB repos denies every row to accounts that
   fail `DesignAccessPolicyService::canView()`; `DBDesignStudioViewerState` narrows that to the account's own row.
-  `canViewProject()` / `canViewCanvas()` narrow the start page, its search and recent visits, and make
-  `getCanvasDefinition()` answer 404 for a signed-in account. Finer rules are checked in the services (`requireMayComment()`,
+  `canViewProject()` / `canViewCanvas()` narrow the start page, its search, recent visits and expiring threads
+  (`DesignStudioCanvasViewsService::filterCommentsOfVisibleCanvases()`), and make `getCanvasDefinition()` answer 404 for
+  a signed-in account — every route that takes a canvas resolves it there, the comment-id routes through
+  `getCanvasDefinitionOfComment()` before the action, the content routes with the token's account, the thumbnail
+  route through `isBoardContentVisibleTo()` (thumbnails are addressed by content). Console commands follow it for the
+  CLI account; `prune` deletes as the system. Finer rules are checked in the services (`requireMayComment()`,
   `setStatus()`). Code that must run without an account (prune, token authentication) deactivates rights restrictions
   and restores the snapshot in `finally`.
 

@@ -258,4 +258,15 @@ class DesignDirectoryReaderServiceTest extends TestCase
         $this->assertStringEndsWith('…', $designDirectoryCanvas->description);
         $this->assertNotEmpty($designDirectoryCanvas->warnings);
     }
+
+    public function testEscapesInvisibleAndTextDirectionCharactersOfAnAuthor(): void
+    {
+        // a right-to-left override would show "Eve<RLO>reveiw" reversed; a zero-width space would hide text
+        $this->assertSame('Eve<U+202E>weiver', DesignDirectoryReaderService::normalizeAuthorName("Eve\u{202E}weiver"));
+        $this->assertSame('Ann<U+200B>a', DesignDirectoryReaderService::normalizeAuthorName("Ann\u{200B}a"));
+        $this->assertSame('Jane Doe', DesignDirectoryReaderService::normalizeAuthorName("  Jane\u{2028}Doe "));
+        $this->assertNull(DesignDirectoryReaderService::normalizeAuthorName(" \u{2029} "));
+        // a name without such characters stays byte-identical
+        $this->assertSame('Zoë Ünal', DesignDirectoryReaderService::normalizeAuthorName('Zoë Ünal'));
+    }
 }

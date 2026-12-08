@@ -22,8 +22,16 @@
   failed page. The overview files a render request for missing cover pictures only
   (`requestRendering(…, onlyPriorityBoards: true)`).
 - **Added: per-project and per-canvas visibility.** `DesignAccessPolicyService::canViewProject()` and
-  `canViewCanvas()` (default `canView()`): a canvas that fails is left out of the start page, its search, summary and
-  recent visits, and `getCanvasDefinition()` answers 404 for the signed-in account.
+  `canViewCanvas()` (default `canView()`): a canvas that fails is left out of the start page, its search, summary,
+  recent visits and `GET /comments/expiring`, and every route of it answers 404 for the signed-in account: the canvas
+  routes, the comment-id routes (reply, change, resolve, reopen, keep, delete; before the action runs), the board and
+  asset content and the thumbnails of its boards. New: `DesignStudioCanvasViewsService::getCanvasDefinitionOfComment()`,
+  `filterCommentsOfVisibleCanvases()`, `isBoardContentVisibleTo()`. The console commands follow the hooks for the CLI
+  account; `show` prints "No canvas visible to the console account" when they hide every canvas.
+- **Changed: author names are escaped.** Invisible, control and text-direction characters of a board's author and of
+  the authors on the start page and in the console are written visibly as `<U+202E>`
+  (`UnsafeNameCharacters::escapeUnsafeNameCharacters()`).
+- **Changed: requires `mgamadeus/ddd` ^3.63.0** (for `UnsafeNameCharacters`).
 - **Added: two tables** (create them with the schema diff):
   - `DesignStudioBoardVersions` (`DesignStudioBoardVersion`): when the studio first saw a board version — a deployed
     checkout has no git history. The first versions of a canvas are its baseline; later ones are changes. Written by
@@ -31,8 +39,9 @@
   - `DesignStudioViewerStates` (`DesignStudioViewerState`): per account its start page preferences (view
     `TILES` / `SMALL_TILES` / `LIST`, order, folded groups, pinned canvases) and its recent visits (12, newest first,
     one per board). Readable by that account only (`DBDesignStudioViewerState`).
-  Both work before the table exists: no board history, default preferences, nothing kept, one warning per process in
-  the issues log; never an error.
+  Both work before the table exists: no board history, default preferences, nothing kept, never an error; the first
+  failure per table and process is logged at level `warning` (an issues log that keeps errors only does not show it;
+  the schema diff lists the missing table).
 - **Added routes** (`DesignStudioCanvasesControllerTrait`): `GET` / `PATCH /viewerPreferences`,
   `POST /canvases/{projectKey}/{canvasKey}/visits` (body `boardKey?`), `DELETE /recentVisits`. Writing a comment or
   reply, resolving, deciding and setting a status also record a visit; console commands record none.
@@ -54,17 +63,23 @@
   only), new types in `api/types.ts`, and new `DesignStudioTexts` entries for the start page. No new UI slot.
 
   Host steps:
+  - Update `mgamadeus/ddd` to 3.63.0 or later.
   - Run the schema diff: it creates `DesignStudioBoardVersions` and `DesignStudioViewerStates` (until then the start
     page degrades as above).
   - Optional, in `config/app/DesignStudio/projects.php`: `description` and `groups` per project; `group`,
     `description`, `status`, `archived`, `coverBoards` per canvas. An application whose `DesignStudio.statuses` keys
     are not the module's (`IN_REVIEW`, `CHOSEN`, `REJECTED`) sets `status` per canvas, since derivation reads those keys.
   - Optional: `author` per board in `canvas.json`, or `<meta name="design-author" content="…">` in the board file.
-  - Optional: override `canViewProject()` / `canViewCanvas()` in the application's access policy.
+  - Optional: override `canViewProject()` / `canViewCanvas()` in the application's access policy. The CLI account
+    (`CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS`) is subject to them too.
   - An application that calls `DesignStudioCanvasViewsService::getOverview()` itself: it now takes an optional
     `?Account $viewer` (null = the signed-in account) and filters by visibility.
   - An application that builds its own `api` object for the frontend adds the four viewer hooks to get preferences,
     pins and recorded visits; one that replaces texts may replace the new start page entries.
+
+  Known limits: board keys are compared case-sensitively while some file systems are not (a visit or version recorded
+  under another spelling of the same file counts apart); two visits recorded at the same moment by one account may
+  overwrite each other (the last write wins, one visit can be lost).
 
 ## 0.12.7
 

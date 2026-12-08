@@ -24,6 +24,7 @@ use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\ForbiddenException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
+use DDD\Infrastructure\Services\DDDService;
 use DDD\Presentation\Base\OpenApi\Attributes\Summary;
 use DDD\Presentation\Base\Router\Routes\Delete;
 use DDD\Presentation\Base\Router\Routes\Get;
@@ -91,9 +92,15 @@ trait DesignStudioCommentsControllerTrait
     #[Summary('DesignStudio Comments Expiring List')]
     public function getExpiringComments(DesignStudioCommentsService $designStudioCommentsService): DesignStudioCommentsGetResponseDto
     {
-        $this->requireDesignStudioViewer();
+        $viewer = $this->requireDesignStudioViewer();
+        /** @var DesignStudioCanvasViewsService $designStudioCanvasViewsService */
+        $designStudioCanvasViewsService = DDDService::instance()->getService(DesignStudioCanvasViewsService::class);
         $responseDto = new DesignStudioCommentsGetResponseDto();
-        $responseDto->designStudioComments = $designStudioCommentsService->findExpiringThreads();
+        // only threads of canvases the viewer may see (DesignAccessPolicyService::canViewProject() / canViewCanvas())
+        $responseDto->designStudioComments = $designStudioCanvasViewsService->filterCommentsOfVisibleCanvases(
+            $viewer,
+            $designStudioCommentsService->findExpiringThreads()
+        );
         return $responseDto;
     }
 
@@ -341,7 +348,9 @@ trait DesignStudioCommentsControllerTrait
     /**
      * @param DesignStudioCommentsService $designStudioCommentsService
      * @param int $designStudioCommentId
-     * @return DesignStudioComment the comment; a missing one is a 404
+     * @return DesignStudioComment the comment; a missing one, and one on a canvas that is no longer configured or
+     *         that the signed-in account may not view (DesignStudioCanvasViewsService::getCanvasDefinitionOfComment()),
+     *         is a 404 before any action runs
      * @throws BadRequestException
      * @throws InternalErrorException
      * @throws NotFoundException
@@ -350,9 +359,17 @@ trait DesignStudioCommentsControllerTrait
     {
         $throwErrorsBefore = $designStudioCommentsService->enableThrowErrors();
         try {
-            return $designStudioCommentsService->find($designStudioCommentId);
+            $designStudioComment = $designStudioCommentsService->find($designStudioCommentId);
         } finally {
             $designStudioCommentsService->restoreThrowErrors($throwErrorsBefore);
         }
+        /** @var DesignStudioCanvasViewsService $designStudioCanvasViewsService */
+        $designStudioCanvasViewsService = DDDService::instance()->getService(DesignStudioCanvasViewsService::class);
+        try {
+            $designStudioCanvasViewsService->getCanvasDefinitionOfComment($designStudioComment);
+        } catch (NotFoundException) {
+            throw new NotFoundException('Design comment not found');
+        }
+        return $designStudioComment;
     }
 }

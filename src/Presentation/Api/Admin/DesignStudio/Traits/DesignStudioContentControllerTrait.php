@@ -488,7 +488,17 @@ trait DesignStudioContentControllerTrait
         DesignBoardContentService $designBoardContentService,
         DesignStudioThumbnailsService $designStudioThumbnailsService
     ): ImageResponseDto {
-        $designBoardContentService->authenticateContentToken($requestDto->token);
+        $account = $designBoardContentService->authenticateContentToken($requestDto->token);
+        // thumbnails are addressed by content: one of a board on no canvas the account may view does not exist for it
+        $designStudioThumbnail = $designStudioThumbnailsService->findByThumbnailKey($requestDto->thumbnailKey);
+        /** @var DesignStudioCanvasViewsService $designStudioCanvasViewsService */
+        $designStudioCanvasViewsService = DDDService::instance()->getService(DesignStudioCanvasViewsService::class);
+        if (
+            $designStudioThumbnail === null
+            || !$designStudioCanvasViewsService->isBoardContentVisibleTo($account, (string)$designStudioThumbnail->contentHash)
+        ) {
+            throw new NotFoundException('Design content not found');
+        }
         $image = $designStudioThumbnailsService->getThumbnailContent($requestDto->thumbnailKey, $requestDto->size ?? DesignStudioThumbnail::SIZE_FULL);
         if ($image === null) {
             throw new NotFoundException('Design content not found');
