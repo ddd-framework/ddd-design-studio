@@ -104,7 +104,7 @@ such a board) and overrides `prepareRenderDocument()` / `buildDesignSystemDocume
 
 ```bash
 php bin/console app:design-studio:prune-thumbnails -v                         # report: kept, prunable by reason (bytes), skipped by the grace period
-php bin/console app:design-studio:prune-thumbnails --delete                   # pictures (previews, small, full), then the row
+php bin/console app:design-studio:prune-thumbnails --delete                   # pictures (exports, previews, small, full), then the row
 php bin/console app:design-studio:prune-thumbnails --delete --graceDays=0 --project=app
 ```
 
@@ -155,13 +155,14 @@ php bin/console app:design-studio:export app onboarding home.html --format=png -
   1.4.0 …" (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`). Never upscaled.
 - The whole picture is kept in the thumbnail store as `<prefix>/pictures/<pictureKey>.png`
   (`computeBoardPictureKey()`: thumbnail key + scale) and read the next time (the output says "kept from an earlier
-  render"); at scale 1 the board's thumbnail serves when it exists. A region is cut from the whole picture. The
-  `pictures/` objects are outside `prune-thumbnails`.
+  render"); at scale 1 the board's thumbnail serves when it exists. A region is cut from the whole picture.
+  `prune-thumbnails --delete` deletes the `pictures/` objects with the thumbnail of the same key (both scales); a
+  picture of a look or frame without a thumbnail row is not reached.
 - The studio's "Download PNG" uses the content route `GET <contentBasePath>/pictures/{projectKey}/{canvasKey}/{boardKey}`
   (`pngUrl` of the board view; query `token`, `contentHash`, `theme`, `device`, `scale`): access as the thumbnail
   route (404 for everything refused, a stale `contentHash` included), `attachment` with a safe file name, 502 on a
   renderer failure, quota type `designStudio.boardPicture` (key it `BY_IP`: the route is public at the firewall).
-  A frontend before 0.15.1 keeps downloading the thumbnail; a backend before 0.15.1 sends no `pngUrl`.
+  A frontend before 0.16.0 keeps downloading the thumbnail; a backend before 0.16.0 sends no `pngUrl`.
 
 Export the delivered board as one self-contained HTML file (no renderer needed; design system, assets and theme inlined):
 

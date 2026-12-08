@@ -1287,7 +1287,9 @@ configured endpoint), nothing else: no SVG, no comparison.
   in, theme, device frame, scripts, `rendererVersion` — with the scale) and read from there the next time; at scale 1
   the board's thumbnail is used when it exists. A board file that changed while it was read is rendered but not kept.
   Without a configured store every request renders. These objects are named by content (a changed board or theme gets
-  a new key) and are not removed by `prune-thumbnails`.
+  a new key); `prune-thumbnails --delete` deletes them with the thumbnail of the same key (both scales,
+  `DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey()`). A picture of a look or frame that never
+  had a thumbnail row (a theme exported only on the command line) is not reached by the prune.
 - **Region.** `--region` (command only) is cut from the whole picture at the scale (`10,20,100,50` at scale 2: 200 ×
   100 px from 20,40); the whole picture is what is kept.
 - **Route.** Access exactly as the thumbnail and board routes (content token, canvas visible to its account,
@@ -1433,7 +1435,8 @@ again on demand.
   current board has are not attributed to any project and are left for a run without `--project`.
 - No renderer configured: the command compares nothing.
 
-**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the preview copy, the cover copies (1280,
+**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the exported board pictures of the same key at
+scale 1 and 2 ([Exporting a board as PNG](#exporting-a-board-as-png)), the preview copy, the cover copies (1280,
 640 and the 960 px copy of 0.13.x), the small copy, the
 full picture (`DesignStudioFilesService::deleteThumbnailObjects()`, which deletes only the keys of that very thumbnail),
 then the row. A failed object delete keeps the row and is reported with its key; the next run deletes what is left.

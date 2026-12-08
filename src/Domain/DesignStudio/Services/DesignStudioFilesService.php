@@ -822,7 +822,8 @@ class DesignStudioFilesService extends Service
 
     /**
      * @param string $pictureKey
-     * @return string `<prefix>/pictures/<pictureKey>.png`: an exported board picture (outside the thumbnail prune)
+     * @return string `<prefix>/pictures/<pictureKey>.png`: an exported board picture (deleted with the thumbnail of the
+     *                same key, deleteThumbnailObjects())
      */
     public function getBoardPictureObjectKey(string $pictureKey): string
     {
@@ -839,7 +840,8 @@ class DesignStudioFilesService extends Service
     }
 
     /**
-     * Deletes the pictures of one thumbnail: the preview copy and every cover copy, current and legacy (WebP, JPEG), the small copy, then the full
+     * Deletes the pictures of one thumbnail: the exported board pictures of its key at every scale
+     * (`<prefix>/pictures/`, DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey()), the preview copy and every cover copy, current and legacy (WebP, JPEG), the small copy, then the full
      * picture. A missing object is no error. The stored keys must be exactly this thumbnail's keys, or nothing is
      * deleted: a row never removes another thumbnail's picture or a foreign object of a shared store.
      * @param string $thumbnailKey
@@ -865,7 +867,15 @@ class DesignStudioFilesService extends Service
             $coverObjectKeys[] = $this->getCoverThumbnailObjectKey($thumbnailKey, 'webp', $coverWidth);
             $coverObjectKeys[] = $this->getCoverThumbnailObjectKey($thumbnailKey, 'jpg', $coverWidth);
         }
+        // the exported pictures of the same key (DesignStudioBoardExportsService::exportBoardAsPng()), at every scale
+        $pictureObjectKeys = [];
+        foreach (DesignStudioBoardExportsService::PICTURE_SCALES as $pictureScale) {
+            $pictureObjectKeys[] = $this->getBoardPictureObjectKey(
+                DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey($thumbnailKey, $pictureScale)
+            );
+        }
         foreach ([
+            ...$pictureObjectKeys,
             $this->getPreviewThumbnailObjectKey($thumbnailKey, 'webp'),
             $this->getPreviewThumbnailObjectKey($thumbnailKey, 'jpg'),
             ...$coverObjectKeys,

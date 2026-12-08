@@ -6,6 +6,7 @@ namespace DDD\Tests\DesignStudio\Services;
 
 use DDD\DDDBundle;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
+use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioFilesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioThumbnailsService;
 use DDD\Tests\DesignStudio\Support\FilesystemDesignStudioFilesService;
@@ -182,6 +183,32 @@ class DesignStudioCoverThumbnailsTest extends TestCase
 
         foreach (DesignStudioFilesService::getAllCoverThumbnailWidths() as $coverWidth) {
             $this->assertNull($designStudioFilesService->readCoverThumbnail($thumbnailKey, $coverWidth), (string)$coverWidth);
+        }
+    }
+
+    public function testTheExportedPicturesAreDeletedWithTheThumbnailOfTheirKey(): void
+    {
+        $designStudioFilesService = new FilesystemDesignStudioFilesService($this->storageDirectory);
+        $thumbnailKey = str_repeat('e', 64);
+        $otherThumbnailKey = str_repeat('f', 64);
+        $png = $this->createPng(400, 300);
+        $objectKey = $designStudioFilesService->storeThumbnail($thumbnailKey, $png);
+        foreach (DesignStudioBoardExportsService::PICTURE_SCALES as $scale) {
+            $designStudioFilesService->storeBoardPicture(DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey($thumbnailKey, $scale), $png);
+            $designStudioFilesService->storeBoardPicture(DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey($otherThumbnailKey, $scale), $png);
+        }
+
+        $this->assertTrue($designStudioFilesService->deleteThumbnailObjects($thumbnailKey, (string)$objectKey, null));
+
+        foreach (DesignStudioBoardExportsService::PICTURE_SCALES as $scale) {
+            $this->assertNull(
+                $designStudioFilesService->readBoardPicture(DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey($thumbnailKey, $scale)),
+                "scale $scale"
+            );
+            $this->assertNotNull(
+                $designStudioFilesService->readBoardPicture(DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey($otherThumbnailKey, $scale)),
+                "another thumbnail's picture stays (scale $scale)"
+            );
         }
     }
 }

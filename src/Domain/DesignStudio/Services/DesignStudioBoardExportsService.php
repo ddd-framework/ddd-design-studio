@@ -294,7 +294,18 @@ class DesignStudioBoardExportsService extends Service
         /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
         $designStudioThumbnailsService = DDDService::instance()->getService(DesignStudioThumbnailsService::class);
         $thumbnailKey = $designStudioThumbnailsService->computeThumbnailKeyForBoard($renderTarget, $themeHash);
-        return $thumbnailKey !== null ? hash('sha256', $thumbnailKey . ':picture:scale-' . $scale) : null;
+        return $thumbnailKey !== null ? static::computeBoardPictureKeyOfThumbnailKey($thumbnailKey, $scale) : null;
+    }
+
+    /**
+     * @param string $thumbnailKey the board's thumbnail key (DesignStudioThumbnailsService::computeThumbnailKeyForBoard())
+     * @param int $scale
+     * @return string the key of the exported picture of that thumbnail key at the scale (computeBoardPictureKey()); the
+     *                thumbnail prune deletes the pictures of a pruned thumbnail by it
+     */
+    public static function computeBoardPictureKeyOfThumbnailKey(string $thumbnailKey, int $scale): string
+    {
+        return hash('sha256', $thumbnailKey . ':picture:scale-' . $scale);
     }
 
     /**
