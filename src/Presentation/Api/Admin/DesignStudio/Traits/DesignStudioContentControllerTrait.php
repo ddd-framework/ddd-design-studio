@@ -471,7 +471,7 @@ trait DesignStudioContentControllerTrait
 
     /**
      * A rendered thumbnail (size=small: the reduced copy for far zoom levels; size=preview: the canvas copy, WebP or
-     * JPEG).
+     * JPEG; size=cover: the top of the board for the start page, WebP or JPEG).
      * @param DesignStudioThumbnailContentGetRequestDto $requestDto
      * @param DesignBoardContentService $designBoardContentService
      * @param DesignStudioThumbnailsService $designStudioThumbnailsService

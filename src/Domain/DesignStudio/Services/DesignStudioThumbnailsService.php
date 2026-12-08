@@ -463,7 +463,7 @@ class DesignStudioThumbnailsService extends EntitiesService
      * @param string $size DesignStudioThumbnail::SIZE_*; SIZE_PREVIEW or SIZE_COVER of a thumbnail stored before that
      *                     copy existed is made from the full picture now (and kept); until then, and when it cannot be
      *                     made, the full picture is answered
-     * @return string|null image bytes (PNG; the preview WebP or JPEG), null when there is no such thumbnail
+     * @return string|null image bytes (PNG; the preview and the cover WebP or JPEG), null when there is no such thumbnail
      * @throws BadRequestException
      * @throws InternalErrorException
      * @throws InvalidArgumentException
