@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 **A start page that answers "where are we": groups, status, pictures, last change, search, recent places.**
 
