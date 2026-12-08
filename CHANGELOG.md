@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.2
 
 **Start page: tiles and small tiles in the sizes of the drawn start page.**
 
