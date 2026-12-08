@@ -652,6 +652,9 @@ show where the viewer is: **Design Studio › project › group › canvas › b
   menu, the board the canvas' board menu, the start page, a project or a group Open / Open in new tab / Copy link.
 - Long labels end in an ellipsis with the full label as `title`. Below the `sm` breakpoint the levels between the
   first and the last fold into a "…" button (`breadcrumbMore`) with a menu of them.
+- **Layout change of the canvas page:** its frame (`[data-page-frame]`) is now a column — the breadcrumb row, then a
+  row with the canvas and the panel (`lg:flex-row`). A host CSS rule on the frame's direct children checks its
+  selectors; with `isHidden: true` the row is left out and the frame holds only that inner row.
 
 A host whose shell already shows a breadcrumb ("Design › Design Studio") takes the trail and hides the studio's:
 

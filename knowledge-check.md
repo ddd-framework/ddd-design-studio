@@ -70,7 +70,38 @@ check OK; `ddd-knowledge-check check --dir .` OK.
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Pending.
+Read: CHANGELOG `## Unreleased`, README.md, web/README.md, SKILL.md, references/start-page.md against the net diff
+`v0.14.0..HEAD` (server and `web/src`).
+
+- **`viewerRights` (server).** `getViewerRights()` calls `canComment()`, `canSetStatus()`, `canDecide()` — the same
+  hooks `DesignStudioCommentsService::requireMayComment()` (create, reply, change, resolve, reopen, keep, delete; the
+  decision flag also `canDecide()`) and `DesignStudioBoardStatusesService::setStatus()` check, so the page offers
+  nothing the route refuses; the routes keep their own checks (403), the flags are cosmetic. A ValueObject
+  (`DesignStudioViewerRights`), nullable on the canvas view, set by both canvas routes; the frontend falls back to
+  `useCanWrite` when it is missing. Documented in README (route table, policy table), SKILL, web/README › Rights.
+- **Copy keys.** `mayTakeShortcut()` refuses every copy while the document has a text selection (any selection: the
+  comment panel and the breadcrumb included), in input / textarea / select / contenteditable and with an iframe
+  focused; the canvas listener also stands back while a dialog is open. `copyTextToClipboard()` catches a refused
+  `navigator.clipboard` (and its absence in an insecure context) and falls back to `execCommand('copy')`; a failure
+  ends in the `copyFailed` toast. Every window listener of the new code is removed in its effect's cleanup.
+- **Menu.** `role="menu"`, `menuitem` / `menuitemradio` with `aria-checked`, `aria-disabled` plus `aria-describedby`
+  and `title` with the reason, initial focus on the first enabled entry, Escape / Tab / activation return the focus
+  to the opener (only while it is still in the document). The menu is rendered by the component that owns the thing
+  (portal), so it unmounts with it on a route change; a click, scroll or blur closes it before.
+- **Breadcrumb.** hrefs come from `paths`, labels are text nodes (no `dangerouslySetInnerHTML` in `web/src`),
+  `onTrailChange` fires on a change of the trail key or of the callback (the README asks for a stable callback, as for
+  the whole environment). Fixed in this pass: group anchor ids joined the keys with `-`, a key character, so
+  `a-b`/`c` and `a`/`b-c` collided; now `design-studio-group-<project>_<group>`, foreign characters become `-`
+  (`009b63f`, test in `designStudioTrail.test.ts`; CHANGELOG, web/README, start-page.md updated).
+- **Host-visible changes.** The canvas frame's column layout is now also in web/README › Breadcrumb (it was only in
+  the CHANGELOG); `referencesCopied` and `copyFailed` defaults and the 41 keys (counted against `texts.ts`) are listed;
+  what is left out (Download all, start-page status / archive, the SVG export staying in the focus view) is stated in
+  the CHANGELOG and web/README with the reason.
+- **Public repository.** No host names, local paths or people in the diff; the browser-check harness is not in the
+  repository.
+
+Runs of this pass: `vendor/bin/phpunit` 327 tests OK; `web/`: typecheck OK, 185 tests pass, build and package check
+OK; `ddd-knowledge-check release --since v0.14.0` OK but for the version fields (bumped at release).
 
 ## Open points
 
