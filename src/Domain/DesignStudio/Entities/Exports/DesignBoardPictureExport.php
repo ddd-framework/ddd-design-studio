@@ -22,8 +22,14 @@ class DesignBoardPictureExport extends ValueObject
     /** @var int|null Height of the PNG in pixels */
     public ?int $height = null;
 
-    /** @var int Device scale factor the picture was rendered at (1 or 2) */
+    /** @var int Device scale factor the picture was rendered at (1 or 2): the picture's actual scale */
     public int $scale = 1;
+
+    /**
+     * @var bool A lower scale than asked for: the renderer (before 1.4.0) answered 1x to scale 2 and the caller accepted
+     *      it (the download route); never upscaled
+     */
+    public bool $isBelowRequestedScale = false;
 
     /** @var bool The picture came from the store (an earlier export or the board's thumbnail): nothing was rendered */
     public bool $isFromStore = false;

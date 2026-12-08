@@ -23,6 +23,7 @@ use DDD\Infrastructure\Services\Service;
 use DDD\Infrastructure\Untrusted\RasterImageDecoder;
 use Imagick;
 use ImagickException;
+use Throwable;
 
 /**
  * Boards as files for use outside the studio: one board version of this checkout in one look as SVG, made by the
@@ -55,6 +56,12 @@ class DesignStudioBoardExportsService extends Service
 
     /** @var string Why a picture above scale 1 is refused when the renderer answered 1x (before renderer 1.4.0) */
     public const string RENDERER_WITHOUT_SCALE_REASON = 'the renderer renders at scale 1 only: scale 2 needs design-board-renderer 1.4.0 (device scale factor); ask for scale 1';
+
+    /** @var string Response header of the picture route naming the actual scale of the picture (1 or 2) */
+    public const string PICTURE_SCALE_HEADER = 'X-Design-Studio-Picture-Scale';
+
+    /** @var bool the info note about a renderer without scale was written in this process (once per process) */
+    protected static bool $isRendererWithoutScaleNoted = false;
 
     /**
      * The board of a canvas named by its file name or its code (`APP ONB-W2`, on its canvas also `ONB-W2` or `W2`).
@@ -183,14 +190,17 @@ class DesignStudioBoardExportsService extends Service
      * board is exported in one device frame (the whole page at the device's width). The whole picture is kept in the
      * thumbnail store under computeBoardPictureKey() (board version, what it pulls in, look, frame, scale, renderer
      * version) and read from there the next time; at scale 1 the board's thumbnail is used when there is one. A region
-     * is cut from the whole picture. Never upscaled: a renderer that answers 1x to scale 2 fails the export
-     * (RENDERER_WITHOUT_SCALE_REASON).
+     * is cut from the whole picture. Never upscaled: a renderer that answers 1x to scale 2 (before renderer 1.4.0) fails
+     * the export (RENDERER_WITHOUT_SCALE_REASON), or, with $isLowerScaleAccepted, gives the 1x picture (scale 1,
+     * isBelowRequestedScale), kept under the scale-1 key, never under the scale-2 key.
      * @param DesignCanvasDefinition $canvasDefinition
      * @param DesignDirectoryBoard $designDirectoryBoard
      * @param string|null $themeReference `<themeId>[:<mode>]`; null = the board as authored
      * @param DesignBoardExportRegion|null $region a part of the board in board pixels; null = the whole board
      * @param string|null $frameDeviceKey the device frame of a responsive board; null = its first frame
      * @param int $scale device scale factor, one of PICTURE_SCALES
+     * @param bool $isLowerScaleAccepted a 1x answer of a renderer before 1.4.0 is served as 1x instead of refused (the
+     *        download route: it works before the renderer is rolled out); false = refused (the command)
      * @return DesignBoardPictureExport the PNG, or the failure (failureReason)
      * @throws BadRequestException the renderer is not configured, an unknown scale, theme or device frame, the board
      *         cannot be read
@@ -203,7 +213,8 @@ class DesignStudioBoardExportsService extends Service
         ?string $themeReference,
         ?DesignBoardExportRegion $region = null,
         ?string $frameDeviceKey = null,
-        int $scale = self::DEFAULT_PICTURE_SCALE
+        int $scale = self::DEFAULT_PICTURE_SCALE,
+        bool $isLowerScaleAccepted = false
     ): DesignBoardPictureExport {
         static::assertPictureScale($scale);
         /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
@@ -248,6 +259,15 @@ class DesignStudioBoardExportsService extends Service
             }
             $png = $designBoardRenderedThumbnails->png;
             $scaleProblem = static::findPictureScaleProblem($png, $designBoardRenderedThumbnails->width, $scale);
+            if ($scaleProblem === static::RENDERER_WITHOUT_SCALE_REASON && $isLowerScaleAccepted) {
+                // a renderer before 1.4.0: the 1x picture as it is (never upscaled), kept as what it is, a scale-1 picture
+                static::noteRendererWithoutScale();
+                $scale = 1;
+                $designBoardPictureExport->scale = 1;
+                $designBoardPictureExport->isBelowRequestedScale = true;
+                $pictureKey = $this->computeBoardPictureKey($renderTarget, $themeHash, 1);
+                $scaleProblem = null;
+            }
             if ($scaleProblem !== null) {
                 $designBoardPictureExport->failureReason = $scaleProblem;
                 $designBoardPictureExport->isFinalFailure = true;
@@ -268,6 +288,26 @@ class DesignStudioBoardExportsService extends Service
         $designBoardPictureExport->width = $imageSize ? (int)$imageSize[0] : null;
         $designBoardPictureExport->height = $imageSize ? (int)$imageSize[1] : null;
         return $designBoardPictureExport;
+    }
+
+    /**
+     * Notes once per process, at level info, that the renderer answered 1x to a scale-2 picture (a renderer before
+     * 1.4.0): the download then serves 1x pictures until the renderer is rolled out.
+     * @return void
+     */
+    protected static function noteRendererWithoutScale(): void
+    {
+        if (static::$isRendererWithoutScaleNoted) {
+            return;
+        }
+        static::$isRendererWithoutScaleNoted = true;
+        try {
+            DDDService::instance()->getLogger()->info(
+                'Design studio: the renderer answered a scale-2 picture at 1x (design-board-renderer before 1.4.0); the PNG download serves 1x pictures until renderer 1.4.0 is rolled out'
+            );
+        } catch (Throwable) {
+            // a note only: a process without a logger still serves the picture
+        }
     }
 
     /**

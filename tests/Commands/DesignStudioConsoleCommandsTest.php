@@ -296,6 +296,12 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
 
             public int $svgCallCount = 0;
 
+            /** @var bool[] isLowerScaleAccepted of each picture export */
+            public array $lowerScaleAcceptedCalls = [];
+
+            /** @var string|null the failure the picture export answers, null = a picture */
+            public ?string $pictureFailureReason = null;
+
             public function exportBoardAsSvg(
                 DesignCanvasDefinition $canvasDefinition,
                 DesignDirectoryBoard $designDirectoryBoard,
@@ -313,10 +319,17 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
                 ?string $themeReference,
                 ?DesignBoardExportRegion $region = null,
                 ?string $frameDeviceKey = null,
-                int $scale = self::DEFAULT_PICTURE_SCALE
+                int $scale = self::DEFAULT_PICTURE_SCALE,
+                bool $isLowerScaleAccepted = false
             ): DesignBoardPictureExport {
                 $this->pictureCalls[] = ['scale' => $scale, 'region' => $region?->toRegionText(), 'device' => $frameDeviceKey, 'theme' => $themeReference];
+                $this->lowerScaleAcceptedCalls[] = $isLowerScaleAccepted;
                 $designBoardPictureExport = new DesignBoardPictureExport();
+                if ($this->pictureFailureReason !== null) {
+                    $designBoardPictureExport->failureReason = $this->pictureFailureReason;
+                    $designBoardPictureExport->isFinalFailure = true;
+                    return $designBoardPictureExport;
+                }
                 $designBoardPictureExport->png = "\x89PNG picture";
                 $designBoardPictureExport->width = 390 * $scale;
                 $designBoardPictureExport->height = 844 * $scale;
@@ -342,6 +355,20 @@ class DesignStudioConsoleCommandsTest extends DesignSystemTestCase
 
         $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'PNG', '--scale' => '1', '--out' => $outPath]);
         $this->assertSame(1, $designStudioBoardExportsService->pictureCalls[1]['scale']);
+    }
+
+    public function testExportAsPngStaysStrictOnARendererWithoutScale(): void
+    {
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $designStudioBoardExportsService->pictureFailureReason = DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON;
+        $this->getTestContainer()->setTestInstance(DesignStudioBoardExportsService::class, $designStudioBoardExportsService);
+        $outPath = $this->projectRootDirectory . '/strict.png';
+
+        $display = $this->runCommand(DesignStudioExportCommand::class, ['board' => 'a.html', '--format' => 'png', '--scale' => '2', '--out' => $outPath]);
+
+        $this->assertSame([false], $designStudioBoardExportsService->lowerScaleAcceptedCalls, 'the command never accepts a lower scale');
+        $this->assertStringContainsString('scale 2 needs design-board-renderer 1.4.0', $display);
+        $this->assertFileDoesNotExist($outPath);
     }
 
     public function testExportAsPngNamesItsFileWithTheScale(): void

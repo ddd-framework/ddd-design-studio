@@ -395,17 +395,26 @@ class DesignStudioCanvasVisibilityTest extends DesignSystemTestCase
 
             public bool $isFinalFailure = false;
 
+            /** @var bool answer a 1x picture to scale 2 when the lower scale is accepted (a renderer before 1.4.0) */
+            public bool $isRendererWithoutScale = false;
+
+            /** @var bool[] isLowerScaleAccepted of each call */
+            public array $lowerScaleAcceptedCalls = [];
+
             public function exportBoardAsPng(
                 DesignCanvasDefinition $canvasDefinition,
                 DesignDirectoryBoard $designDirectoryBoard,
                 ?string $themeReference,
                 ?DesignBoardExportRegion $region = null,
                 ?string $frameDeviceKey = null,
-                int $scale = self::DEFAULT_PICTURE_SCALE
+                int $scale = self::DEFAULT_PICTURE_SCALE,
+                bool $isLowerScaleAccepted = false
             ): DesignBoardPictureExport {
                 $this->pictureCalls[] = ['boardKey' => $designDirectoryBoard->boardKey, 'scale' => $scale, 'device' => $frameDeviceKey, 'theme' => $themeReference];
                 $designBoardPictureExport = new DesignBoardPictureExport();
-                $designBoardPictureExport->scale = $scale;
+                $this->lowerScaleAcceptedCalls[] = $isLowerScaleAccepted;
+                $designBoardPictureExport->scale = $this->isRendererWithoutScale && $isLowerScaleAccepted ? 1 : $scale;
+                $designBoardPictureExport->isBelowRequestedScale = $designBoardPictureExport->scale < $scale;
                 $designBoardPictureExport->failureReason = $this->failureReason;
                 $designBoardPictureExport->isFinalFailure = $this->isFinalFailure;
                 $designBoardPictureExport->png = $this->failureReason === null ? "\x89PNG\r\n\x1a\npicture" : null;
@@ -482,12 +491,29 @@ class DesignStudioCanvasVisibilityTest extends DesignSystemTestCase
         $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
         $this->assertSame("default-src 'none'; sandbox", $response->headers->get('Content-Security-Policy'));
         $this->assertStringContainsString('no-cache', (string)$response->headers->get('Cache-Control'));
+        $this->assertSame('2', $response->headers->get(DesignStudioBoardExportsService::PICTURE_SCALE_HEADER));
 
         $pictureRequestDto->scale = 1;
         $pictureRequestDto->theme = null;
         $response = $controller->getBoardPicture($pictureRequestDto, $this->createContentService(), $designStudioCanvasViewsService, $designStudioBoardExportsService);
         $this->assertSame(1, $designStudioBoardExportsService->pictureCalls[1]['scale']);
         $this->assertSame('attachment; filename=a.png', $response->headers->get('Content-Disposition'));
+    }
+
+    public function testPictureRouteServesThe1xPictureOfARendererWithoutScale(): void
+    {
+        $controller = new class {
+            use DesignStudioContentControllerTrait;
+        };
+        $designStudioBoardExportsService = $this->createRecordingPictureExportsService();
+        $designStudioBoardExportsService->isRendererWithoutScale = true;
+
+        $response = $controller->getBoardPicture($this->createPictureRequest('onboarding', 'a.html'), $this->createContentService(), new DesignStudioCanvasViewsService(), $designStudioBoardExportsService);
+
+        $this->assertSame([true], $designStudioBoardExportsService->lowerScaleAcceptedCalls, 'the route accepts a lower scale');
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('1', $response->headers->get(DesignStudioBoardExportsService::PICTURE_SCALE_HEADER));
+        $this->assertSame('attachment; filename=a.png', $response->headers->get('Content-Disposition'), 'a 1x picture is not named 2x');
     }
 
     public function testThePictureUrlOfABoardViewNamesTheVersionAndTheLook(): void

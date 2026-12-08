@@ -207,6 +207,25 @@ class DesignStudioBoardPngExportTest extends TestCase
         self::assertSame([], static::$storedPictures, 'a refused picture is not kept');
     }
 
+    public function testA1xAnswerToScale2IsServedAs1xWhenTheCallerAcceptsALowerScale(): void
+    {
+        $designStudioBoardExportsService = $this->createService(1);
+        $designDirectoryBoard = $designStudioBoardExportsService->findBoard($this->canvasDefinition, 'W2');
+
+        $designBoardPictureExport = $designStudioBoardExportsService->exportBoardAsPng($this->canvasDefinition, $designDirectoryBoard, null, null, null, 2, true);
+
+        self::assertNull($designBoardPictureExport->failureReason);
+        self::assertSame(1, $designBoardPictureExport->scale);
+        self::assertTrue($designBoardPictureExport->isBelowRequestedScale);
+        self::assertSame([390, 844], [$designBoardPictureExport->width, $designBoardPictureExport->height], 'never upscaled');
+        $themeHash = $designStudioBoardExportsService->renderedPictures[0]->themeHash;
+        $keyAtScale1 = (string)$designStudioBoardExportsService->computeBoardPictureKey($designDirectoryBoard, $themeHash, 1);
+        $keyAtScale2 = (string)$designStudioBoardExportsService->computeBoardPictureKey($designDirectoryBoard, $themeHash, 2);
+        self::assertSame([$keyAtScale1], array_keys(static::$storedPictures), 'kept under the scale-1 key only');
+        self::assertArrayNotHasKey($keyAtScale2, static::$storedPictures);
+        self::assertTrue($designBoardPictureExport->isStored);
+    }
+
     public function testTheScaleProblemIsReadFromThePngHeader(): void
     {
         self::assertNull(DesignStudioBoardExportsService::findPictureScaleProblem(static::createPng(780, 10), 390, 2));

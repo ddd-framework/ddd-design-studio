@@ -525,15 +525,17 @@ trait DesignStudioContentControllerTrait
      * picture job within DesignStudio.renderer.timeoutSeconds and kept in the thumbnail store by version, look, frame
      * and scale (DesignStudioBoardExportsService::exportBoardAsPng()), so a second download renders nothing; the quota
      * type DesignStudioBoardExportsService::PICTURE_QUOTA_TYPE lets the application limit renders. Served as
-     * `attachment` with a file name of letters, digits, `-` and `_` only.
+     * `attachment` with a file name of letters, digits, `-` and `_` only. A renderer before 1.4.0 answers 1x to scale 2:
+     * that picture is served as it is (never upscaled, file name without `-2x`); the header
+     * DesignStudioBoardExportsService::PICTURE_SCALE_HEADER names the actual scale of every answer.
      * @param DesignStudioBoardPictureGetRequestDto $requestDto
      * @param DesignBoardContentService $designBoardContentService
      * @param DesignStudioCanvasViewsService $designStudioCanvasViewsService
      * @param DesignStudioBoardExportsService $designStudioBoardExportsService
      * @return ImageResponseDto
      * @throws BadGatewayException the renderer failed (busy, unreachable, the board failed)
-     * @throws BadRequestException an unknown theme, device or scale, a renderer that cannot render at the scale, no
-     *         renderer configured
+     * @throws BadRequestException an unknown theme, device or scale, a renderer too old for a board with a runtime, a
+     *         picture of an unexpected size, no renderer configured
      * @throws InternalErrorException
      * @throws NotFoundException
      */
@@ -563,13 +565,16 @@ trait DesignStudioContentControllerTrait
             $themeReference,
             null,
             $requestDto->device,
-            $scale
+            $scale,
+            true
         );
         if ($designBoardPictureExport->failureReason !== null || $designBoardPictureExport->png === null) {
             $failureReason = 'The renderer could not render the board: ' . ($designBoardPictureExport->failureReason ?? 'no picture');
             throw $designBoardPictureExport->isFinalFailure ? new BadRequestException($failureReason) : new BadGatewayException($failureReason);
         }
         $response = new ImageResponseDto($designBoardPictureExport->png, 200, [], 'image/png');
+        // the picture's actual scale: 1 when a renderer before 1.4.0 answered 1x to scale 2 (served as it is, never upscaled)
+        $response->headers->set(DesignStudioBoardExportsService::PICTURE_SCALE_HEADER, (string)$designBoardPictureExport->scale);
         $response->headers->set('Content-Disposition', UntrustedContentHeaders::buildContentDisposition(
             false,
             DesignStudioBoardExportsService::buildFileName(
@@ -578,7 +583,7 @@ trait DesignStudioContentControllerTrait
                 $designDirectoryBoard->isResponsive ? $requestDto->device : null,
                 null,
                 'png',
-                $scale
+                $designBoardPictureExport->scale
             )
         ));
         $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
