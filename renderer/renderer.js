@@ -541,6 +541,8 @@ const SCRIPT_SETTLE_MILLISECONDS = 300;
  *   without network) and get SCRIPT_SETTLE_MILLISECONDS before each picture; without it they are removed
  *   `runtime` (contract 2): the board's runtime files are served from `options.runtimeFiles`, its scripts are kept, and
  *   the picture waits until the loader marked the board `ready` (else a RenderFailure with `diagnostics`)
+ *   `scale` (renderer 1.4.0): the device scale factor, 1 (default) or 2; `width` / `height` of each image stay in CSS
+ *   pixels, the PNG has `scale` times as many pixels in each direction
  * @param {{signal?: AbortSignal, runtimeFiles?: {read: (sha256: string) => Promise<Buffer>}}} [options]
  * @returns {Promise<{themeHash: string, full: Buffer, width: number, height: number}[]>}
  */
@@ -548,7 +550,8 @@ const renderBoardThemes = async (browser, job, options = {}) => {
   const width = Math.max(1, Math.min(4000, Math.round(job.width || 390)));
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
   // a new context per job: storage, cookies and cache of one job are never seen by the next
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  // `scale` 2: the same layout (CSS pixels) photographed at twice the pixels in each direction
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: job.scale === 2 ? 2 : 1 });
   let page = null;
   let observed = null;
   const phaseLog = createPhaseLog();

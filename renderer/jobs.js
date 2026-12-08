@@ -12,6 +12,16 @@ const RUNTIME_FILE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 const invalid = message => Object.assign(new Error(message), { statusCode: 400 });
 
+/** Device scale factors a `thumbnails` job may ask for (renderer 1.4.0): 1 = CSS pixels, 2 = twice as many in each direction. */
+const ALLOWED_SCALES = [1, 2];
+
+/** The optional `scale` field of a `thumbnails` job: omitted or null = 1; anything but 1 or 2 is a 400. */
+const validateScale = scale => {
+  if (scale === undefined || scale === null) return 1;
+  if (!ALLOWED_SCALES.includes(scale)) throw invalid(`scale must be one of ${ALLOWED_SCALES.join(', ')}`);
+  return scale;
+};
+
 /**
  * The `runtime` field of a job: the runtime's files (by hash and name; scripts `.js`, styles `.css`, at most
  * MAX_RUNTIME_FILES together) and the time the board gets to report ready (clamped to 1 s … 120 s, default 10 s).
@@ -46,7 +56,7 @@ const validateRuntime = runtime => {
   return { scripts, styles, readyTimeoutMilliseconds };
 };
 
-/** @returns {{html: string, width: number, height: number, fullPage: boolean, scripts: boolean, themes: {themeHash: string, css: string}[], runtime: object|null}} */
+/** @returns {{html: string, width: number, height: number, fullPage: boolean, scripts: boolean, scale: number, themes: {themeHash: string, css: string}[], runtime: object|null}} */
 const validateThumbnailsJob = body => {
   if (!body || typeof body.html !== 'string' || body.html === '') throw invalid('html is required');
   const themes = Array.isArray(body.themes) ? body.themes : [];
@@ -62,6 +72,7 @@ const validateThumbnailsJob = body => {
     height: Number(body.height) || 844,
     fullPage: body.fullPage === true,
     scripts: body.scripts === true,
+    scale: validateScale(body.scale),
     themes,
     runtime: validateRuntime(body.runtime),
   };
@@ -107,6 +118,8 @@ module.exports = {
   validateVectorJob,
   validateRegion,
   validateRuntime,
+  validateScale,
+  ALLOWED_SCALES,
   runtimeFileHashes,
   MAX_THEMES_PER_REQUEST,
   MAX_RUNTIME_FILES,

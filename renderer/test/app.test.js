@@ -127,6 +127,19 @@ test('an invalid runtime field is 400; a job without runtime reaches the rendere
   assert.strictEqual(service.renders[0].runtime, null);
 });
 
+test('scale (1.4.0) reaches the renderer and is named in the answer; a wrong scale is 400', async t => {
+  const service = await start();
+  t.after(service.close);
+  const doubled = await fetch(`${service.base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', themes: [{ themeHash: 'h', css: '' }], scale: 2 }) });
+  assert.strictEqual(doubled.status, 200);
+  assert.strictEqual(service.renders[0].scale, 2);
+  assert.strictEqual((await doubled.json()).data.images[0].scale, 2);
+  const plain = await fetch(`${service.base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', themes: [{ themeHash: 'h', css: '' }] }) });
+  assert.strictEqual((await plain.json()).data.images[0].scale, 1);
+  const wrong = await fetch(`${service.base}/designBoardRenderer/thumbnails`, { method: 'POST', body: JSON.stringify({ html: 'x', themes: [], scale: 3 }) });
+  assert.strictEqual(wrong.status, 400);
+});
+
 test('a render failure of the board answers 503 with the reason', async t => {
   const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')) });
   const { RenderFailure } = require('../renderer');

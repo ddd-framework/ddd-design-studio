@@ -166,3 +166,14 @@ test('storage is reachable under the origin, and every job starts with an empty 
   await renderBoardThemes(observingBrowser(browser, inspect, secondObservations), { html: '<p>b</p>', width: 100, height: 50, scripts: true, themes: [], runtime: null });
   assert.deepStrictEqual(secondObservations, [{ local: null, session: null, cookie: '' }], 'the next job sees nothing of it');
 });
+
+test('scale 2 (1.4.0): the same layout photographed at twice the pixels; width and height stay CSS pixels', { skip }, async () => {
+  const browser = await getBrowser();
+  const job = scale => ({ html: '<body style="margin:0"><div style="width:40px;height:20px;background:#c00"></div></body>', width: 120, height: 60, themes: [], runtime: null, scale });
+  const [single] = await renderBoardThemes(browser, job(1));
+  const [doubled] = await renderBoardThemes(browser, job(2));
+  const pixelSize = png => [png.readUInt32BE(16), png.readUInt32BE(20)];
+  assert.deepStrictEqual(pixelSize(single.full), [120, 60]);
+  assert.deepStrictEqual(pixelSize(doubled.full), [240, 120]);
+  assert.deepStrictEqual([doubled.width, doubled.height], [120, 60]);
+});

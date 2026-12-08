@@ -57,6 +57,13 @@ board's `<script>` elements stay and run — still without network; the studio s
 scripts are removed. A renderer that does not know the field removes them as well: the picture then shows the board
 before its scripts ran.
 
+Optional `"scale": 2` (renderer 1.4.0; sent by the studio only for the PNG export, never for a thumbnail): the
+browser context's device scale factor. The layout is the same (`width`, `height`, `fullPage` in CSS pixels, and each
+image's `width` / `height` in the response too), the PNG has twice the pixels in each direction; each image answers
+`"scale"`. Allowed: `1` (default, also for `null`) and `2`; anything else is a `400`. A renderer that does not know the
+field renders 1x; the studio reads the PNG's size and refuses such an answer for scale 2 (it never upscales). A long
+page at scale 2 is a large picture: 20000 CSS pixels high become 40000 pixels.
+
 The board is loaded **once**; each theme is applied by replacing the `<style data-design-theme>` element (first in
 `<head>`, exactly where the studio's content route injects it) — no reload. `css` may also be plain CSS (it is
 wrapped). An empty `themes` list renders the board as authored.
@@ -307,7 +314,9 @@ of 1.3.2 and the loader of the same studio version (it writes `data-design-mount
 bump, the pictures are the same). For `phases` take over `renderer.js` of 1.3.3 (no `rendererVersion` bump either); a
 copy without it answers the `504` without `phases`, and `lastError` reads as with 1.3.2. For lazy images take over
 `renderer.js` of 1.3.4 (no `rendererVersion` bump): a copy before it waits for the decode of every image without a
-limit, so a board with a `loading="lazy"` image out of view runs into the `504` with every mount settled.
+limit, so a board with a `loading="lazy"` image out of view runs into the `504` with every mount settled. For the PNG
+export at scale 2 take over `jobs.js`, `renderer.js` and `app.js` of 1.4.0 (no `rendererVersion` bump: thumbnails never
+send `scale`, their pictures are the same); a copy without it answers 1x and the studio refuses `--scale=2`.
 
 ## Environment
 

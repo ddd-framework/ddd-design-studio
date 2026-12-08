@@ -161,6 +161,8 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
             full: image.full.toString('base64'),
             width: image.width,
             height: image.height,
+            // renderer 1.4.0: the device scale factor the PNG was taken at (its pixels = width × scale)
+            scale: job.scale ?? 1,
           })),
         };
       },
