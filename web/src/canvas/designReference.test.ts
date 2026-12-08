@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { buildBoardDeepLink, buildDesignReference } from './designReference.ts';
+import { buildBoardDeepLink, buildCanvasReference, buildDesignReference } from './designReference.ts';
 
 const base = {
   projectName: 'App',
@@ -45,6 +45,30 @@ describe('buildDesignReference', () => {
     const lines = reference.split('\n');
     assert.ok(lines[0].includes(' · comment 7 at 195,780 · https://'));
     assert.deepEqual(lines.slice(1), ['comment: Check the tab bar', 'comment: Agent: seen']);
+  });
+});
+
+describe('buildCanvasReference', () => {
+  const canvas = {
+    projectName: 'App',
+    canvasName: 'Onboarding – first run',
+    projectKey: 'app',
+    canvasKey: 'onboarding',
+    url: 'https://x.test/studio/app/canvases/onboarding',
+  };
+
+  it('names the canvas with its code and link', () => {
+    assert.equal(
+      buildCanvasReference({ ...canvas, code: 'APP ONB' }),
+      '[design-ref] App › Onboarding – first run · code APP ONB · canvas app/onboarding · https://x.test/studio/app/canvases/onboarding'
+    );
+  });
+
+  it('names a board of a recent place, and leaves out a missing code', () => {
+    assert.equal(
+      buildCanvasReference({ ...canvas, board: { title: '2 Welcome', boardKey: 'welcome-2.dc.html' } }),
+      '[design-ref] App › Onboarding – first run › 2 Welcome · file welcome-2.dc.html · canvas app/onboarding · https://x.test/studio/app/canvases/onboarding'
+    );
   });
 });
 

@@ -7,6 +7,7 @@ namespace DDD\Domain\DesignStudio\Services;
 use DDD\Domain\Common\Entities\Accounts\Account;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignCanvasDefinition;
 use DDD\Domain\DesignStudio\Entities\Definitions\DesignProjectDefinition;
+use DDD\Domain\DesignStudio\Entities\Views\DesignStudioViewerRights;
 use DDD\Infrastructure\Services\Service;
 
 /**
@@ -74,6 +75,21 @@ class DesignAccessPolicyService extends Service
     public function canDecide(?Account $account): bool
     {
         return $this->canView($account);
+    }
+
+    /**
+     * The rights the studio page shows: it greys out what the account may not do. Built from canComment(),
+     * canSetStatus() and canDecide(), so an application overrides those, not this method.
+     * @param Account|null $account
+     * @return DesignStudioViewerRights
+     */
+    public function getViewerRights(?Account $account): DesignStudioViewerRights
+    {
+        $designStudioViewerRights = new DesignStudioViewerRights();
+        $designStudioViewerRights->canComment = $this->canComment($account);
+        $designStudioViewerRights->canSetStatus = $this->canSetStatus($account);
+        $designStudioViewerRights->canDecide = $this->canDecide($account);
+        return $designStudioViewerRights;
     }
 
     /**

@@ -509,6 +509,83 @@ export interface DesignStudioTexts {
   noCanvasesDescription: string;
   /** Project page: recorded decisions of a canvas. */
   decisionCount: (count: number) => string;
+  // context menus and copy shortcuts (0.15.0)
+  /** Accessible name of a menu and of its "…" button (`name` = what it acts on: a board, a canvas, a thread). */
+  menuActionsFor: (name: string) => string;
+  /** Board menu: opens the board in the focus view. */
+  menuOpenFullView: string;
+  /** Start page menu: opens the canvas (or the board of a recent place). */
+  menuOpen: string;
+  /** Opens the board / canvas in a new browser tab. */
+  menuOpenInNewTab: string;
+  /** Copies the link of one board or canvas. */
+  menuCopyLink: string;
+  /** Several boards: copies their links, one per line. */
+  menuCopyLinks: string;
+  /** Copies the design reference (`[design-ref] …`) of one board. */
+  menuCopyDesignReference: string;
+  /** Several boards: copies their design references. */
+  menuCopyDesignReferences: string;
+  /** Copies the board code (`APP ONB-W2`). */
+  menuCopyBoardCode: string;
+  /** Several boards: copies their board codes, one per line. */
+  menuCopyBoardCodes: string;
+  /** Start page menu: copies the canvas reference (`[design-ref] …` of the canvas). */
+  menuCopyCanvasReference: string;
+  /** Start page menu: copies the canvas code (`APP ONB`). */
+  menuCopyCanvasCode: string;
+  /** Board menu: saves the board's thumbnail. */
+  menuDownloadPng: string;
+  /** Board menu: saves the board's HTML file. */
+  menuDownloadHtml: string;
+  /** Board menu: heading of the status choices. */
+  menuSetStatus: string;
+  /** Board menu: opens the focus view with a pin where the menu was opened. */
+  menuCommentHere: string;
+  /** Thread menu: copies the design reference of the board with the thread. */
+  menuCopyThreadReference: string;
+  /** Thread menu: copies the link of the thread's board. */
+  menuCopyBoardLink: string;
+  /** Thread menu: resolves the thread. */
+  menuResolveThread: string;
+  /** Thread menu: reopens the resolved thread. */
+  menuReopenThread: string;
+  /** Head line of the menu of several selected boards. */
+  menuBoardsHead: (count: number) => string;
+  /** Head line of a thread's menu (`pinNumber` null = a comment on the whole board). */
+  menuThreadHead: (pinNumber: number | null, boardName: string) => string;
+  /** Why "Copy board code" is greyed out: the board has no code. */
+  menuReasonNoBoardCode: string;
+  /** Why "Copy board codes" is greyed out: none of the selected boards has a code. */
+  menuReasonNoBoardCodes: string;
+  /** Why "Copy canvas code" is greyed out: the canvas has no code. */
+  menuReasonNoCanvasCode: string;
+  /** Why "Download PNG" is greyed out: the board has no thumbnail in this look yet. */
+  menuReasonNoThumbnail: string;
+  /** Why the status choices are greyed out (the access policy or the application's write guard). */
+  menuReasonMayNotSetStatus: string;
+  /** Why "Comment here", "Resolve" and "Reopen" are greyed out (the access policy or the application's write guard). */
+  menuReasonMayNotComment: string;
+  /** Toast after copying links (`count` = number of links). */
+  linkCopied: (count: number) => string;
+  /** Toast after copying board codes (`count` = number of codes). */
+  boardCodeCopied: (count: number) => string;
+  /** Toast after copying a canvas code. */
+  canvasCodeCopied: string;
+  /** Toast after copying a canvas reference. */
+  canvasReferenceCopied: string;
+  /** Toast when the clipboard refused the text. */
+  copyFailed: string;
+  /** Toast after a status was set from a menu (`label` = the status' label). */
+  statusSet: (label: string) => string;
+  /** Name of the Ctrl key in shortcuts outside Apple platforms (a Mac shows ⌘ ⇧ ⌥ ↵). */
+  keyCtrl: string;
+  /** Name of the Shift key in shortcuts outside Apple platforms. */
+  keyShift: string;
+  /** Name of the Alt key in shortcuts outside Apple platforms. */
+  keyAlt: string;
+  /** Name of the Enter key in shortcuts outside Apple platforms. */
+  keyEnter: string;
 }
 
 // --- environment ----------------------------------------------------------------------------------------------------

@@ -1,5 +1,55 @@
 # Changelog
 
+## Unreleased
+
+**Right-click menus and copy keys on the canvas and the start page (minor: 0.15.0).**
+
+- **Added (npm): one context menu per thing.** A right click opens it at the pointer, the "…" button under the button,
+  the menu key or Shift+F10 on the focused thing. Each menu has a head line naming the thing, lucide line icons, the
+  key that does the same on the right (⌘ ⇧ ⌥ ↵ on Apple platforms, `Ctrl+Shift+C` elsewhere), and keeps the entries
+  the viewer may not do, greyed out with the reason (tooltip, `aria-describedby`, one line). The package draws the
+  menu itself (`role="menu"`, `menuitem` / `menuitemradio`, a portal on the page or in the focus view's dialog); the
+  `DesignStudioComponents` slots are unchanged.
+  - **A board on the canvas** (frame, title row, new "…" button in its header): Open in full view, Open in new tab,
+    Copy link (code link; focus-view link for a board without a code), Copy design reference, Copy board code, Download
+    PNG (thumbnail) and Download HTML (the header's existing downloads), Set status (one choice per configured status),
+    Comment here (the focus view opens with a pin at the right-clicked spot and the comment field focused).
+  - **Several selected boards** (right click on one of the selection): Copy links, Copy design references, Copy board
+    codes. No "Download all": no route delivers several boards at once.
+  - **A start-page item** (tile, small tile, list row, recent place; "…" beside the pin button): Open, Open in new tab,
+    Copy link, Copy canvas reference (new `[design-ref]` line of a canvas), Copy canvas code (a recent place on a
+    board: Copy board code). No "Set status" and no "Archive / restore": a canvas' status and archive flag are backend
+    configuration (or derived) and no route changes them.
+  - **A comment thread** (panel and focus view; "…" in its badge row): Copy board link, Copy thread reference, Copy
+    board code, Resolve or Reopen.
+- **Added (npm): copy keys.** On the focused or selected board (with its selection), start-page item or thread:
+  Cmd/Ctrl+C the link, Cmd/Ctrl+Shift+C the design reference, Cmd/Ctrl+Alt+C the board code (matched on
+  `KeyboardEvent.code`, so ⌥ on a Mac works); Enter opens a board in the focus view, Cmd/Ctrl+Enter in a new tab
+  (Enter on a start-page item follows its link as before). Never while text is selected, in an input, textarea, select
+  or editable text, or with the focus in a board iframe; on the canvas Enter only with the focus on a board or
+  nowhere in particular. A toast says what was copied. In an open menu: arrows (wrapping), Home / End, typeahead,
+  Enter / Space, Escape and Tab (focus back); a click outside, scrolling, a wheel turn, resizing or the window losing
+  the focus close it; it opens inside the viewport.
+- **Added (Composer): `viewerRights` in the canvas view** (`DesignStudioCanvasView::$viewerRights`, a
+  `DesignStudioViewerRights` with `canComment`, `canSetStatus`, `canDecide`, from the new
+  `DesignAccessPolicyService::getViewerRights()`, built from the existing hooks). The menus, the status chips and the
+  comment controls of the panel and the focus view grey out what the access policy refuses (together with
+  `useCanWrite`). A backend before 0.15.0 sends none: the frontend then decides by `useCanWrite` alone, as before.
+- **Changed (npm): toast texts.** `referencesCopied` now says `Design reference copied` / `Design references copied
+  (3)` (was `Reference copied`); the clipboard failure toast is the text `copyFailed` (was a fixed string).
+- **New texts** (`DesignStudioTexts`, all with English defaults; translate them in `environment.texts`):
+  `menuActionsFor(name)`, `menuOpenFullView`, `menuOpen`, `menuOpenInNewTab`, `menuCopyLink`, `menuCopyLinks`,
+  `menuCopyDesignReference`, `menuCopyDesignReferences`, `menuCopyBoardCode`, `menuCopyBoardCodes`,
+  `menuCopyCanvasReference`, `menuCopyCanvasCode`, `menuDownloadPng`, `menuDownloadHtml`, `menuSetStatus`,
+  `menuCommentHere`, `menuCopyThreadReference`, `menuCopyBoardLink`, `menuResolveThread`, `menuReopenThread`,
+  `menuBoardsHead(count)`, `menuThreadHead(pinNumber, boardName)`, `menuReasonNoBoardCode`, `menuReasonNoBoardCodes`,
+  `menuReasonNoCanvasCode`, `menuReasonNoThumbnail`, `menuReasonMayNotSetStatus`, `menuReasonMayNotComment`,
+  `linkCopied(count)`, `boardCodeCopied(count)`, `canvasCodeCopied`, `canvasReferenceCopied`, `copyFailed`,
+  `statusSet(label)`, `keyCtrl`, `keyShift`, `keyAlt`, `keyEnter` (38 keys; defaults in web/README.md › "Texts").
+- **Host steps:** none required. Translate the new texts where the host translates the studio. A host whose access
+  policy refuses comments or statuses to some viewers sees those controls greyed out after the backend update (they
+  failed with 403 before). A host help page can take the key table of web/README.md › "Context menus and copy keys".
+
 ## 0.14.0
 
 **Start page: tiles the host configures, one shared default, sharp covers at large resolutions (minor: 0.14.0).**

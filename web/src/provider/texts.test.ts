@@ -25,7 +25,15 @@ describe('DEFAULT_DESIGN_STUDIO_TEXTS', () => {
   it('counts boards and references', () => {
     assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.boardsUpdated(1), '1 board updated');
     assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.boardsUpdated(3), '3 boards updated');
-    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.referencesCopied(1), 'Reference copied');
-    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.referencesCopied(3), 'References copied (3)');
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.referencesCopied(1), 'Design reference copied');
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.referencesCopied(3), 'Design references copied (3)');
+  });
+
+  it('names the copies of the menus and shortcuts', () => {
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.linkCopied(1), 'Link copied');
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.linkCopied(2), 'Links copied (2)');
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.boardCodeCopied(1), 'Board code copied');
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.menuThreadHead(2, 'Welcome'), 'Thread 2 · Welcome');
+    assert.equal(DEFAULT_DESIGN_STUDIO_TEXTS.menuThreadHead(null, 'Welcome'), 'Board comment · Welcome');
   });
 });

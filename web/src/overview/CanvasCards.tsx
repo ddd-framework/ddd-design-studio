@@ -25,6 +25,7 @@ import {
   TILE_LINK_CLASS_NAME,
 } from './coverFrame';
 import { backendTime, HOVER_PREVIEW_DELAY_MS, matchingBoards, type OverviewCanvasEntry } from './overviewModel';
+import { type StartItem, useStartItemMenu } from './startItemMenu';
 
 const STATUS_TONES: Record<string, DesignStudioStatusTone> = {
   DRAFT: 'neutral',
@@ -294,6 +295,23 @@ export interface CanvasCardProps {
   onTogglePin?: (canvasKeyPair: string) => void;
 }
 
+/** A canvas of the start page as an item of its menu. */
+export const startItemOfEntry = (entry: OverviewCanvasEntry): StartItem => {
+  const projectKey = entry.project.projectKey ?? '';
+  const canvasKey = entry.canvas.canvasKey ?? '';
+  return {
+    projectKey,
+    projectName: entry.project.label ?? projectKey,
+    canvasKey,
+    canvasName: entry.canvas.label ?? canvasKey,
+    code: entry.canvas.code ?? null,
+  };
+};
+
+/**
+ * A canvas card: the hover preview, and its menu (right click, the menu key or Shift+F10, the "…" button that
+ * `children` places) with the copy keys.
+ */
 const CardShell = ({
   entry,
   hasHoverPreview,
@@ -303,18 +321,27 @@ const CardShell = ({
   entry: OverviewCanvasEntry;
   hasHoverPreview: boolean;
   className?: string;
-  children: ReactNode;
+  /** The card's content; `moreButton` draws its "…" button. */
+  children: (moreButton: (className?: string) => ReactNode) => ReactNode;
 }) => {
   const { isOpen, handlers } = useHoverPreview(hasHoverPreview);
+  const startItemMenu = useStartItemMenu(startItemOfEntry(entry));
   return (
     <div
+      ref={startItemMenu.itemRef}
       className={cx(TILE_CLASS_NAME, entry.canvas.isArchived && 'opacity-60 hover:opacity-100', className)}
       onPointerEnter={handlers.onPointerEnter}
       onPointerLeave={handlers.onPointerLeave}
       onClick={handlers.onClick}
+      onContextMenu={event => {
+        handlers.onPointerLeave();
+        startItemMenu.handlers.onContextMenu(event);
+      }}
+      onKeyDown={startItemMenu.handlers.onKeyDown}
     >
-      {children}
+      {children(startItemMenu.moreButton)}
       {isOpen && <CanvasHoverPreview canvas={entry.canvas} />}
+      {startItemMenu.menuElement}
     </div>
   );
 };
@@ -330,6 +357,8 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
   const pictureCount = coverMosaicCount(canvas.coverBoardCount, previews.length);
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
+      {moreButton => (
+      <>
       <Link href={canvasPath} className={TILE_LINK_CLASS_NAME}>
         <div className="relative">
           <div className={coverMosaicClassName(pictureCount)} style={COVER_MOSAIC_STYLE}>
@@ -357,6 +386,7 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{canvas.label ?? canvas.canvasKey}</span>
             {canvas.code && <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">{canvas.code}</span>}
             <PinButton entry={entry} onTogglePin={onTogglePin} />
+            {moreButton()}
           </div>
           <p className="line-clamp-2 min-h-9 text-[13px] leading-[18px] text-muted-foreground">{canvas.description}</p>
           <CanvasFigures canvas={canvas} />
@@ -366,6 +396,8 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
       <div className="px-3 pt-1">
         <MatchingBoardLinks entry={entry} query={query} canvasPath={canvasPath} />
       </div>
+      </>
+      )}
     </CardShell>
   );
 };
@@ -406,6 +438,8 @@ export const CanvasSmallTile = ({ entry, query, hasHoverPreview, onTogglePin }: 
   const decisions = canvas.decisionCount ?? 0;
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
+      {moreButton => (
+      <>
       <Link href={canvasPath} className={SMALL_TILE_LINK_CLASS_NAME}>
         <div className={SMALL_TILE_COVER_CLASS_NAME}>
           <BoardPicture preview={cover} size="cover" className={SMALL_TILE_COVER_PICTURE_CLASS_NAME} />
@@ -437,10 +471,13 @@ export const CanvasSmallTile = ({ entry, query, hasHoverPreview, onTogglePin }: 
           </div>
         </div>
       </Link>
-      <span className="absolute top-2 right-2">
+      <span className="absolute top-2 right-2 flex items-center gap-1">
         <PinButton entry={entry} onTogglePin={onTogglePin} />
+        {moreButton('bg-card/90 shadow-sm')}
       </span>
       <MatchingBoardLinks entry={entry} query={query} canvasPath={canvasPath} />
+      </>
+      )}
     </CardShell>
   );
 };
@@ -453,6 +490,8 @@ export const CanvasListRow = ({ entry, query, hasHoverPreview, onTogglePin }: Ca
   const canvasPath = paths.canvas(project.projectKey ?? '', canvas.canvasKey ?? '');
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
+      {moreButton => (
+      <>
       <Link
         href={canvasPath}
         className="flex items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-tint focus-visible:bg-tint"
@@ -469,10 +508,13 @@ export const CanvasListRow = ({ entry, query, hasHoverPreview, onTogglePin }: Ca
         <CanvasLastChange canvas={canvas} className="hidden w-48 shrink-0 text-right lg:block" />
         <CanvasStatusPill canvas={canvas} />
         <PinButton entry={entry} onTogglePin={onTogglePin} />
+        {moreButton()}
       </Link>
       <div className="pl-[4.5rem]">
         <MatchingBoardLinks entry={entry} query={query} canvasPath={canvasPath} />
       </div>
+      </>
+      )}
     </CardShell>
   );
 };

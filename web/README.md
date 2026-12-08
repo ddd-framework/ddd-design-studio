@@ -172,7 +172,7 @@ Inside the package, components read it with `useDesignStudio()` or the narrower 
 
 | Entry | Default |
 |---|---|
-| `referencesCopied(count)` | `Reference copied` / `References copied (3)` |
+| `referencesCopied(count)` | `Design reference copied` / `Design references copied (3)` (before 0.15.0: `Reference copied`) |
 | `boardsUpdated(count)` | `1 board updated` / `3 boards updated` |
 | `showUpdatedBoard` | `Show` |
 | `canvasUpToDate` | `Canvas is up to date` |
@@ -255,6 +255,32 @@ with every text replaced and finds no other word). New in 0.13.1:
 | `projectNotFoundTitle`, `projectNotFoundDescription(projectKey)` | `No design project with this key is configured`, `The design studio knows no project <key>. …` |
 | `noCanvasesTitle`, `noCanvasesDescription` | `No canvases yet`, `Canvases are configured per project …` |
 | `decisionCount(count)` | `1 decision` / `3 decisions` |
+
+The menus and copy keys (0.15.0, [Context menus and copy keys](#context-menus-and-copy-keys)) take every text from
+here too:
+
+| Entry | Default |
+|---|---|
+| `menuActionsFor(name)` | `Actions for <name>` (accessible name of a menu and of its "…" button) |
+| `menuOpenFullView`, `menuOpen`, `menuOpenInNewTab` | `Open in full view`, `Open`, `Open in new tab` |
+| `menuCopyLink`, `menuCopyLinks` | `Copy link`, `Copy links` |
+| `menuCopyDesignReference`, `menuCopyDesignReferences` | `Copy design reference`, `Copy design references` |
+| `menuCopyBoardCode`, `menuCopyBoardCodes` | `Copy board code`, `Copy board codes` |
+| `menuCopyCanvasReference`, `menuCopyCanvasCode` | `Copy canvas reference`, `Copy canvas code` |
+| `menuDownloadPng`, `menuDownloadHtml` | `Download PNG (thumbnail)`, `Download HTML` |
+| `menuSetStatus`, `menuCommentHere` | `Set status` (heading of the status choices), `Comment here` |
+| `menuCopyThreadReference`, `menuCopyBoardLink` | `Copy thread reference`, `Copy board link` |
+| `menuResolveThread`, `menuReopenThread` | `Resolve`, `Reopen` |
+| `menuBoardsHead(count)` | `3 boards selected` |
+| `menuThreadHead(pinNumber, boardName)` | `Thread 2 · Welcome` / `Board comment · Welcome` |
+| `menuReasonNoBoardCode`, `menuReasonNoBoardCodes`, `menuReasonNoCanvasCode` | `This board has no code`, `None of these boards has a code`, `This canvas has no code` |
+| `menuReasonNoThumbnail` | `No thumbnail in this look yet` |
+| `menuReasonMayNotSetStatus`, `menuReasonMayNotComment` | `You may not set statuses here`, `You may not comment here` |
+| `linkCopied(count)`, `boardCodeCopied(count)` | `Link copied` / `Links copied (2)`, `Board code copied` / `Board codes copied (2)` |
+| `canvasCodeCopied`, `canvasReferenceCopied` | `Canvas code copied`, `Canvas reference copied` |
+| `copyFailed` | `Could not copy to the clipboard` |
+| `statusSet(label)` | `Status set: In review` |
+| `keyCtrl`, `keyShift`, `keyAlt`, `keyEnter` | `Ctrl`, `Shift`, `Alt`, `Enter` (shortcuts outside Apple platforms: `Strg+Umschalt+C`; a Mac shows ⌘ ⇧ ⌥ ↵) |
 
 The other texts of the canvas and the focus view are fixed English strings.
 
@@ -550,6 +576,63 @@ panel, the canvas search finds boards by it (`w2`, `ONB-W2`), and references car
   `router.useNavigate`; without it the overview shows a link). The overview also has a field to type a code.
 - Helpers (pure, exported from the main entry): `boardCodeMatches`, `findBoardForCode`, `codeBelongsToCanvas`,
   `buildBoardCodeLink`, `boardCodeUrlValue`, `normalizeBoardCode`, `CODE_PARAM`.
+
+## Context menus and copy keys
+
+Since 0.15.0 every thing on the studio's pages has one menu, opened by a right click at the pointer, by its "…"
+button under the button, or by the menu key or Shift+F10 on the focused thing. The menu's head line names the thing;
+each entry has a lucide line icon and, on the right, the key that does the same; an entry the viewer may not do stays
+in the menu, greyed out, with the reason as tooltip, accessible description and a line under the first such entry.
+The menu is drawn by the package itself (`role="menu"` in a portal, with the host's `bg-popover` surface): the
+`DropdownMenu*` slots of `DesignStudioComponents` cannot open at a pointer or grey out an entry, and the slot contract
+stays unchanged.
+
+| Thing | Entries |
+|---|---|
+| A board on the canvas (frame, title row, "…" in its header) | Open in full view, Open in new tab · Copy link, Copy design reference, Copy board code · Download PNG (thumbnail), Download HTML · Set status (one choice per configured status, the current one checked) · Comment here |
+| Several selected boards (right click on one of them) | Copy links, Copy design references, Copy board codes |
+| A start-page item (tile, small tile, list row, recent place) | Open, Open in new tab · Copy link, Copy canvas reference, Copy canvas code (a recent place on a board: Copy board code) |
+| A comment thread (panel and focus view) | Copy board link, Copy thread reference, Copy board code · Resolve or Reopen |
+
+- **Rights.** Set status and Comment here / Resolve / Reopen follow the canvas' `viewerRights` (`canSetStatus`,
+  `canComment`, answered by the backend's access policy since 0.15.0) together with `useCanWrite`; a backend before
+  0.15.0 sends no rights, then `useCanWrite` alone decides. The status chips and comment controls of the panel and the
+  focus view follow the same rights.
+- **Left out:** "Download all" of several boards (no route delivers several boards at once); the SVG export stays in
+  the focus view (it is a renderer job, not a file). A start-page item has no "Set status" and no "Archive / restore":
+  a canvas' status and archive flag are backend configuration (or derived from the board statuses) and no route
+  changes them.
+- **Copy link** of a board copies its code link (`?code=`), for a board without a code the focus-view link
+  (`?board=`), with the shown look. **Open in new tab** opens the focus-view link. **Copy canvas reference** copies a
+  `[design-ref]` line of the canvas (`… › Onboarding · code APP ONB · canvas app/onboarding · <link>`).
+- **Comment here** opens the focus view with a pin where the menu was opened on a fixed board (a comment on the whole
+  board from the title row, the "…" button or a responsive board) and the comment field focused.
+- A right click on a menu, in a field, in editable text or with text selected keeps the browser's own menu. Board
+  iframes never take the right click: the canvas draws them under a transparent layer.
+
+Keys, for the focused or selected thing (a key table to put into a host's help):
+
+| Key (Mac / others) | On a board (the selection it is part of) | On a start-page item | On a thread |
+|---|---|---|---|
+| ⌘C / Ctrl+C | copy the link(s) | copy the link | copy the board link |
+| ⇧⌘C / Ctrl+Shift+C | copy the design reference(s) | copy the canvas reference | copy the thread reference |
+| ⌥⌘C / Ctrl+Alt+C | copy the board code(s) | copy the canvas code (board code of a recent place) | copy the board code |
+| ↵ / Enter | open in the focus view | open (the link) | — |
+| ⌘↵ / Ctrl+Enter | open in a new tab | open in a new tab | — |
+| Shift+F10, menu key | open the menu | open the menu | open the menu |
+
+- The C keys match the physical key (`KeyboardEvent.code`), so ⌥ on a Mac (which turns `key` into `ç`) works. ⌘ is
+  the modifier on Apple platforms, Ctrl elsewhere; the other one never triggers.
+- The studio never takes them while text is selected, the focus is in an input, textarea, select or editable text, or
+  a board iframe has the focus. On the canvas, Enter acts only with the focus on a board or nowhere in particular
+  (buttons and links keep their Enter); the canvas' own keys stay (C without a modifier copies the selected boards'
+  references, R reloads, F fullscreen).
+- Each copy says so in a toast through `notify` (`linkCopied`, `referencesCopied`, `boardCodeCopied`,
+  `canvasReferenceCopied`, `canvasCodeCopied`; `copyFailed` when the clipboard refuses).
+- In an open menu: ↑ ↓ (wrapping), Home / End, typeahead by the first letters, Enter or Space run the entry, Escape and
+  Tab close it and give the focus back; while it is open no studio key acts behind it (also not the focus view's
+  Escape). A click outside, scrolling, a wheel turn, resizing or the window losing the focus close it; it opens inside
+  the viewport (left of / above the pointer near an edge).
 
 ## Reference helpers
 

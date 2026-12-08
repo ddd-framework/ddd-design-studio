@@ -91,4 +91,11 @@ class DesignStudioCanvasView extends ValueObject
 
     /** @var bool The theme provider answers a different style on each call: thumbnails cannot be matched to the look */
     public bool $isThemeStyleUnstable = false;
+
+    /**
+     * @var DesignStudioViewerRights|null What the signed-in account may do here (comment, set a status, decide), so the
+     *      page greys out what it may not do; set by the canvas routes (DesignAccessPolicyService::getViewerRights()),
+     *      null in the console and from a backend before 0.15.0
+     */
+    public ?DesignStudioViewerRights $viewerRights = null;
 }

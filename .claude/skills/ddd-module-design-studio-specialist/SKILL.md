@@ -115,6 +115,14 @@ hooks, router, UI primitives, session, storage, optional `texts`) for `DesignStu
 separate entry `@mgamadeus/ddd-design-studio/canvas`: load it client-only and lazily. Full contract and a wiring
 example: `web/README.md` of the module repository (the README of the npm package).
 
+Menus and copy keys (0.15.0): a board (right click on its frame or title row, "…" in its header, Shift+F10), a
+selection of boards, a start-page item and a comment thread each have one menu (head line, lucide icons, the key on the
+right, greyed-out entries with the reason), and Cmd/Ctrl+C / +Shift+C / +Alt+C copy the link, design reference and
+board code of the focused or selected thing (never with text selected, in a field or in a board iframe; a toast says
+what was copied). Set status and Comment here / Resolve follow the canvas view's `viewerRights` from
+`DesignAccessPolicyService::getViewerRights()` and `useCanWrite`. Key table, entries and texts: `web/README.md` ›
+"Context menus and copy keys".
+
 ## Start page
 
 `GET /overview` answers per account: projects (description, groups) with the canvases it may see (status, archive
@@ -393,7 +401,9 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 ```
 
 - Policy methods: `canView()`, `canViewProject()`, `canViewCanvas()`, `canComment()`, `canSetStatus()`, `canDecide()`
-  (all but `canView()` default to `canView()`), `getAccountDisplayName()`. A canvas failing `canViewCanvas()` (or its
+  (all but `canView()` default to `canView()`), `getAccountDisplayName()`. `getViewerRights()` (0.15.0) answers the
+  last three as `DesignStudioViewerRights` in the canvas view (`DesignStudioCanvasView::$viewerRights`), so the page
+  greys out what the account may not do; override the three hooks, not it. A canvas failing `canViewCanvas()` (or its
   project failing `canViewProject()`) is left out of the start page, its search, recent visits and expiring threads, and is a 404 on
   every route: canvas routes, comment-id routes (before the action), board, asset and thumbnail content; the console commands
   follow it for the CLI account (`show` prints "No canvas visible to the console account" when that empties the overview). `canView()` also gates every database row of the module and the content token.

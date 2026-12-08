@@ -310,6 +310,19 @@ export interface DesignStudioCanvasView {
   isThemeStyleUnstable?: boolean;
   /** Device presets responsive boards can be shown in */
   devices?: DesignDevices;
+  /** What the signed-in account may do here (since 0.15.0; absent from an older backend: only `useCanWrite` decides) */
+  viewerRights?: DesignStudioViewerRights | null;
+  objectType?: string | null;
+}
+
+/** What the signed-in account may do on a canvas (`DesignAccessPolicyService`): the page greys out the rest. */
+export interface DesignStudioViewerRights {
+  /** May write, reply to, resolve, reopen and delete comments */
+  canComment?: boolean;
+  /** May set the review status of a board */
+  canSetStatus?: boolean;
+  /** May mark a comment as a decision */
+  canDecide?: boolean;
   objectType?: string | null;
 }
 

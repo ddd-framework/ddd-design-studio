@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DDD\Presentation\Api\Admin\DesignStudio\Traits;
 
 use DDD\Domain\DesignStudio\Entities\ViewerStates\RecentVisits\DesignStudioRecentVisit;
+use DDD\Domain\DesignStudio\Services\DesignAccessPolicyService;
 use DDD\Domain\DesignStudio\Services\DesignCanvasThemesService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardExportsService;
 use DDD\Domain\DesignStudio\Services\DesignStudioBoardStatusesService;
@@ -33,6 +34,7 @@ use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\ForbiddenException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
 use DDD\Infrastructure\Exceptions\NotFoundException;
+use DDD\Infrastructure\Services\DDDService;
 use DDD\Presentation\Base\OpenApi\Attributes\Summary;
 use DDD\Presentation\Base\Router\Routes\Delete;
 use DDD\Presentation\Base\Router\Routes\Get;
@@ -229,6 +231,10 @@ trait DesignStudioCanvasesControllerTrait
         $canvasDefinition = $designStudioCanvasViewsService->getCanvasDefinition($requestDto->projectKey, $requestDto->canvasKey);
         $responseDto = new DesignStudioCanvasGetResponseDto();
         $responseDto->designStudioCanvasView = $designStudioCanvasViewsService->getCanvasView($canvasDefinition, $requestDto->theme, $viewer);
+        // what the page greys out (the routes check the same rules again)
+        /** @var DesignAccessPolicyService $designAccessPolicyService */
+        $designAccessPolicyService = DDDService::instance()->getService(DesignAccessPolicyService::class);
+        $responseDto->designStudioCanvasView->viewerRights = $designAccessPolicyService->getViewerRights($viewer);
         return $responseDto;
     }
 
@@ -296,6 +302,9 @@ trait DesignStudioCanvasesControllerTrait
         );
         $responseDto = new DesignStudioCanvasGetResponseDto();
         $responseDto->designStudioCanvasView = $designStudioCanvasViewsService->getCanvasView($canvasDefinition, $themeReference, $viewer);
+        /** @var DesignAccessPolicyService $designAccessPolicyService */
+        $designAccessPolicyService = DDDService::instance()->getService(DesignAccessPolicyService::class);
+        $responseDto->designStudioCanvasView->viewerRights = $designAccessPolicyService->getViewerRights($viewer);
         return $responseDto;
     }
 

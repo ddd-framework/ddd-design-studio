@@ -3,6 +3,8 @@
 import { createContext, useContext } from 'react';
 
 import type { DesignDevice } from '../api/types';
+import type { StudioMenuPlace } from '../menu/contextMenuModel';
+import type { BoardPin } from './BoardComments';
 import type { FrameHeightMode } from './deviceViewport';
 
 /**
@@ -34,6 +36,14 @@ export interface CanvasViewState {
   onOpenBoard: (boardId: string) => void;
   /** Overview card click: fit the view to that section. */
   onZoomToSection: (sectionId: string) => void;
+  /**
+   * Opens the board's menu (right click on its frame or title row, its "…" button, the menu key or Shift+F10); a board
+   * that is part of a selection of several opens the menu of the selection. `pin`: the spot of a right click on the
+   * board in board pixels ("Comment here" pins there), null elsewhere.
+   */
+  onOpenBoardMenu: (boardId: string, place: StudioMenuPlace, returnFocus: HTMLElement | null, pin: BoardPin | null) => void;
+  /** The board whose menu is open, null = none ("…" button `aria-expanded`). */
+  menuBoardId: string | null;
 }
 
 export const CanvasViewContext = createContext<CanvasViewState | null>(null);

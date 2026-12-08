@@ -339,6 +339,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
         {overview && (
           <RecentVisitsStrip
             visits={overview.recentVisits?.elements ?? []}
+            projects={projects}
             onClear={clearRecentVisits ? () => void Promise.resolve(clearRecentVisits()).catch(() => undefined) : undefined}
           />
         )}

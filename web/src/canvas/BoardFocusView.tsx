@@ -46,7 +46,14 @@ export interface BoardFocusViewProps {
   /** Position of the board in the navigation order (1-based) and the count. */
   position: { index: number; count: number };
   threads: CommentThread[];
+  /** Comments may be written, resolved and pinned. */
   writesAllowed: boolean;
+  /** The status may be set (default: `writesAllowed`). */
+  statusWritesAllowed?: boolean;
+  /** Copies the link of the board (the menu of a thread, Cmd/Ctrl+C on a thread). */
+  onCopyBoardLink?: () => void;
+  /** Copies the board's code (the menu of a thread, Cmd/Ctrl+Alt+C on a thread); absent when the board has none. */
+  onCopyBoardCode?: () => void;
   /** Present mode: label of the section being presented. */
   presentLabel?: string | null;
   /** Device presets of the canvas (responsive boards). */
@@ -71,6 +78,11 @@ export interface BoardFocusViewProps {
   themeLabel?: string;
   /** The renderer is configured: the focus view offers the SVG export (renderer 1.2.0). */
   isRendererEnabled?: boolean;
+  /**
+   * "Comment here" of the board's menu: the focus view opens with a pin at `pin` (null = a comment on the whole board)
+   * and the comment field focused; a new `key` asks again.
+   */
+  commentRequest?: { pin: BoardPin | null; key: number } | null;
 }
 
 /**
@@ -89,6 +101,9 @@ export const BoardFocusView = ({
   position,
   threads,
   writesAllowed,
+  statusWritesAllowed = writesAllowed,
+  onCopyBoardLink,
+  onCopyBoardCode,
   presentLabel,
   devices = [],
   viewport = null,
@@ -103,6 +118,7 @@ export const BoardFocusView = ({
   themeHash,
   themeLabel = '',
   isRendererEnabled = false,
+  commentRequest = null,
 }: BoardFocusViewProps) => {
   const { api, apiBaseUrl, components } = useDesignStudio();
   const texts = useDesignStudioTexts();
@@ -130,6 +146,14 @@ export const BoardFocusView = ({
     setIsMarkingRegion(false);
     setReferenceNote('');
   }, [boardKey]);
+
+  // "Comment here": the pin where the menu was opened, and the comment field ready to type
+  useEffect(() => {
+    if (boardKey === null || !commentRequest) return;
+    setPendingPin(commentRequest.pin);
+    const timer = window.setTimeout(() => document.getElementById('design-comment-text')?.focus(), 60);
+    return () => window.clearTimeout(timer);
+  }, [boardKey, commentRequest]);
 
   useEffect(() => {
     if (!board) return;
@@ -289,7 +313,7 @@ export const BoardFocusView = ({
                 canvasKey={canvasKey}
                 board={board}
                 statuses={statuses}
-                writesAllowed={writesAllowed}
+                writesAllowed={statusWritesAllowed}
                 onStatusChanged={onStatusChanged}
               />
               {isRendererEnabled && api.useExportBoardAsSvgMutation && board.boardKey && (
@@ -514,6 +538,8 @@ export const BoardFocusView = ({
                     onSelectViewport={isResponsive ? onViewportChange : undefined}
                     themeReference={themeReference}
                     themeHash={themeHash}
+                    onCopyBoardLink={onCopyBoardLink}
+                    onCopyBoardCode={onCopyBoardCode}
                   />
                 </div>
               </aside>

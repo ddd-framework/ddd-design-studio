@@ -87,6 +87,38 @@ export const buildDesignReference = (input: DesignReferenceInput): string => {
   return lines.join('\n');
 };
 
+export interface CanvasReferenceInput {
+  projectName: string;
+  canvasName: string;
+  projectKey: string;
+  canvasKey: string;
+  /** The canvas code (`APP ONB`), or the board code when the reference names a board; null = none. */
+  code?: string | null;
+  /** A board of the canvas (a recent place on a board): its title and file name. */
+  board?: { title: string; boardKey: string } | null;
+  /** The link that opens the canvas (or the board on it). */
+  url: string;
+}
+
+/**
+ * The reference of a canvas (the start page's "Copy canvas reference"), in the board reference's format without a
+ * version or theme:
+ *
+ *   [design-ref] App › Onboarding – first run · code APP ONB · canvas app/onboarding · https://…/app/canvases/onboarding
+ *
+ * A recent place on a board adds the board's title and file: `… › 2 Welcome · code APP ONB-W2 · file welcome.html · …`.
+ */
+export const buildCanvasReference = (input: CanvasReferenceInput): string =>
+  [
+    `${DESIGN_REFERENCE_PREFIX} ${oneLine(input.projectName)} › ${oneLine(input.canvasName)}${
+      input.board ? ` › ${oneLine(input.board.title)}` : ''
+    }`,
+    ...(input.code ? [`code ${oneLine(input.code)}`] : []),
+    ...(input.board ? [`file ${input.board.boardKey}`] : []),
+    `canvas ${input.projectKey}/${input.canvasKey}`,
+    input.url,
+  ].join(' · ');
+
 /**
  * Deep link to a board: the current page URL with `board` (the board key), the look (`theme`, `mode`; left out when
  * the board is shown as authored) and, when given, the canvas viewport `vp` (other canvas parameters dropped) — the

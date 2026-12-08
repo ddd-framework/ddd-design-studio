@@ -23,14 +23,19 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DesignStudioBoardView, DesignStudioComment } from '../api/types';
+import { ContextMenu, isViewerOnApplePlatform, useStudioMenuState } from '../menu/ContextMenu';
+import { mayTakeShortcut, readStudioShortcut, type StudioMenu, type StudioMenuPlace, type StudioShortcut } from '../menu/contextMenuModel';
+import { buildBoardMenu, buildBoardsMenu, copyWithToast, resolveMenuRights } from '../menu/studioMenus';
 import { useRecordVisit } from '../overview/useRecordVisit';
 import { useDesignStudio, useDesignStudioComponents, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import type { DesignStudioShell } from '../provider/types';
 import { cx } from '../utils/cx';
-import { BoardComments, buildCommentThreads, type CommentThread } from './BoardComments';
+import { type BoardPin, BoardComments, buildCommentThreads, type CommentThread } from './BoardComments';
 import { BoardFocusView } from './BoardFocusView';
 import { BoardStatusChips } from './BoardStatusChips';
 import { buildBoardCodeLink, CODE_PARAM, findBoardForCode, normalizeBoardCode } from './boardCode';
+import { boardCodeOf } from './boardKey';
+import { designContentUrl } from './BoardNode';
 import { LIVE_MIN_RENDERED_WIDTH_RATIO, LIVE_MIN_RENDERED_WIDTH_RATIO_WITHOUT_THUMBNAILS } from './boardDetail';
 import { boardStatusLabel } from './boardStatus';
 import { computeCanvasLayout } from './canvasLayout';
@@ -161,10 +166,13 @@ const SelectedBoardPanel = ({
   sectionTitle,
   threads,
   writesAllowed,
+  statusWritesAllowed,
   onOpen,
   onCopyLink,
   onStatusChanged,
   onCopyThreadReference,
+  onCopyThreadBoardLink,
+  onCopyThreadBoardCode,
   themeReference,
   themeHash,
 }: {
@@ -174,12 +182,19 @@ const SelectedBoardPanel = ({
   statuses: readonly string[];
   sectionTitle: string | null;
   threads: CommentThread[];
+  /** Comments may be written and resolved. */
   writesAllowed: boolean;
+  /** The status may be set. */
+  statusWritesAllowed: boolean;
   onOpen: () => void;
   /** Copies the code link of the board; absent when the board has no code. */
   onCopyLink?: () => void;
   onStatusChanged: (status: string) => void;
   onCopyThreadReference: (thread: CommentThread) => void;
+  /** A thread's "Copy board link" (menu, Cmd/Ctrl+C on the thread). */
+  onCopyThreadBoardLink: () => void;
+  /** A thread's "Copy board code"; absent when the board has no code. */
+  onCopyThreadBoardCode?: () => void;
   /** The look the canvas shows, null = as authored: new threads are written in it. */
   themeReference: string | null;
   /** Hash of that look's style, null = as authored: threads compare their theme with it. */
@@ -203,7 +218,7 @@ const SelectedBoardPanel = ({
         canvasKey={canvasKey}
         board={board}
         statuses={statuses}
-        writesAllowed={writesAllowed}
+        writesAllowed={statusWritesAllowed}
         onStatusChanged={onStatusChanged}
       />
       <div className="flex gap-2">
@@ -237,9 +252,34 @@ const SelectedBoardPanel = ({
         onCopyThreadReference={onCopyThreadReference}
         themeReference={themeReference}
         themeHash={themeHash}
+        onCopyBoardLink={onCopyThreadBoardLink}
+        onCopyBoardCode={onCopyThreadBoardCode}
       />
     </div>
   );
+};
+
+/** What a board menu acts on: one board (with the spot of a right click on it), or the selected boards. */
+type BoardMenuTarget = { kind: 'board'; nodeId: string; pin: BoardPin | null } | { kind: 'boards'; nodeIds: string[] };
+
+/** The board node an element belongs to (`data-design-board-node`), also from the canvas engine's node wrapper. */
+const boardNodeIdOfElement = (element: Element | null): string | null => {
+  if (!element) return null;
+  const node =
+    element.closest('[data-design-board-node]') ??
+    (element.matches('.react-flow__node') ? element.querySelector('[data-design-board-node]') : null);
+  return node?.getAttribute('data-design-board-node') ?? null;
+};
+
+/** Saves a file the browser can fetch (a board's thumbnail or HTML) under a name. */
+const downloadFile = (url: string, fileName: string) => {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.rel = 'noopener';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 };
 
 /**
@@ -253,6 +293,7 @@ const SelectedBoardPanel = ({
 export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudioCanvasScreenProps) => {
   const {
     api,
+    apiBaseUrl,
     components,
     notify,
     paths,
@@ -684,6 +725,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   );
   const closeFocus = useCallback(() => {
     setFocusedBoardId(null);
+    setCommentRequest(null);
     setPresentSectionId(null);
     setChosenFocusViewport(null);
     writeSearchParams({ [BOARD_PARAM]: null });
@@ -830,7 +872,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
     if (await copyTextToClipboard(text)) {
       notify.success(texts.referencesCopied(blocks.length));
     } else {
-      notify.error('Could not copy to the clipboard');
+      notify.error(texts.copyFailed);
     }
   }, [notify, texts]);
   const copySelectedReferences = useCallback(() => {
@@ -860,7 +902,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       if (await copyTextToClipboard(link)) {
         notify.success(texts.boardLinkCopied(board.code));
       } else {
-        notify.error('Could not copy to the clipboard');
+        notify.error(texts.copyFailed);
       }
     },
     [shownLook, notify, texts]
@@ -928,6 +970,201 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const reloadCanvasRef = useRef(reloadCanvas);
   reloadCanvasRef.current = reloadCanvas;
 
+  // Menus and copy keys (0.15.0): what the viewer may do — the application's write guard and the access policy's
+  // answer for this canvas (an older backend sends none: the write guard alone)
+  const menuRights = useMemo(() => resolveMenuRights(writesAllowed, canvas?.viewerRights), [writesAllowed, canvas?.viewerRights]);
+  const isMac = useMemo(() => isViewerOnApplePlatform(), []);
+  const copyText = useCallback(
+    (text: string, message: string) => void copyWithToast(text, message, notify, texts.copyFailed, copyTextToClipboard),
+    [notify, texts]
+  );
+  /** A board's link: its code link (`?code=`), or the focus-view link (`?board=`) for a board without a code. */
+  const boardLinkOf = useCallback(
+    (board: DesignStudioBoardView | undefined): string | null => {
+      if (!board?.boardKey || typeof window === 'undefined') return null;
+      const themeIdOfLink = shownLook?.themeId ?? null;
+      const modeOfLink = shownLook?.mode ?? 'light';
+      return board.code
+        ? buildBoardCodeLink(window.location.href, board.code, themeIdOfLink, modeOfLink)
+        : buildBoardDeepLink(window.location.href, board.boardKey, themeIdOfLink, modeOfLink);
+    },
+    [shownLook]
+  );
+  const orderedNodeIdsOf = useCallback(
+    (nodeIds: Iterable<string>) => {
+      const wanted = new Set(nodeIds);
+      return layoutOrder.filter(nodeId => wanted.has(nodeId));
+    },
+    [layoutOrder]
+  );
+  const copyBoardLinks = useCallback(
+    (nodeIds: string[]) => {
+      const links = nodeIds.map(nodeId => boardLinkOf(boardsByNodeId.get(nodeId))).filter((link): link is string => Boolean(link));
+      if (links.length > 0) copyText(links.join('\n'), texts.linkCopied(links.length));
+    },
+    [boardLinkOf, boardsByNodeId, copyText, texts]
+  );
+  const copyBoardCodes = useCallback(
+    (nodeIds: string[]) => {
+      const codes = nodeIds.map(nodeId => boardsByNodeId.get(nodeId)?.code).filter((code): code is string => Boolean(code));
+      if (codes.length > 0) copyText(codes.join('\n'), texts.boardCodeCopied(codes.length));
+    },
+    [boardsByNodeId, copyText, texts]
+  );
+  const copyBoardReferences = useCallback(
+    (nodeIds: string[]) => void copyReferences(nodeIds.map(nodeId => buildReferenceFor(nodeId))),
+    [copyReferences, buildReferenceFor]
+  );
+  /** The board in the focus view, in a new tab (the focus-view link with the shown look). */
+  const openBoardInNewTab = useCallback(
+    (nodeId: string) => {
+      const board = boardsByNodeId.get(nodeId);
+      if (!board?.boardKey || typeof window === 'undefined') return;
+      window.open(
+        buildBoardDeepLink(window.location.href, board.boardKey, shownLook?.themeId ?? null, shownLook?.mode ?? 'light'),
+        '_blank',
+        'noopener'
+      );
+    },
+    [boardsByNodeId, shownLook]
+  );
+  const [saveBoardStatus] = api.useSetBoardStatusMutation();
+  const setStatusFromMenu = useCallback(
+    async (nodeId: string, status: string) => {
+      const board = boardsByNodeId.get(nodeId);
+      if (!board?.boardKey) return;
+      try {
+        await saveBoardStatus({ projectKey, canvasKey, boardKey: board.boardKey, body: { status } }).unwrap();
+        setBoardStatus(nodeId, status);
+        notify.success(texts.statusSet(boardStatusLabel(statusDefinitions, status)));
+      } catch (statusError) {
+        notify.error(normalizeDddError(statusError, texts.requestFailed).message);
+      }
+    },
+    [boardsByNodeId, saveBoardStatus, projectKey, canvasKey, setBoardStatus, notify, texts, statusDefinitions]
+  );
+  // "Comment here": the focus view opens with a pin at the spot (null = on the whole board) and the field focused
+  const [commentRequest, setCommentRequest] = useState<{ boardKey: string; pin: BoardPin | null; key: number } | null>(null);
+  const commentHere = useCallback(
+    (nodeId: string, pin: BoardPin | null) => {
+      const boardKey = boardsByNodeId.get(nodeId)?.boardKey;
+      if (!boardKey) return;
+      setCommentRequest(current => ({ boardKey, pin, key: (current?.key ?? 0) + 1 }));
+      openBoardFromCanvas(nodeId);
+    },
+    [boardsByNodeId, openBoardFromCanvas]
+  );
+
+  // The board menu: a board that is part of a selection of several opens the selection's menu; any other board is
+  // selected alone first (as a click would).
+  const { opened: openedBoardMenu, open: openStudioMenu, close: closeBoardMenu } = useStudioMenuState<BoardMenuTarget>();
+  const selectedBoardIdsRef = useRef(selectedBoardIds);
+  selectedBoardIdsRef.current = selectedBoardIds;
+  const openBoardMenu = useCallback(
+    (nodeId: string, place: StudioMenuPlace, returnFocus: HTMLElement | null, pin: BoardPin | null) => {
+      const selection = selectedBoardIdsRef.current;
+      if (selection.has(nodeId) && selection.size > 1) {
+        openStudioMenu({ kind: 'boards', nodeIds: layoutOrderRef.current.filter(id => selection.has(id)) }, place, returnFocus);
+        return;
+      }
+      setSelectedBoardId(nodeId);
+      setSelectedBoardIds(new Set([nodeId]));
+      openStudioMenu({ kind: 'board', nodeId, pin }, place, returnFocus);
+    },
+    [openStudioMenu]
+  );
+  let boardMenu: StudioMenu | null = null;
+  let boardMenuLabel = '';
+  if (openedBoardMenu?.target.kind === 'boards') {
+    const { nodeIds } = openedBoardMenu.target;
+    boardMenu = buildBoardsMenu(
+      {
+        count: nodeIds.length,
+        hasAnyCode: nodeIds.some(nodeId => Boolean(boardsByNodeId.get(nodeId)?.code)),
+        actions: {
+          copyLinks: () => copyBoardLinks(nodeIds),
+          copyReferences: () => copyBoardReferences(nodeIds),
+          copyCodes: () => copyBoardCodes(nodeIds),
+        },
+      },
+      texts
+    );
+  } else if (openedBoardMenu?.target.kind === 'board') {
+    const { nodeId, pin } = openedBoardMenu.target;
+    const board = boardsByNodeId.get(nodeId);
+    if (board) {
+      const fileBase = boardCodeOf(board.boardKey ?? 'board');
+      boardMenu = buildBoardMenu(
+        {
+          title: board.title ?? board.boardKey ?? '',
+          code: board.code ?? null,
+          hasThumbnail: Boolean(board.thumbnailUrl),
+          hasHtml: Boolean(board.htmlUrl),
+          status: board.status ?? null,
+          statuses: statuses.map(status => ({ key: status, label: boardStatusLabel(statusDefinitions, status) })),
+          rights: menuRights,
+          actions: {
+            openFullView: () => openBoardFromCanvas(nodeId),
+            openInNewTab: () => openBoardInNewTab(nodeId),
+            copyLink: () => copyBoardLinks([nodeId]),
+            copyReference: () => copyBoardReferences([nodeId]),
+            copyCode: () => copyBoardCodes([nodeId]),
+            downloadPng: () => {
+              const url = designContentUrl(apiBaseUrl, board.thumbnailUrl);
+              if (url) downloadFile(url, `${fileBase}.png`);
+            },
+            downloadHtml: () => {
+              const url = designContentUrl(apiBaseUrl, board.htmlUrl);
+              if (url) downloadFile(url, `${fileBase}.html`);
+            },
+            setStatus: status => void setStatusFromMenu(nodeId, status),
+            commentHere: () => commentHere(nodeId, pin),
+          },
+        },
+        texts
+      );
+    }
+  }
+  if (boardMenu) boardMenuLabel = texts.menuActionsFor(boardMenu.head);
+
+  // Cmd/Ctrl+C the link, +Shift the design reference, +Alt the board code, Enter the focus view, Cmd/Ctrl+Enter a new
+  // tab: of the focused board (with the selection it is part of), else of the selection
+  const runBoardShortcut = (shortcut: StudioShortcut): boolean => {
+    const activeElement = document.activeElement;
+    const focusedNodeId = boardNodeIdOfElement(activeElement);
+    const isOpen = shortcut === 'open' || shortcut === 'openInNewTab';
+    // Enter keeps working on buttons and links of the page: only on a board, or with the focus nowhere in particular
+    if (isOpen && focusedNodeId === null && activeElement !== null && activeElement !== document.body) return false;
+    const nodeIds =
+      focusedNodeId !== null
+        ? selectedBoardIds.has(focusedNodeId) && selectedBoardIds.size > 1
+          ? orderedNodeIdsOf(selectedBoardIds)
+          : [focusedNodeId]
+        : orderedNodeIdsOf(selectedBoardIds.size > 0 ? selectedBoardIds : selectedBoardId ? [selectedBoardId] : []);
+    if (nodeIds.length === 0) return false;
+    const singleNodeId = focusedNodeId ?? (selectedBoardId && nodeIds.includes(selectedBoardId) ? selectedBoardId : nodeIds[0]);
+    switch (shortcut) {
+      case 'copyLink':
+        copyBoardLinks(nodeIds);
+        return true;
+      case 'copyReference':
+        copyBoardReferences(nodeIds);
+        return true;
+      case 'copyCode':
+        if (!nodeIds.some(nodeId => boardsByNodeId.get(nodeId)?.code)) return false;
+        copyBoardCodes(nodeIds);
+        return true;
+      case 'open':
+        openBoardFromCanvas(singleNodeId);
+        return true;
+      case 'openInNewTab':
+        openBoardInNewTab(singleNodeId);
+        return true;
+    }
+  };
+  const runBoardShortcutRef = useRef(runBoardShortcut);
+  runBoardShortcutRef.current = runBoardShortcut;
+
   const canvasView = useMemo<CanvasViewState>(
     () => ({
       liveBoardIds,
@@ -943,6 +1180,8 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       onCopyReference: nodeId => void copyReferences([buildReferenceFor(nodeId)]),
       onOpenBoard: openBoardFromCanvas,
       onZoomToSection: sectionId => requestFit([sectionNodeId(sectionId)]),
+      onOpenBoardMenu: openBoardMenu,
+      menuBoardId: openedBoardMenu?.target.kind === 'board' ? openedBoardMenu.target.nodeId : null,
     }),
     [
       liveBoardIds,
@@ -959,6 +1198,8 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       buildReferenceFor,
       openBoardFromCanvas,
       requestFit,
+      openBoardMenu,
+      openedBoardMenu,
     ]
   );
 
@@ -986,13 +1227,26 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
 
   const copySelectedRef = useRef(copySelectedReferences);
   copySelectedRef.current = copySelectedReferences;
+  const isMacRef = useRef(isMac);
+  isMacRef.current = isMac;
   // F toggles fullscreen (the application shell hidden), Esc leaves it, C copies the selected boards' references, R reloads
   // the canvas — not while typing or in a dialog.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) return;
-      if (document.querySelector('[role=dialog]') || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('[role=dialog]')) return;
+      const shortcut = readStudioShortcut(event, isMacRef.current);
+      if (shortcut) {
+        if (
+          mayTakeShortcut(shortcut, { activeElement: document.activeElement as HTMLElement | null, selection: window.getSelection() }) &&
+          runBoardShortcutRef.current(shortcut)
+        ) {
+          event.preventDefault();
+        }
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'f' || event.key === 'F') setIsFullscreen(value => !value);
       else if (event.key === 'c' || event.key === 'C') copySelectedRef.current();
       else if (event.key === 'r' || event.key === 'R') void reloadCanvasRef.current();
@@ -1348,11 +1602,16 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
                   statuses={statuses}
                   sectionTitle={sectionTitleByKey.get(selectedBoard.sectionKey ?? '') ?? null}
                   threads={threadsOf(selectedBoardId)}
-                  writesAllowed={writesAllowed}
+                  writesAllowed={menuRights.canComment}
+                  statusWritesAllowed={menuRights.canSetStatus}
                   onOpen={() => selectedBoardId && openBoardFromCanvas(selectedBoardId)}
                   onCopyLink={selectedBoard.code ? () => void copyBoardLink(selectedBoard) : undefined}
                   onStatusChanged={status => selectedBoardId && setBoardStatus(selectedBoardId, status)}
                   onCopyThreadReference={copyThreadReference}
+                  onCopyThreadBoardLink={() => selectedBoardId && copyBoardLinks([selectedBoardId])}
+                  onCopyThreadBoardCode={
+                    selectedBoard.code && selectedBoardId ? () => copyBoardCodes([selectedBoardId]) : undefined
+                  }
                   themeReference={canvas?.themeReference ?? null}
                   themeHash={canvas?.themeHash ?? null}
                 />
@@ -1403,7 +1662,15 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           count: navigationOrder.length,
         }}
         threads={threadsOf(focusedBoardId)}
-        writesAllowed={writesAllowed}
+        writesAllowed={menuRights.canComment}
+        statusWritesAllowed={menuRights.canSetStatus}
+        onCopyBoardLink={() => focusedBoardId && copyBoardLinks([focusedBoardId])}
+        onCopyBoardCode={focusedBoard?.code && focusedBoardId ? () => copyBoardCodes([focusedBoardId]) : undefined}
+        commentRequest={
+          commentRequest && focusedBoard?.boardKey === commentRequest.boardKey
+            ? { pin: commentRequest.pin, key: commentRequest.key }
+            : null
+        }
         presentLabel={presentedSectionTitle}
         onClose={closeFocus}
         onPrevious={() => stepFocus(-1)}
@@ -1422,6 +1689,15 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
         themeLabel={shownThemeLabel}
         isRendererEnabled={isRendererEnabled}
       />
+      {openedBoardMenu && boardMenu && (
+        <ContextMenu
+          menu={boardMenu}
+          place={openedBoardMenu.place}
+          label={boardMenuLabel}
+          returnFocus={openedBoardMenu.returnFocus}
+          onClose={closeBoardMenu}
+        />
+      )}
     </div>
   );
 };

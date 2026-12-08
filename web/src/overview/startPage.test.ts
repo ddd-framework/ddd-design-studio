@@ -207,6 +207,18 @@ describe('start page texts', () => {
     });
   }
 
+  it('gives every canvas and recent place a menu button named by the texts', () => {
+    for (const view of ['TILES', 'SMALL_TILES', 'LIST'] as const) {
+      const html = render(environment(OVERVIEW, view), createElement(DesignStudioOverviewScreen));
+      const buttons = [...html.matchAll(/<button[^>]*aria-haspopup="menu"[^>]*>/g)].map(match => match[0]);
+      assert.ok(buttons.length >= 2, view);
+      for (const button of buttons) {
+        assert.match(button, /aria-label="⟦menuActionsFor⟧"/);
+        assert.match(button, /aria-expanded="false"/);
+      }
+    }
+  });
+
   it('shows no fixed English string without projects or matches', () => {
     const empty = render(
       environment({ ...OVERVIEW, projects: { elements: [] }, summary: null, recentVisits: null }, 'TILES'),

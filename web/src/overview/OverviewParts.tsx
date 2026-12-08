@@ -5,6 +5,7 @@ import { LayoutGrid, LayoutList, type LucideIcon, Grid3x3, X } from 'lucide-reac
 import type {
   DesignStudioOverviewSummary,
   DesignStudioOverviewView,
+  DesignStudioProjectSummary,
   DesignStudioRecentVisitView,
 } from '../api/types';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
@@ -18,6 +19,7 @@ import {
   tileGridStyle,
 } from './coverFrame';
 import { OVERVIEW_VIEWS } from './overviewModel';
+import { useStartItemMenu } from './startItemMenu';
 
 const MetricTile = ({ label, value, detail }: { label: string; value: number; detail?: string }) => (
   <div className="min-w-0 rounded-2xl border bg-card px-4 py-3">
@@ -88,17 +90,72 @@ export const OverviewSkeleton = ({ overviewLayout = resolveOverviewLayout(null) 
   );
 };
 
-/** "Continue where you left off": the viewer's recent places as small cards. */
-export const RecentVisitsStrip = ({
-  visits,
-  onClear,
+/** One recent place: the board (or canvas) with its picture, what the viewer did there and when; with its menu. */
+const RecentVisitCard = ({
+  visit,
+  projects,
 }: {
-  visits: readonly DesignStudioRecentVisitView[];
-  onClear?: () => void;
+  visit: DesignStudioRecentVisitView;
+  projects: readonly DesignStudioProjectSummary[];
 }) => {
   const { paths, router } = useDesignStudio();
   const texts = useDesignStudioTexts();
   const { Link } = router;
+  const projectKey = visit.projectKey ?? '';
+  const canvasKey = visit.canvasKey ?? '';
+  const project = projects.find(candidate => candidate.projectKey === projectKey);
+  const canvasSummary = project?.canvases?.elements?.find(candidate => candidate.canvasKey === canvasKey);
+  const canvasName = visit.canvasLabel ?? canvasSummary?.label ?? canvasKey;
+  const startItemMenu = useStartItemMenu({
+    projectKey,
+    projectName: project?.label ?? projectKey,
+    canvasKey,
+    canvasName,
+    code: visit.boardKey ? (visit.boardCode ?? null) : (canvasSummary?.code ?? null),
+    board: visit.boardKey ? { title: visit.boardTitle ?? visit.boardKey, boardKey: visit.boardKey } : null,
+  });
+  const canvasPath = paths.canvas(projectKey, canvasKey);
+  return (
+    <div
+      ref={startItemMenu.itemRef}
+      className="group relative w-56 shrink-0 snap-start"
+      onContextMenu={startItemMenu.handlers.onContextMenu}
+      onKeyDown={startItemMenu.handlers.onKeyDown}
+    >
+      <Link
+        href={canvasHref(canvasPath, visit.boardCode)}
+        className="flex items-center gap-2 rounded-xl border bg-card p-2 pr-7 transition-shadow hover:shadow-md"
+      >
+        <BoardPicture
+          preview={{ boardKey: visit.boardKey, title: visit.boardTitle, thumbnailSmallUrl: visit.thumbnailSmallUrl }}
+          className="h-12 w-16 shrink-0 rounded-md"
+        />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">{visit.boardTitle ?? visit.canvasLabel}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {visit.boardCode ?? visit.canvasLabel} · {visit.action ? texts.visitAction(visit.action) : ''}{' '}
+            {texts.timeAgo(minutesAgo(visit.visitedAt))}
+          </span>
+        </span>
+      </Link>
+      <span className="absolute top-1 right-1">{startItemMenu.moreButton()}</span>
+      {startItemMenu.menuElement}
+    </div>
+  );
+};
+
+/** "Continue where you left off": the viewer's recent places as small cards. */
+export const RecentVisitsStrip = ({
+  visits,
+  onClear,
+  projects = [],
+}: {
+  visits: readonly DesignStudioRecentVisitView[];
+  onClear?: () => void;
+  /** The start page's projects: the project name and canvas code of a place (its menu). */
+  projects?: readonly DesignStudioProjectSummary[];
+}) => {
+  const texts = useDesignStudioTexts();
   if (visits.length === 0) return null;
   return (
     <section className="min-w-0 space-y-2">
@@ -116,28 +173,13 @@ export const RecentVisitsStrip = ({
         )}
       </div>
       <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1">
-        {visits.map(visit => {
-          const canvasPath = paths.canvas(visit.projectKey ?? '', visit.canvasKey ?? '');
-          return (
-            <Link
-              key={`${visit.projectKey}/${visit.canvasKey}/${visit.boardKey ?? ''}`}
-              href={canvasHref(canvasPath, visit.boardCode)}
-              className="flex w-56 shrink-0 snap-start items-center gap-2 rounded-xl border bg-card p-2 transition-shadow hover:shadow-md"
-            >
-              <BoardPicture
-                preview={{ boardKey: visit.boardKey, title: visit.boardTitle, thumbnailSmallUrl: visit.thumbnailSmallUrl }}
-                className="h-12 w-16 shrink-0 rounded-md"
-              />
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{visit.boardTitle ?? visit.canvasLabel}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {visit.boardCode ?? visit.canvasLabel} · {visit.action ? texts.visitAction(visit.action) : ''}{' '}
-                  {texts.timeAgo(minutesAgo(visit.visitedAt))}
-                </span>
-              </span>
-            </Link>
-          );
-        })}
+        {visits.map(visit => (
+          <RecentVisitCard
+            key={`${visit.projectKey}/${visit.canvasKey}/${visit.boardKey ?? ''}`}
+            visit={visit}
+            projects={projects}
+          />
+        ))}
       </div>
     </section>
   );

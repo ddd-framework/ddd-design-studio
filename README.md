@@ -19,6 +19,9 @@ request and joins them with the review state people (and agents) left in the dat
 - **Thumbnails (optional)** — PNGs rendered by an HTTP renderer service through an Argus repo and a Messenger handler.
 - **Retention** — idle threads are deleted after a configurable time; decisions are kept by default.
 - **Console commands** — `app:design-studio:*`, the way agents and developers work with the studio from a checkout.
+- **Menus and copy keys (frontend)** — one context menu per board, selection, start-page item and thread (right click,
+  "…", Shift+F10), and Cmd/Ctrl+C / +Shift / +Alt for links, design references and board codes; see the npm package's
+  [web/README.md](web/README.md#context-menus-and-copy-keys).
 
 ## The model: directory versus database
 
@@ -361,6 +364,7 @@ and everyone else nothing.
 | `canSetStatus(?Account $account): bool` | set a board status | `canView()` |
 | `canDecide(?Account $account): bool` | set or clear the decision flag | `canView()` |
 | `getAccountDisplayName(Account $account): string` | author name of comments and status changes | `Account <id>` |
+| `getViewerRights(?Account $account): DesignStudioViewerRights` | what the canvas page offers (`viewerRights` of the canvas view: menus, status chips, comment controls greyed out otherwise); built from `canComment()`, `canSetStatus()`, `canDecide()` — override those, not this | the three answers |
 
 **`DesignThemeProviderService`** — the looks boards can be shown in. A theme is a `<style data-design-theme>` element
 that the studio places first in a board's `<head>`, so CSS variables with fallbacks in the board pick it up. The
@@ -1128,7 +1132,7 @@ Paths are relative to the route prefix of the application's controllers.
 | POST | `/canvases/{projectKey}/{canvasKey}/visits` | notes that the account opened the canvas (body without `boardKey`) or a board (`boardKey`); the same place within a minute is noted once; answers `isRecorded` |
 | DELETE | `/recentVisits` | empties the account's recent visits |
 | GET | `/themes` | themes of the theme provider; query `search`; with `projectKey` and `canvasKey` the themes of that canvas (the provider's, then the theme files of its design system) |
-| GET | `/canvases/{projectKey}/{canvasKey}` | the canvas view; query `theme` (default: the canvas' reference theme). Deletes expired threads when that has not happened within the last day |
+| GET | `/canvases/{projectKey}/{canvasKey}` | the canvas view; query `theme` (default: the canvas' reference theme). Carries `viewerRights` (since 0.15.0: `canComment`, `canSetStatus`, `canDecide` of the signed-in account, `DesignAccessPolicyService::getViewerRights()`), so the page greys out what the account may not do. Deletes expired threads when that has not happened within the last day |
 | GET | `/canvases/{projectKey}/{canvasKey}/revision` | fingerprint of board files, asset files, design system files, positions, sections, comments and statuses and of the style of the theme the page shows, for polling; query `theme` (as for the canvas view; default: the canvas' reference theme) |
 | POST | `/canvases/{projectKey}/{canvasKey}/thumbnailRenderRequests` | files or refreshes the render request for the missing thumbnails (body `theme`, `priorityBoardKeys`) and answers the canvas view; without a renderer nothing is filed |
 | PATCH | `/canvases/{projectKey}/{canvasKey}/boards/{boardKey}/status` | sets the board status (body `status`) and stores the board version and the dependencies hash it was set on |

@@ -88,6 +88,18 @@ phone board's cover stays 390 px wide.
 Every visible text of the start page and the project page comes from `DesignStudioTexts` (English defaults in
 `web/src/provider/texts.ts`); an application passes its translations as `environment.texts`.
 
+## Menus and copy keys
+
+Since 0.15.0 each canvas tile, small tile, list row and recent place has a menu: right click (at the pointer), its "…"
+button (under it), the menu key or Shift+F10 on the focused item. The head line names the canvas (`APP ONB ·
+Onboarding`; a recent place on a board: the board). Entries: Open, Open in new tab (the item's link), Copy link, Copy
+canvas reference (`[design-ref] App › Onboarding · code APP ONB · canvas app/onboarding · <link>`), Copy canvas code
+(greyed out without a code; a recent place on a board: Copy board code). On the focused item: Cmd/Ctrl+C the link,
++Shift the canvas reference, +Alt the code, Cmd/Ctrl+Enter a new tab (Enter follows the link as before). Not offered:
+"Set status" and "Archive / restore" — a canvas' status and archive flag are configuration (`status`, `archived` in
+`projects.php`, or derived), and no route writes them. Rules, key table and texts: `web/README.md` › "Context menus
+and copy keys"; the canvas side (boards, selection, threads) is in the SKILL's "Frontend" section.
+
 ## Status
 
 A configured `status` wins. Otherwise it is derived from the board statuses with the module's default keys: no board →

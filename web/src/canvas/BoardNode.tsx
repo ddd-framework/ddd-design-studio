@@ -5,6 +5,8 @@ import { ClipboardCopy, Download, Maximize2, MessageSquare } from 'lucide-react'
 import { memo, useEffect, useRef, useState } from 'react';
 
 import type { DesignStudioBoardView } from '../api/types';
+import { MoreActionsButton, studioMenuTriggerHandlers } from '../menu/ContextMenu';
+import type { StudioMenuPlace } from '../menu/contextMenuModel';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { boardStatusDefinition } from './boardStatus';
@@ -79,6 +81,8 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
     onSelectBoard,
     onCopyReference,
     onOpenBoard,
+    onOpenBoardMenu,
+    menuBoardId,
   } = useCanvasView();
   const isResponsive = isResponsiveBoard(board);
   const canvasSize = boardCanvasSize(board, frameHeightMode);
@@ -126,19 +130,38 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
   const boardCode = board.code ?? boardCodeOf(board.boardKey ?? '');
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
   const pressPointRef = useRef<{ x: number; y: number } | null>(null);
+  // the board itself (below the header): a right click there pins "Comment here" to that spot
+  const boardBodyRef = useRef<HTMLDivElement | null>(null);
+  /** The spot of a point on a fixed board in board pixels; null on the header, outside, or on a responsive board. */
+  const boardPinAt = (place: StudioMenuPlace) => {
+    const body = boardBodyRef.current;
+    if (isResponsive || place.kind !== 'pointer' || !body) return null;
+    const rect = body.getBoundingClientRect();
+    if (place.x < rect.left || place.x > rect.right || place.y < rect.top || place.y > rect.bottom || rect.width === 0) return null;
+    const scale = width / rect.width;
+    return { x: Math.round((place.x - rect.left) * scale), y: Math.round((place.y - rect.top) * scale) };
+  };
+  const menuHandlers = studioMenuTriggerHandlers((place, returnFocus, event) =>
+    onOpenBoardMenu(id, place, returnFocus, (event as { type?: string }).type === 'contextmenu' ? boardPinAt(place) : null)
+  );
   // far out (small thumbnails) the header is only the title: no buttons, no badges to mount per board
   const isCompact = thumbnailVariant === 'small';
 
   if (!isReady) {
     return (
-      <div className={cx('h-full w-full', isDimmed && 'opacity-15')} style={{ paddingTop: BOARD_HEADER_HEIGHT }}>
+      <div
+        className={cx('h-full w-full', isDimmed && 'opacity-15')}
+        style={{ paddingTop: BOARD_HEADER_HEIGHT }}
+        data-design-board-node={id}
+        {...menuHandlers}
+      >
         <div className="rounded-[20px] bg-card/70" style={{ width, height: visibleHeight }} />
       </div>
     );
   }
 
   return (
-    <div className={cx('relative h-full w-full', isDimmed && 'opacity-15')}>
+    <div className={cx('relative h-full w-full', isDimmed && 'opacity-15')} data-design-board-node={id} {...menuHandlers}>
       {/* two rows: the full title (up to two lines, never squeezed by the buttons), then the code + the buttons */}
       <div className="flex flex-col justify-end gap-0.5 pb-1" style={{ height: BOARD_HEADER_HEIGHT }}>
         <span className="line-clamp-2 text-[19px] leading-6 font-medium text-muted-foreground" title={title}>
@@ -226,9 +249,27 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
           )}
         </div>
         )}
+        {!isCompact && (
+          <MoreActionsButton
+            label={texts.menuActionsFor(boardCode ? `${boardCode} · ${title}` : title)}
+            isExpanded={menuBoardId === id}
+            className={HEADER_ICON_BUTTON_CLASS}
+            iconClassName="size-5"
+            onOpen={button => {
+              const rect = button.getBoundingClientRect();
+              onOpenBoardMenu(
+                id,
+                { kind: 'anchor', rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } },
+                button,
+                null
+              );
+            }}
+          />
+        )}
         </div>
       </div>
       <div
+        ref={boardBodyRef}
         className={cx(
           'relative',
           isResponsive

@@ -2,9 +2,12 @@
 
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
 import { Bot, CheckCircle2, ClipboardCopy, ExternalLink, Flag, History, Hourglass, Layers, MapPin, RotateCcw, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useState } from 'react';
 
 import type { DesignStudioBoardView, DesignStudioComment } from '../api/types';
+import { ContextMenu, isViewerOnApplePlatform, MoreActionsButton, studioMenuTriggerHandlers, useStudioMenuState } from '../menu/ContextMenu';
+import { mayTakeShortcut, readStudioShortcut } from '../menu/contextMenuModel';
+import { buildThreadMenu } from '../menu/studioMenus';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { type DeviceViewport, viewportOfComment } from './deviceViewport';
@@ -106,7 +109,18 @@ interface ThreadCardProps {
   isExpiring: boolean;
   /** A thread pinned in a viewport (responsive board): shows the board in that viewport. */
   onSelectViewport?: (viewport: DeviceViewport) => void;
+  /** Name of the thread's board (the menu's head line). */
+  boardName: string;
+  /** Copies the link of the thread's board (menu, Cmd/Ctrl+C); absent = not offered. */
+  onCopyBoardLink?: () => void;
+  /** Copies the code of the thread's board (menu, Cmd/Ctrl+Alt+C); absent = the board has none. */
+  onCopyBoardCode?: () => void;
 }
+
+/** The shortcut guard of the moment: the focused element and the text selection of the document. */
+const mayTakeShortcutNow = (shortcut: Parameters<typeof mayTakeShortcut>[0]) =>
+  typeof document !== 'undefined' &&
+  mayTakeShortcut(shortcut, { activeElement: document.activeElement as HTMLElement | null, selection: window.getSelection() });
 
 const ThreadCard = ({
   thread,
@@ -120,6 +134,9 @@ const ThreadCard = ({
   commentedVersionUrl,
   isExpiring,
   onSelectViewport,
+  boardName,
+  onCopyBoardLink,
+  onCopyBoardCode,
 }: ThreadCardProps) => {
   const { root, replies, pinNumber } = thread;
   const rootViewport = viewportOfComment(root);
@@ -133,6 +150,56 @@ const ThreadCard = ({
   const [patchComment, { isLoading: isPatching }] = api.usePatchCommentMutation();
   const [keepThread, { isLoading: isKeeping }] = api.useKeepCommentMutation();
   const designStudioCommentId = Number(root.id);
+  const threadMenu = useStudioMenuState<true>();
+  const isMac = useMemo(() => isViewerOnApplePlatform(), []);
+  const resolveFromMenu = () =>
+    resolveThread({ designStudioCommentId, body: { replyText: null } })
+      .unwrap()
+      .catch(error => notify.error(errorMessage(error)));
+  const reopenFromMenu = () =>
+    reopenThread({ designStudioCommentId })
+      .unwrap()
+      .catch(error => notify.error(errorMessage(error)));
+  const copyBoardLink = () => onCopyBoardLink?.();
+  const copyBoardCode = () => onCopyBoardCode?.();
+  const menu = buildThreadMenu(
+    {
+      pinNumber,
+      boardName,
+      isResolved: Boolean(root.isResolved),
+      hasBoardCode: Boolean(onCopyBoardCode),
+      canComment: writesAllowed,
+      actions: {
+        copyReference: () => onCopyReference(thread),
+        copyBoardLink,
+        copyBoardCode,
+        resolve: () => void resolveFromMenu(),
+        reopen: () => void reopenFromMenu(),
+      },
+    },
+    texts
+  );
+  const menuLabel = texts.menuActionsFor(menu.head);
+  const menuHandlers = studioMenuTriggerHandlers((place, returnFocus) => threadMenu.open(true, place, returnFocus));
+  // Cmd/Ctrl+C the board's link, +Shift the thread's reference, +Alt the board's code (not in the reply field)
+  const onThreadKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    menuHandlers.onKeyDown(event);
+    if (event.defaultPrevented) return;
+    const shortcut = readStudioShortcut(event, isMac);
+    if (!shortcut || !mayTakeShortcutNow(shortcut)) return;
+    const run =
+      shortcut === 'copyLink' && onCopyBoardLink
+        ? copyBoardLink
+        : shortcut === 'copyReference'
+          ? () => onCopyReference(thread)
+          : shortcut === 'copyCode' && onCopyBoardCode
+            ? copyBoardCode
+            : null;
+    if (!run) return;
+    event.preventDefault();
+    event.stopPropagation();
+    run();
+  };
 
   const sendReply = async () => {
     try {
@@ -158,7 +225,20 @@ const ThreadCard = ({
       onFocus={onHighlight}
       role="group"
       aria-label={`Comment thread${pinNumber ? ` ${pinNumber}` : ''}`}
+      // focusable: the copy keys and the menu key work on the thread itself
+      tabIndex={0}
+      onContextMenu={menuHandlers.onContextMenu}
+      onKeyDown={onThreadKeyDown}
     >
+      {threadMenu.opened && (
+        <ContextMenu
+          menu={menu}
+          place={threadMenu.opened.place}
+          label={menuLabel}
+          returnFocus={threadMenu.opened.returnFocus}
+          onClose={threadMenu.close}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         {pinNumber !== null ? (
           <Badge className="bg-primary text-primary-foreground">
@@ -216,6 +296,15 @@ const ThreadCard = ({
             <Hourglass aria-hidden /> Expires soon
           </Badge>
         )}
+        <MoreActionsButton
+          label={menuLabel}
+          isExpanded={threadMenu.opened !== null}
+          className="ml-auto flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-tint hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          onOpen={button => {
+            const rect = button.getBoundingClientRect();
+            threadMenu.open(true, { kind: 'anchor', rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } }, button);
+          }}
+        />
       </div>
       {commentedVersionUrl && (
         <a
@@ -349,6 +438,10 @@ export interface BoardCommentsProps {
    * then not compared).
    */
   themeHash?: string | null;
+  /** Copies the link of the board (a thread's menu and Cmd/Ctrl+C on a thread). */
+  onCopyBoardLink?: () => void;
+  /** Copies the board's code (a thread's menu and Cmd/Ctrl+Alt+C on a thread); absent when the board has none. */
+  onCopyBoardCode?: () => void;
 }
 
 /** Comments of one board: new thread (on the board or at a placed pin), threads with replies, resolve, decision. */
@@ -369,6 +462,8 @@ export const BoardComments = ({
   onSelectViewport,
   themeReference,
   themeHash,
+  onCopyBoardLink,
+  onCopyBoardCode,
 }: BoardCommentsProps) => {
   const [text, setText] = useState('');
   const [isDecision, setIsDecision] = useState(false);
@@ -480,6 +575,9 @@ export const BoardComments = ({
             hasDependenciesOrThemeChangedSince={threadState.hasDependenciesOrThemeChangedSince}
             commentedVersionUrl={threadState.commentedVersionUrl}
             isExpiring={expiringCommentIds.has(Number(thread.root.id))}
+            boardName={board.title ?? board.boardKey ?? ''}
+            onCopyBoardLink={onCopyBoardLink}
+            onCopyBoardCode={onCopyBoardCode}
           />
         );
       })}
