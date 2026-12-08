@@ -25,8 +25,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DesignStudioBoardView, DesignStudioComment } from '../api/types';
 import { DesignStudioBreadcrumb, useReportDesignStudioTrail } from '../breadcrumb/DesignStudioBreadcrumb';
 import { buildDesignStudioTrail, type DesignStudioTrailLevel } from '../breadcrumb/designStudioTrail';
-import { ContextMenu, isViewerOnApplePlatform, useStudioMenuState } from '../menu/ContextMenu';
-import { mayTakeShortcut, readStudioShortcut, type StudioMenu, type StudioMenuPlace, type StudioShortcut } from '../menu/contextMenuModel';
+import { ContextMenu, isViewerOnApplePlatform, keyboardMenuPlaceOf, useStudioMenuState } from '../menu/ContextMenu';
+import {
+  isContextMenuKey,
+  isKeyboardContextMenuEvent,
+  mayOpenMenuByKey,
+  mayTakeShortcut,
+  readStudioShortcut,
+  type StudioMenu,
+  type StudioMenuPlace,
+  type StudioShortcut,
+} from '../menu/contextMenuModel';
 import { buildBoardMenu, buildBoardsMenu, copyWithToast, resolveMenuRights } from '../menu/studioMenus';
 import { useRecordVisit } from '../overview/useRecordVisit';
 import { useDesignStudio, useDesignStudioComponents, useDesignStudioTexts } from '../provider/DesignStudioProvider';
@@ -36,11 +45,17 @@ import { type BoardPin, BoardComments, buildCommentThreads, type CommentThread }
 import { BoardFocusView } from './BoardFocusView';
 import { BoardStatusChips } from './BoardStatusChips';
 import { buildBoardCodeLink, CODE_PARAM, findBoardForCode, normalizeBoardCode } from './boardCode';
+import {
+  BOARD_NODE_ATTRIBUTE,
+  FLOW_NODE_WRAPPER_SELECTOR,
+  resolveBoardMenuKeyTarget,
+  resolveBoardShortcutTargets,
+} from './boardKeyTarget';
 import { findBoardPngDownload } from './boardPngDownload';
 import { boardCodeOf } from './boardKey';
 import { designContentUrl } from './BoardNode';
 import { LIVE_MIN_RENDERED_WIDTH_RATIO, LIVE_MIN_RENDERED_WIDTH_RATIO_WITHOUT_THUMBNAILS } from './boardDetail';
-import { boardStatusLabel } from './boardStatus';
+import { boardStatusChoices, boardStatusLabel } from './boardStatus';
 import { computeCanvasLayout } from './canvasLayout';
 import {
   boardCanvasSize,
@@ -265,13 +280,12 @@ const SelectedBoardPanel = ({
 /** What a board menu acts on: one board (with the spot of a right click on it), or the selected boards. */
 type BoardMenuTarget = { kind: 'board'; nodeId: string; pin: BoardPin | null } | { kind: 'boards'; nodeIds: string[] };
 
-/** The board node an element belongs to (`data-design-board-node`), also from the canvas engine's node wrapper. */
-const boardNodeIdOfElement = (element: Element | null): string | null => {
-  if (!element) return null;
-  const node =
-    element.closest('[data-design-board-node]') ??
-    (element.matches('.react-flow__node') ? element.querySelector('[data-design-board-node]') : null);
-  return node?.getAttribute('data-design-board-node') ?? null;
+/** The element a keyboard menu of a board opens under: the board's node wrapper, else its own element (when mounted). */
+const boardMenuAnchorOf = (nodeId: string): HTMLElement | null => {
+  const node = Array.from(document.querySelectorAll<HTMLElement>(`[${BOARD_NODE_ATTRIBUTE}]`)).find(
+    element => element.getAttribute(BOARD_NODE_ATTRIBUTE) === nodeId
+  );
+  return (node?.closest<HTMLElement>(FLOW_NODE_WRAPPER_SELECTOR) ?? node) || null;
 };
 
 /** Saves a file the browser can fetch (a board's thumbnail or HTML) under a name. */
@@ -472,8 +486,8 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   const statuses = useMemo(() => canvas?.statuses ?? overview?.statuses ?? [], [canvas?.statuses, overview?.statuses]);
   const defaultStatus = statuses[0] ?? null;
   const statusFilterOptions = useMemo(
-    () => statuses.map(status => ({ value: status, label: boardStatusLabel(statusDefinitions, status) })),
-    [statuses, statusDefinitions]
+    () => statuses.map(status => ({ value: status, label: boardStatusLabel(statusDefinitions, status, texts) })),
+    [statuses, statusDefinitions, texts]
   );
   // Each canvas response is merged into the shown boards: unchanged boards keep their object and delivery URLs (no
   // re-render, no reload), changed ones take the new version's URLs — in place, the view does not move. The first
@@ -994,13 +1008,6 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
     },
     [shownLook]
   );
-  const orderedNodeIdsOf = useCallback(
-    (nodeIds: Iterable<string>) => {
-      const wanted = new Set(nodeIds);
-      return layoutOrder.filter(nodeId => wanted.has(nodeId));
-    },
-    [layoutOrder]
-  );
   const copyBoardLinks = useCallback(
     (nodeIds: string[]) => {
       const links = nodeIds.map(nodeId => boardLinkOf(boardsByNodeId.get(nodeId))).filter((link): link is string => Boolean(link));
@@ -1040,7 +1047,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       try {
         await saveBoardStatus({ projectKey, canvasKey, boardKey: board.boardKey, body: { status } }).unwrap();
         setBoardStatus(nodeId, status);
-        notify.success(texts.statusSet(boardStatusLabel(statusDefinitions, status)));
+        notify.success(texts.statusSet(boardStatusLabel(statusDefinitions, status, texts)));
       } catch (statusError) {
         notify.error(normalizeDddError(statusError, texts.requestFailed).message);
       }
@@ -1106,7 +1113,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           hasFullSizePng: findBoardPngDownload(board)?.isFullSize === true,
           hasHtml: Boolean(board.htmlUrl),
           status: board.status ?? null,
-          statuses: statuses.map(status => ({ key: status, label: boardStatusLabel(statusDefinitions, status) })),
+          statuses: boardStatusChoices(statuses, statusDefinitions, texts),
           rights: menuRights,
           actions: {
             openFullView: () => openBoardFromCanvas(nodeId),
@@ -1135,20 +1142,18 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
 
   // Cmd/Ctrl+C the link, +Shift the design reference, +Alt the board code, Enter the focus view, Cmd/Ctrl+Enter a new
   // tab: of the focused board (with the selection it is part of), else of the selection
+  // (a board focused through its node wrapper after a click counts as focused, resolveBoardShortcutTargets)
   const runBoardShortcut = (shortcut: StudioShortcut): boolean => {
-    const activeElement = document.activeElement;
-    const focusedNodeId = boardNodeIdOfElement(activeElement);
     const isOpen = shortcut === 'open' || shortcut === 'openInNewTab';
-    // Enter keeps working on buttons and links of the page: only on a board, or with the focus nowhere in particular
-    if (isOpen && focusedNodeId === null && activeElement !== null && activeElement !== document.body) return false;
-    const nodeIds =
-      focusedNodeId !== null
-        ? selectedBoardIds.has(focusedNodeId) && selectedBoardIds.size > 1
-          ? orderedNodeIdsOf(selectedBoardIds)
-          : [focusedNodeId]
-        : orderedNodeIdsOf(selectedBoardIds.size > 0 ? selectedBoardIds : selectedBoardId ? [selectedBoardId] : []);
-    if (nodeIds.length === 0) return false;
-    const singleNodeId = focusedNodeId ?? (selectedBoardId && nodeIds.includes(selectedBoardId) ? selectedBoardId : nodeIds[0]);
+    // Enter keeps working on buttons and links of the page: only on a board, or with the focus on the canvas
+    const targets = resolveBoardShortcutTargets(
+      document.activeElement,
+      { selectedBoardId, selectedBoardIds },
+      layoutOrder,
+      isOpen
+    );
+    if (!targets) return false;
+    const { nodeIds, singleNodeId } = targets;
     switch (shortcut) {
       case 'copyLink':
         copyBoardLinks(nodeIds);
@@ -1170,6 +1175,22 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
   };
   const runBoardShortcutRef = useRef(runBoardShortcut);
   runBoardShortcutRef.current = runBoardShortcut;
+
+  // The menu key and Shift+F10 on a board the board's own handlers do not see: the focus on its node wrapper (a click
+  // in Safari, Firefox on a Mac), or on the canvas with the board selected (resolveBoardMenuKeyTarget).
+  const openBoardMenuByKey = (activeElement: Element | null): boolean => {
+    const target = resolveBoardMenuKeyTarget(activeElement, { selectedBoardId, selectedBoardIds }, layoutOrder);
+    if (!target) return false;
+    const focusedElement = activeElement instanceof HTMLElement && activeElement !== document.body ? activeElement : null;
+    const anchor = boardMenuAnchorOf(target.nodeId) ?? focusedElement;
+    const place: StudioMenuPlace = anchor
+      ? keyboardMenuPlaceOf(anchor)
+      : { kind: 'pointer', x: Math.round(window.innerWidth / 2), y: Math.round(window.innerHeight / 2) };
+    openBoardMenu(target.nodeId, place, focusedElement, null);
+    return true;
+  };
+  const openBoardMenuByKeyRef = useRef(openBoardMenuByKey);
+  openBoardMenuByKeyRef.current = openBoardMenuByKey;
 
   const canvasView = useMemo<CanvasViewState>(
     () => ({
@@ -1272,6 +1293,13 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) return;
       if (document.querySelector('[role=dialog]')) return;
+      if (isContextMenuKey(event)) {
+        // a board's own elements open their menu themselves (and stop the event)
+        if (event.defaultPrevented) return;
+        const context = { activeElement: document.activeElement as HTMLElement | null, selection: window.getSelection() };
+        if (mayOpenMenuByKey(context) && openBoardMenuByKeyRef.current(document.activeElement)) event.preventDefault();
+        return;
+      }
       const shortcut = readStudioShortcut(event, isMacRef.current);
       if (shortcut) {
         if (
@@ -1288,8 +1316,22 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
       else if (event.key === 'r' || event.key === 'R') void reloadCanvasRef.current();
       else if (event.key === 'Escape') setIsFullscreen(false);
     };
+    // The menu key fires a contextmenu event too (on Windows after the key): on a board's node wrapper or the canvas it
+    // would open the browser's menu over the board menu, so it opens (or keeps) the board menu instead.
+    const onContextMenu = (event: MouseEvent) => {
+      if (event.defaultPrevented || !isKeyboardContextMenuEvent(event)) return;
+      if (document.querySelector('[role=dialog]')) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const context = { activeElement: target as HTMLElement | null, selection: window.getSelection() };
+      if (!mayOpenMenuByKey(context)) return;
+      if (openBoardMenuByKeyRef.current(target)) event.preventDefault();
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('contextmenu', onContextMenu);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('contextmenu', onContextMenu);
+    };
   }, []);
 
   const activeFilterCount = (sectionFilter ? 1 : 0) + (statusFilter ? 1 : 0);

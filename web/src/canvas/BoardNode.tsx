@@ -9,7 +9,7 @@ import { MoreActionsButton, studioMenuTriggerHandlers } from '../menu/ContextMen
 import type { StudioMenuPlace } from '../menu/contextMenuModel';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
-import { boardStatusDefinition } from './boardStatus';
+import { boardStatusDefinition, boardStatusLabel } from './boardStatus';
 import { type BoardThumbnailVariant, thumbnailVariantForZoom } from './boardDetail';
 import { boardCodeOf } from './boardKey';
 import { findBoardPngDownload } from './boardPngDownload';
@@ -183,7 +183,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
         {!isCompact && board.status && board.status !== defaultStatus && (
           <StatusBadge
             tone={statusDefinition?.tone ?? 'neutral'}
-            label={statusDefinition?.label ?? board.status}
+            label={boardStatusLabel(statuses, board.status, texts)}
             icon={statusDefinition?.icon}
             title={statusDefinition?.description}
             className="shrink-0"

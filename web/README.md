@@ -157,7 +157,7 @@ Pass one stable object (a module constant) to `DesignStudioProvider`. Entries na
 | `useCanWrite` | `() => boolean` | enables the write controls |
 | `useCurrentAccountId` | `() => number \| null` | the signed-in account (own comments can be deleted) |
 | `shell.useSidebarCollapsed` | optional `() => [isCollapsed, toggle]` | the canvas collapses the shell's sidebar while it is open |
-| `statuses` | `{ [statusKey]: { label, tone, icon?, description? } }` | presentation per review status; an unknown key shows as it is |
+| `statuses` | `{ [statusKey]: { label, tone, icon?, description? } }` | presentation per review status; the `label` wins over the text `boardStatus(status)` (0.16.1), a key without either shows as it is |
 | `statusColors` | optional `{ [statusKey]: cssColour }` | minimap colour per review status |
 | `texts` | optional `Partial<DesignStudioTexts>` | replacements for UI texts (see [Texts](#texts-designstudiotexts)) |
 | `breadcrumb` | optional `DesignStudioBreadcrumbOptions`: `{ isHidden?, onTrailChange? }` | hide the studio's breadcrumb, take its trail (see [Breadcrumb](#breadcrumb)) |
@@ -227,6 +227,7 @@ The start page's texts (0.13.0), all in [`src/provider/texts.ts`](src/provider/t
 | `sortLabel`, `sortOption(sort)` | `Order`; `Last change` / `Name` / `Open threads` / `Boards` / `Config order` |
 | `viewLabel`, `viewOption(view)` | `View`; `Tiles` / `Small tiles` / `List` |
 | `canvasStatus(status)`, `canvasArchived`, `canvasStatusDerived` | `Draft` / `In review` / `Approved` / `Built`, `Archived`, `Derived from the board statuses` |
+| `boardStatus(status)` | `Draft` / `In review` / `Chosen` / `Rejected` (the module's default board statuses), any other key as it is (0.16.1). One name per board status everywhere: the status chips, the board's status badge, the status filter, the board menu's "Set status" choices and the toast after setting one. A `label` in `environment.statuses` wins |
 | `filterAll`, `filterStatus`, `filterComments`, `filterType` | `All`, `Status`, `Comments`, `Type` |
 | `commentFilter(filter)`, `typeFilter(filter)` | `Open threads` / `Decisions waiting` / `No open threads`; `Generated` / `Drawn` |
 | `filtersButton(activeCount)` | `Filters` / `Filters (2)` (phone layout) |
@@ -627,6 +628,13 @@ Keys, for the focused or selected thing (a key table to put into a host's help):
 | ↵ / Enter | open in the focus view | open (the link) | — |
 | ⌘↵ / Ctrl+Enter | open in a new tab | open in a new tab | — |
 | Shift+F10, menu key | open the menu | open the menu | open the menu |
+
+- **Which board on the canvas** (0.16.1): the focused board — also when a click left the focus on the canvas
+  engine's node wrapper around it (Safari and Firefox on a Mac never focus a clicked button) — with the selection it
+  is part of; with the focus on the canvas itself or nowhere in particular, the selected board(s). The menu key and
+  Shift+F10 open the board's menu in all three cases (several selected boards: the selection's menu); on a toolbar
+  button, a field or with nothing selected they do nothing. The copy keys act the same way, and also on the selection
+  with the focus on a toolbar button; Enter only on a board or the canvas.
 
 - The C keys match the physical key (`KeyboardEvent.code`), so ⌥ on a Mac (which turns `key` into `ç`) works. ⌘ is
   the modifier on Apple platforms, Ctrl elsewhere; the other one never triggers.

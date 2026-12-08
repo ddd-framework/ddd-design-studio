@@ -97,6 +97,7 @@ export type DesignStudioStatusTone = 'neutral' | 'info' | 'success' | 'warning' 
 
 /** How one review status is shown. */
 export interface DesignStudioStatusDefinition {
+  /** Wins over the studio's text (`texts.boardStatus`). */
   label: string;
   tone: DesignStudioStatusTone;
   icon?: LucideIcon;
@@ -438,6 +439,12 @@ export interface DesignStudioTexts {
   viewOption: (view: DesignStudioOverviewView) => string;
   /** Name of a canvas status. */
   canvasStatus: (status: DesignStudioCanvasStatus) => string;
+  /**
+   * Name of a board's review status (status chips, badge, filter, the menu's "Set status"; 0.16.1): the module's default
+   * statuses `DRAFT`, `IN_REVIEW`, `CHOSEN`, `REJECTED`, any other key as it is. A `label` in `environment.statuses`
+   * wins over it.
+   */
+  boardStatus: (status: string) => string;
   /** Status pill of an archived canvas. */
   canvasArchived: string;
   /** Tooltip of a status derived from the board statuses. */

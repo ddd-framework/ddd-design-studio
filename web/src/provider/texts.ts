@@ -86,6 +86,8 @@ export const DEFAULT_DESIGN_STUDIO_TEXTS: DesignStudioTexts = {
   viewOption: view => ({ TILES: 'Tiles', SMALL_TILES: 'Small tiles', LIST: 'List' })[view] ?? view,
   canvasStatus: status =>
     ({ DRAFT: 'Draft', IN_REVIEW: 'In review', APPROVED: 'Approved', BUILT: 'Built' })[status] ?? status,
+  boardStatus: status =>
+    ({ DRAFT: 'Draft', IN_REVIEW: 'In review', CHOSEN: 'Chosen', REJECTED: 'Rejected' })[status] ?? status,
   canvasArchived: 'Archived',
   canvasStatusDerived: 'Derived from the board statuses',
   filterAll: 'All',

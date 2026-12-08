@@ -63,7 +63,7 @@ export const BoardStatusChips = ({
             )}
           >
             {Icon && <Icon className="size-3.5" aria-hidden />}
-            {boardStatusLabel(statusDefinitions, status)}
+            {boardStatusLabel(statusDefinitions, status, texts)}
           </button>
         );
       })}

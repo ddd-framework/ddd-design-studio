@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+**Fixes of the board menu keys and the status names (patch, npm only; nothing to change for a host, one optional text
+key).**
+
+- **Fixed (npm): Shift+F10 and the menu key open the menu of a board selected by a click.** A click left the focus on
+  the canvas engine's node wrapper around the board (Safari and Firefox on a Mac never focus a clicked button); the
+  key handler sat on the board's own elements inside that wrapper and never saw the key. The canvas now resolves the
+  board from the focused element, its node wrapper included, and, with the focus on the canvas itself or nowhere in
+  particular, from the selection (several selected boards: the selection's menu). The guards stay: no menu from a
+  field, editable text, a board iframe or with text selected; nothing on a toolbar button or without a selection. The
+  menu key's own `contextmenu` event on a node wrapper or the canvas opens the board menu instead of the browser's,
+  and no longer closes a menu the key just opened. The copy keys (Cmd/Ctrl+C, +Shift, +Alt) already acted on a
+  click-selected board; they now share the same resolution (`web/src/canvas/boardKeyTarget.ts`), and Enter also acts
+  with the focus on the canvas surface.
+- **Fixed (npm): the "Set status" menu names the statuses like the status chips.** Without a `label` in
+  `environment.statuses` both showed the raw key (`IN_REVIEW`). The studio now has its own names for the module's
+  default board statuses; the chips, the board's status badge (it ignored a missing label), the status filter, the
+  menu's choices and the toast after setting a status all take the same name (`boardStatusLabel()`): the host's
+  `label` when it gives one (still wins), else the new text.
+- **New text key (npm): `boardStatus(status)`** — `Draft` / `In review` / `Chosen` / `Rejected` for `DRAFT`,
+  `IN_REVIEW`, `CHOSEN`, `REJECTED`, any other key as it is. A host that translated the status names through
+  `environment.statuses` can keep that or move them to `texts.boardStatus`.
+
 ## 0.16.0
 
 **Board pictures as full-size PNG: `export --format=png --scale=1|2` and a download route (minor: 0.16.0, a new

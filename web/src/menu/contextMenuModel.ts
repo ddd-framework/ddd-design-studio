@@ -206,6 +206,16 @@ export const mayTakeShortcut = (
   return true;
 };
 
+/**
+ * Whether the menu key or Shift+F10 may open a studio menu now: the same guards as the copy keys (never in a field or
+ * editable text, never while a board iframe has the focus, never with text selected: the browser's menu with "Copy"
+ * stays then).
+ */
+export const mayOpenMenuByKey = (context: {
+  activeElement: FocusedElementLike | null | undefined;
+  selection: SelectionLike | null | undefined;
+}): boolean => mayTakeShortcut('copyLink', context);
+
 // --- keyboard inside the menu ----------------------------------------------------------------------------------------
 
 /** What a key does in an open menu. */

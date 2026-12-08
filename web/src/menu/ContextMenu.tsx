@@ -416,10 +416,11 @@ export const ContextMenu = ({ menu, place, label, returnFocus, onClose }: Contex
         onPointerDown: event => event.stopPropagation(),
         onKeyDown: event => event.stopPropagation(),
         onContextMenu: event => {
-          // a right click on the open menu closes it instead of opening the browser's menu
+          // a right click on the open menu closes it instead of opening the browser's menu; the menu key's own
+          // contextmenu event (fired after the key opened this menu) leaves it open
           event.preventDefault();
           event.stopPropagation();
-          close(true);
+          if (!isKeyboardContextMenuEvent(event)) close(true);
         },
       }}
     />,

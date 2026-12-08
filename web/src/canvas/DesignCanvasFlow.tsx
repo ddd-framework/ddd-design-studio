@@ -630,6 +630,8 @@ const FlowCanvas = ({
   return (
     <div
       ref={containerRef}
+      // the canvas itself: with the focus here the menu key opens the selected board's menu (boardKeyTarget.ts)
+      data-design-canvas-surface=""
       className={cx('relative h-full w-full', tool === 'hand' && 'cursor-grab active:cursor-grabbing')}
       onPointerDownCapture={startMarquee}
     >
