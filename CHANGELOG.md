@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+**Start page: tiles the host configures, one shared default, sharp covers at large resolutions (minor: 0.14.0).**
+
+- **Added: configurable tile layout**, `config/app/DesignStudio/overview.php` (`DesignStudio.overview`), read key by
+  key with `Config::getSetting()` (an application file or a stage file names only the keys it changes):
+  `tiles.minimumWidth` (340, bounds 120–1200), `tiles.maximumColumns` (4, 1–12), `tiles.gap` (20, 0–64),
+  `tiles.coverAspectRatio` (`'16/10'`, `a/b` of positive numbers), `smallTiles.minimumWidth` (220),
+  `smallTiles.maximumColumns` (6), `smallTiles.gap` (12). A value out of its bounds is its default and is logged once
+  per process as a warning; the page never breaks.
+- **Added: `overviewLayout` in `GET /overview`** (`DesignStudioOverview::$overviewLayout`, a `DesignStudioOverviewLayout`
+  with `tiles` and `smallTiles`, each a `DesignStudioTileLayout`: `minimumWidth`, `maximumColumns`, `gap`,
+  `coverAspectRatio`; `DesignStudioOverviewService::getOverviewLayout()`). The frontend falls back to the same
+  defaults when it is missing (an older backend, a cached answer).
+- **Changed: the tile grids are drawn from CSS custom properties** set on the grid containers
+  (`--design-studio-tile-min`, `--design-studio-tile-max-columns`, `--design-studio-tile-gap`,
+  `--design-studio-cover-aspect`; `--design-studio-small-tile-min`, `--design-studio-small-tile-max-columns`,
+  `--design-studio-small-tile-gap`): `repeat(auto-fill, minmax(min(max(min, (100% - (columns - 1) * gap) / columns),
+  100%), 1fr))` — at least the minimum width, at most the column cap, one column on a phone. With the defaults and
+  the drawn page (256 px navigation, 32 px padding): 3 tiles of 360 px at 1440, 4 of 375 at 1880, 4 of 545 at 2560;
+  small tiles 4 / 6 / 6 per row, at least 220 px. **The fixed sizes of 0.13.2 / 0.13.3 are gone** (`minmax(240px)`
+  tiles, `minmax(168px)` small tiles, the 172 / 150 px mosaic height, the `sm:gap-*` steps).
+- **Changed: the cover mosaic** takes its height from `aspect-ratio: var(--design-studio-cover-aspect)` (16:10: 224 px
+  at 1440, 339 px at 2560) instead of `h-[150px] sm:h-[172px]`; definite rows, clipped cells with `min-height: 0`,
+  pictures cropped from the top left as before. The small tile's cover strip keeps its fixed height.
+- **Fixed: no row stretch, no sideways overflow.** Tile grids have `align-items: start` and the tile links no `h-full`
+  (no white gaps beside a taller neighbour); the screen's root is `min-width: 0; max-width: 100%; overflow-x: clip`
+  and its rows `min-width: 0`, so the summary row and the search row never push the page sideways. The summary row
+  has its own class (`design-studio-overview-metrics`), apart from the grids (`design-studio-tile-grid`,
+  `design-studio-small-tile-grid`); the screen now renders one root `div` (`design-studio-overview`) around the page
+  header and sections.
+- **Changed: sharp covers.** The cover copy (`size=cover`) is now at most 1280 px wide (was 960:
+  `DesignStudioFilesService::COVER_THUMBNAIL_WIDTH`), and a medium cover copy is added (`size=coverMedium`,
+  `DesignStudioThumbnail::SIZE_COVER_MEDIUM`, at most 640 px, `DesignStudioFilesService::COVER_MEDIUM_THUMBNAIL_WIDTH`;
+  `DesignStudioBoardPreview::$thumbnailCoverMediumUrl` in `GET /overview`). A tile, small tile or hover preview picks
+  the copy by its rendered width times the device pixel ratio (`coverMedium` up to 640 px, else `cover`), never the
+  120 px small copy. Thumbnail keys do not change, nothing is rendered anew: a thumbnail of 0.13.x gets its new covers
+  on first request; its 960 px copy (`-cover-w960`) answers while a new one cannot be made and is deleted with the
+  thumbnail. A cover is cut from the stored full picture, rendered at the board's width with a device pixel ratio of 1
+  (a desktop board 1440 px, a phone board 390 px), so it is never sharper than that.
+- **Host steps:** none, unless another layout is wanted: then an application file
+  `config/app/DesignStudio/overview.php` with the keys to change (a stage file per stage works too). A host CSS
+  override of the 0.13.x start page (fixed `clamp()` widths, a stretch or overflow fix) is no longer needed and
+  should be removed: the package does it, and an override on `.grid…` classes may now hit the new grids differently.
+  The thumbnail route accepts `size=coverMedium` (no firewall change: same route).
+
 ## 0.13.3
 
 - **Fixed: status pill on a cover** stays readable on busy pictures: it sits on a solid card-coloured backdrop (95 % opaque, `shadow-md`, `ring-border`) in light and dark, so the host `StatusBadge` keeps the contrast it has on a card. No host step.

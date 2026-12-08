@@ -45,6 +45,13 @@ class DesignStudioThumbnail extends Entity
      */
     public const string SIZE_COVER = 'cover';
 
+    /**
+     * @var string The medium cover copy for the start page: as SIZE_COVER, at most
+     *      DesignStudioFilesService::COVER_MEDIUM_THUMBNAIL_WIDTH wide (a picture whose rendered width times the device
+     *      pixel ratio fits it)
+     */
+    public const string SIZE_COVER_MEDIUM = 'coverMedium';
+
     /** @var string|null SHA-256 of (content hash, theme hash, renderer version) */
     #[NotNull]
     #[Length(max: 64)]

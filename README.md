@@ -60,8 +60,8 @@ database.
 - `mgamadeus/ddd` ^3.15.3 and `mgamadeus/ddd-argus` ^1.3.3 (installed as dependencies)
 - A named store of the framework's object storage for snapshots and thumbnails (optional; see
   [Object storage](#7-object-storage))
-- Imagick (optional): only for the reduced copies of a thumbnail (120 px PNG, 640 px WebP / JPEG preview, 960 px
-  WebP / JPEG cover); without it the full picture is delivered instead
+- Imagick (optional): only for the reduced copies of a thumbnail (120 px PNG, 640 px WebP / JPEG preview, 1280 px and
+  640 px WebP / JPEG covers); without it the full picture is delivered instead
 - For thumbnails: a renderer HTTP service and a Messenger worker (optional)
 
 ## Installation
@@ -480,6 +480,33 @@ column of 32 characters.
 | `expiryWarningDays` | threads expiring within this many days are listed as expiring | `14` |
 | `decisionIdleDays` | idle days after which a decision thread is deleted; `null` = never | `null` |
 
+### `overview.php` — `DesignStudio.overview`
+
+The layout of the start page's tiles. Settings: each key is read with `Config::getSetting()`, so an application file
+(`config/app/DesignStudio/overview.php`) or a stage file (`config/app/@stages/<APP_STAGE>/DesignStudio/overview.php`)
+names only the keys it changes; the others keep the default. A value out of its bounds falls back to its default and is
+logged once per process as a warning; the page never breaks over it. `GET /overview` answers the effective values as
+`overviewLayout` (`DesignStudioOverviewLayout`: `tiles`, `smallTiles`, each a `DesignStudioTileLayout`).
+
+| Key | Meaning | Bounds | Default |
+|---|---|---|---|
+| `tiles.minimumWidth` | narrowest tile in CSS pixels (a narrower page: one column as wide as it is) | 120–1200 | `340` |
+| `tiles.maximumColumns` | most tiles in a row | 1–12 | `4` |
+| `tiles.coverAspectRatio` | the cover mosaic as `width/height` | two positive numbers | `'16/10'` |
+| `tiles.gap` | gap between tiles in CSS pixels | 0–64 | `20` |
+| `smallTiles.minimumWidth` | narrowest small tile | 120–1200 | `220` |
+| `smallTiles.maximumColumns` | most small tiles in a row | 1–12 | `6` |
+| `smallTiles.gap` | gap between small tiles | 0–64 | `12` |
+
+With the defaults and a 1120 px wide content area (1440 px window, 256 px navigation, 32 px padding): three tiles of
+360 px with a 224 px cover; 1560 px (1880 px window): four of 375 px; 2240 px (2560 px window): four of 545 px with a
+339 px cover; a 390 px phone: one column. Small tiles: four, six and six per row there, one on the phone.
+
+```php
+// config/app/DesignStudio/overview.php — larger tiles, at most three per row
+return ['tiles' => ['minimumWidth' => 420, 'maximumColumns' => 3]];
+```
+
 ### `storage.php` — `DesignStudio.storage`
 
 | Key | Meaning | Default |
@@ -499,12 +526,17 @@ see [Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbn
 `<prefix>/thumbnails/<thumbnailKey>-w120.png`, and a preview for middle zoom levels, at most 640 px wide, as
 `<prefix>/thumbnails/<thumbnailKey>-w640.webp` (`.jpg` where Imagick has no WebP). The canvas loads the full PNG only
 when a board is drawn wider than 800 px; a thumbnail stored before previews existed gets its preview on first request.
-The start page's tiles load a cover copy: the top of the picture, at most twice as high as wide, at most 960 px wide
-(a narrower board keeps its width), as `<prefix>/thumbnails/<thumbnailKey>-cover-w960.webp` (`.jpg` without WebP).
-The thumbnail key is the same, so no thumbnail is rendered anew; a thumbnail stored before covers existed (0.13.1)
-gets its cover on first request, and the full picture is delivered until it can be made.
-A thumbnail exists once its full picture is stored (the row is written then); the small, the preview and the cover
-copy are stored afterwards, each on its own, and one that could not be stored is made on its first request. A full picture
+The start page's tiles load a cover copy: the top of the picture, at most twice as high as wide, at most 1280 px wide
+(`size=cover`) or 640 px wide (`size=coverMedium`; a narrower board keeps its width), as
+`<prefix>/thumbnails/<thumbnailKey>-cover-w1280.webp` and `…-cover-w640.webp` (`.jpg` without WebP). The frontend
+takes the medium copy when the picture's rendered width times the device pixel ratio fits in 640 px, else the large one.
+A cover is cut from the stored full picture, which the renderer takes at the board's width and a device pixel ratio of
+1 (a desktop board 1440 px, a phone board 390 px): it is never sharper than that, and a phone board's cover stays 390 px
+wide. The thumbnail key is the same, so no thumbnail is rendered anew; a thumbnail stored before (0.13.x) gets its new
+covers on first request; the 0.13.x copy (`-cover-w960`) answers while a new one cannot be made (else the full
+picture), and is deleted with the thumbnail.
+A thumbnail exists once its full picture is stored (the row is written then); the small, the preview and both cover
+copies are stored afterwards, each on its own, and one that could not be stored is made on its first request. A full picture
 that is already in the store is not uploaded again.
 
 ### `renderer.php` — `DesignStudio.renderer`
@@ -1089,7 +1121,7 @@ Paths are relative to the route prefix of the application's controllers.
 
 | Verb | Path | Purpose |
 |---|---|---|
-| GET | `/overview` | the start page of the signed-in account: projects (description, groups) with the canvases it may see (status, archive flag, description, board count, open threads, waiting decisions, changes this week, last change with its author, up to four pictures, sections, the two newest open threads, the board index for the search, warnings), the summary row, its recent visits and preferences, status keys, renderer and theme flags, retention numbers. Files a render request for missing cover pictures only |
+| GET | `/overview` | the start page of the signed-in account: projects (description, groups) with the canvases it may see (status, archive flag, description, board count, open threads, waiting decisions, changes this week, last change with its author, up to four pictures, sections, the two newest open threads, the board index for the search, warnings), the summary row, its recent visits and preferences, status keys, renderer and theme flags, retention numbers, the tile layout (`overviewLayout`: `tiles`, `smallTiles`, see [`overview.php`](#overviewphp--designstudiooverview)). Files a render request for missing cover pictures only |
 | GET | `/viewerPreferences` | the account's start page preferences (`overviewView` TILES / SMALL_TILES / LIST, `overviewSort`, `collapsedGroupKeys`, `pinnedCanvasKeys`) and `isStored` |
 | PATCH | `/viewerPreferences` | changes them; an omitted field stays; keys are `<projectKey>/<key>`, at most 200 per list |
 | POST | `/canvases/{projectKey}/{canvasKey}/visits` | notes that the account opened the canvas (body without `boardKey`) or a board (`boardKey`); the same place within a minute is noted once; answers `isRecorded` |
@@ -1126,7 +1158,7 @@ Comments written through the API have the author kind `USER`. A comment text has
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe in the state the URL names; query `token` (required), `contentHash`, `assetsHash`, `theme`, `themeHash`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
-| GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG, `cover` WebP / JPEG: the top of the board for the start page) |
+| GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG, `cover` WebP / JPEG: the top of the board for the start page, up to 1280 px wide, `coverMedium`: the same up to 640 px) |
 | GET | `/assets/{projectKey}/{canvasKey}/{assetPath}` | an image of the canvas' `assets/` folder; query `token` (required), `v` (the file's blob hash: the checkout's file when it matches, else the copy kept with a commented version) |
 | GET | `/designSystems/{designSystemKey}/runtime/{fileName}` | a file of the design system's runtime ([Runtime route](#runtime-route)); query `token` (required), `v` (SHA-256 of the file) |
 | GET | `/designSystems/{designSystemKey}/{filePath}` | a stylesheet, font or image of a design system (`styles/…`, `fonts/…`, `images/…`); query `token` (required), `v` (the file's blob hash, as for asset files), `designSystemHash` (stylesheets: the state whose file versions the rewritten references name; without it the checkout's state, not immutable) |
@@ -1344,7 +1376,8 @@ again on demand.
   current board has are not attributed to any project and are left for a run without `--project`.
 - No renderer configured: the command compares nothing.
 
-**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the preview and cover copies, the small copy, the
+**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the preview copy, the cover copies (1280,
+640 and the 960 px copy of 0.13.x), the small copy, the
 full picture (`DesignStudioFilesService::deleteThumbnailObjects()`, which deletes only the keys of that very thumbnail),
 then the row. A failed object delete keeps the row and is reported with its key; the next run deletes what is left.
 The exit code is then 1. Rows are read and deleted without account rights, as the thread prune does.

@@ -1,7 +1,7 @@
 'use client';
 
 import { Archive, Gavel, ImageOff, Layers, MessageSquare, Pin, PinOff, Scale } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { DesignStudioBoardPreview, DesignStudioCanvasSummary } from '../api/types';
 import { boardCodeUrlValue, CODE_PARAM } from '../canvas/boardCode';
@@ -12,12 +12,17 @@ import {
   BOARD_PICTURE_FRAME_CLASS_NAME,
   BOARD_PICTURE_IMAGE_CLASS_NAME,
   boardPictureUrl,
+  chooseCoverPictureSize,
+  COVER_MOSAIC_STYLE,
+  COVER_STATUS_PILL_BACKDROP_CLASS_NAME,
   coverMosaicClassName,
   coverMosaicCount,
   coverMosaicPictureClassName,
   SMALL_TILE_COVER_CLASS_NAME,
   SMALL_TILE_COVER_PICTURE_CLASS_NAME,
-  COVER_STATUS_PILL_BACKDROP_CLASS_NAME,
+  SMALL_TILE_LINK_CLASS_NAME,
+  TILE_CLASS_NAME,
+  TILE_LINK_CLASS_NAME,
 } from './coverFrame';
 import { backendTime, HOVER_PREVIEW_DELAY_MS, matchingBoards, type OverviewCanvasEntry } from './overviewModel';
 
@@ -56,10 +61,35 @@ export const CanvasStatusPill = ({ canvas }: { canvas: DesignStudioCanvasSummary
   );
 };
 
+/** Layout effects in the browser only (no warning when the page is rendered on a server). */
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 /**
- * One board picture, or a placeholder until it is rendered. `small` (120 px) for list rows and recent places,
- * `cover` (the top of the board, up to 960 px) for tiles and the hover preview; a missing size falls back to the next
- * smaller one.
+ * The widest the frame has been rendered, in CSS pixels (null until measured): a cover is chosen for it, and a frame
+ * that shrinks keeps the picture it has.
+ */
+const useWidestRenderedWidth = (isMeasured: boolean) => {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [widestWidth, setWidestWidth] = useState<number | null>(null);
+  useBrowserLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!isMeasured || !frame) return;
+    const note = (width: number) => {
+      if (width > 0) setWidestWidth(before => (before === null || width > before ? width : before));
+    };
+    note(frame.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return;
+    const resizeObserver = new ResizeObserver(entries => note(entries[0]?.contentRect.width ?? 0));
+    resizeObserver.observe(frame);
+    return () => resizeObserver.disconnect();
+  }, [isMeasured]);
+  return { frameRef, widestWidth };
+};
+
+/**
+ * One board picture, or a placeholder until it is rendered. `small` (120 px) for list rows and recent places;
+ * `cover` for tiles and the hover preview: the copy is chosen by the frame's rendered width times the device pixel
+ * ratio (`coverMedium` up to 640 px, else `cover` up to 1280 px; never the small copy), once the frame is measured.
  */
 export const BoardPicture = ({
   preview,
@@ -72,10 +102,17 @@ export const BoardPicture = ({
 }) => {
   const { apiBaseUrl } = useDesignStudio();
   const texts = useDesignStudioTexts();
-  const url = boardPictureUrl(preview, size);
+  const isCover = size === 'cover';
+  const { frameRef, widestWidth } = useWidestRenderedWidth(isCover);
+  const devicePixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const url = isCover
+    ? boardPictureUrl(preview, chooseCoverPictureSize(widestWidth ?? 0, devicePixelRatio))
+    : boardPictureUrl(preview, size);
+  // a cover waits for the frame's width, so the browser never fetches a copy it does not need
+  const isWaitingForWidth = isCover && widestWidth === null;
   return (
-    <div className={cx(BOARD_PICTURE_FRAME_CLASS_NAME, className)}>
-      {url ? (
+    <div ref={frameRef} className={cx(BOARD_PICTURE_FRAME_CLASS_NAME, className)}>
+      {url && !isWaitingForWidth ? (
         <img
           src={`${apiBaseUrl}${url}`}
           alt={preview?.title ?? preview?.boardKey ?? ''}
@@ -83,7 +120,7 @@ export const BoardPicture = ({
           decoding="async"
           className={BOARD_PICTURE_IMAGE_CLASS_NAME}
         />
-      ) : (
+      ) : url ? null : (
         <span className="flex size-full items-center justify-center text-muted-foreground" title={texts.thumbnailMissing}>
           <ImageOff className="size-5 opacity-50" aria-hidden />
         </span>
@@ -271,7 +308,7 @@ const CardShell = ({
   const { isOpen, handlers } = useHoverPreview(hasHoverPreview);
   return (
     <div
-      className={cx('group relative', entry.canvas.isArchived && 'opacity-60 hover:opacity-100', className)}
+      className={cx(TILE_CLASS_NAME, entry.canvas.isArchived && 'opacity-60 hover:opacity-100', className)}
       onPointerEnter={handlers.onPointerEnter}
       onPointerLeave={handlers.onPointerLeave}
       onClick={handlers.onClick}
@@ -293,12 +330,9 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
   const pictureCount = coverMosaicCount(canvas.coverBoardCount, previews.length);
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
-      <Link
-        href={canvasPath}
-        className="flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-shadow hover:shadow-md focus-visible:shadow-md"
-      >
+      <Link href={canvasPath} className={TILE_LINK_CLASS_NAME}>
         <div className="relative">
-          <div className={coverMosaicClassName(pictureCount)}>
+          <div className={coverMosaicClassName(pictureCount)} style={COVER_MOSAIC_STYLE}>
             {previews.length === 0 ? (
               <span className="flex items-center justify-center rounded-xl bg-card text-sm text-muted-foreground">{texts.noBoardsYet}</span>
             ) : (
@@ -318,7 +352,7 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
             <CanvasStatusPill canvas={canvas} />
           </span>
         </div>
-        <div className="flex flex-1 flex-col gap-2 p-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{canvas.label ?? canvas.canvasKey}</span>
             {canvas.code && <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">{canvas.code}</span>}
@@ -372,7 +406,7 @@ export const CanvasSmallTile = ({ entry, query, hasHoverPreview, onTogglePin }: 
   const decisions = canvas.decisionCount ?? 0;
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
-      <Link href={canvasPath} className="flex h-full flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
+      <Link href={canvasPath} className={SMALL_TILE_LINK_CLASS_NAME}>
         <div className={SMALL_TILE_COVER_CLASS_NAME}>
           <BoardPicture preview={cover} size="cover" className={SMALL_TILE_COVER_PICTURE_CLASS_NAME} />
         </div>

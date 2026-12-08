@@ -59,10 +59,22 @@ class DesignStudioFilesService extends Service
     public const int PREVIEW_THUMBNAIL_QUALITY = 78;
 
     /**
-     * @var int Width of the cover copy of a thumbnail (the start page's pictures, sharp at twice their CSS width), in
-     *      pixels; a narrower board keeps its width
+     * @var int Width of the cover copy of a thumbnail (`size=cover`: the start page's pictures on a high-density screen,
+     *      a tile up to 640 CSS pixels wide at twice its width), in pixels; a narrower board keeps its width
      */
-    public const int COVER_THUMBNAIL_WIDTH = 960;
+    public const int COVER_THUMBNAIL_WIDTH = 1280;
+
+    /**
+     * @var int Width of the medium cover copy (`size=coverMedium`: tiles and small tiles whose rendered width times the
+     *      device pixel ratio is at most this), in pixels; a narrower board keeps its width
+     */
+    public const int COVER_MEDIUM_THUMBNAIL_WIDTH = 640;
+
+    /**
+     * @var int[] Widths of cover copies earlier versions stored (0.13.x: 960). Read only when the current copy cannot
+     *      be made (it is made from the full picture on first request), and deleted with the thumbnail
+     */
+    public const array LEGACY_COVER_THUMBNAIL_WIDTHS = [960];
 
     /** @var int Height of the cover copy at most, as a multiple of its width: the top of a long page, cropped */
     public const int COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH = 2;
@@ -614,20 +626,21 @@ class DesignStudioFilesService extends Service
 
     /**
      * Keeps a cover copy of a thumbnail for the start page: the top of the picture, at most
-     * COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH times as high as wide, then at most COVER_THUMBNAIL_WIDTH wide (a
-     * narrower board is not enlarged), WebP (JPEG on white without WebP). A tile crops its pictures from the top, so
-     * the rest of a long page is never shown there and is not sent either. Found by its thumbnail key
+     * COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH times as high as wide, then at most $coverWidth wide (a narrower board
+     * is not enlarged), WebP (JPEG on white without WebP). A tile crops its pictures from the top, so the rest of a
+     * long page is never shown there and is not sent either. Found by its thumbnail key and width
      * (readCoverThumbnail()); no column holds its object key.
      * @param string $thumbnailKey SHA-256 that identifies the thumbnail
      * @param string $png PNG bytes of the full thumbnail
+     * @param int $coverWidth COVER_THUMBNAIL_WIDTH or COVER_MEDIUM_THUMBNAIL_WIDTH
      * @return string|null the cover's bytes, null when no store is configured or the image library (Imagick) is missing
      * @throws InternalErrorException when the store fails
      * @throws ImagickException
      */
-    public function storeCoverThumbnail(string $thumbnailKey, string $png): ?string
+    public function storeCoverThumbnail(string $thumbnailKey, string $png, int $coverWidth = self::COVER_THUMBNAIL_WIDTH): ?string
     {
         $objectStorage = $this->getThumbnailObjectStorage();
-        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey) || !class_exists(Imagick::class)) {
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey) || !class_exists(Imagick::class) || $coverWidth < 1) {
             return null;
         }
         $isWebpAvailable = Imagick::queryFormats('WEBP') !== [];
@@ -637,11 +650,11 @@ class DesignStudioFilesService extends Service
             $imagick->cropImage($imagick->getImageWidth(), $maximumHeight, 0, 0);
             $imagick->setImagePage(0, 0, 0, 0);
         }
-        if ($imagick->getImageWidth() > static::COVER_THUMBNAIL_WIDTH) {
-            $imagick->thumbnailImage(static::COVER_THUMBNAIL_WIDTH, 0);
+        if ($imagick->getImageWidth() > $coverWidth) {
+            $imagick->thumbnailImage($coverWidth, 0);
         }
         $cover = static::encodeReducedCopy($imagick, $isWebpAvailable);
-        $objectKey = $this->getCoverThumbnailObjectKey($thumbnailKey, $isWebpAvailable ? 'webp' : 'jpg');
+        $objectKey = $this->getCoverThumbnailObjectKey($thumbnailKey, $isWebpAvailable ? 'webp' : 'jpg', $coverWidth);
         $objectStorage->putObject($objectKey, $cover, $isWebpAvailable ? 'image/webp' : 'image/jpeg');
         return $cover;
     }
@@ -669,17 +682,36 @@ class DesignStudioFilesService extends Service
 
     /**
      * @param string $thumbnailKey
+     * @param int $coverWidth COVER_THUMBNAIL_WIDTH, COVER_MEDIUM_THUMBNAIL_WIDTH or one of LEGACY_COVER_THUMBNAIL_WIDTHS
      * @return string|null the cover copy's bytes (WebP or JPEG), null when there is none (yet)
      * @throws InternalErrorException when the store fails
      */
-    public function readCoverThumbnail(string $thumbnailKey): ?string
+    public function readCoverThumbnail(string $thumbnailKey, int $coverWidth = self::COVER_THUMBNAIL_WIDTH): ?string
     {
         $objectStorage = $this->getThumbnailObjectStorage();
         if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey)) {
             return null;
         }
         foreach (['webp', 'jpg'] as $extension) {
-            $cover = $objectStorage->getObjectContent($this->getCoverThumbnailObjectKey($thumbnailKey, $extension));
+            $cover = $objectStorage->getObjectContent($this->getCoverThumbnailObjectKey($thumbnailKey, $extension, $coverWidth));
+            if ($cover !== null) {
+                return $cover;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A cover copy an earlier version stored (LEGACY_COVER_THUMBNAIL_WIDTHS): what the start page shows while the
+     * current copy cannot be made.
+     * @param string $thumbnailKey
+     * @return string|null its bytes, null when there is none
+     * @throws InternalErrorException when the store fails
+     */
+    public function readLegacyCoverThumbnail(string $thumbnailKey): ?string
+    {
+        foreach (static::LEGACY_COVER_THUMBNAIL_WIDTHS as $legacyCoverWidth) {
+            $cover = $this->readCoverThumbnail($thumbnailKey, $legacyCoverWidth);
             if ($cover !== null) {
                 return $cover;
             }
@@ -690,11 +722,20 @@ class DesignStudioFilesService extends Service
     /**
      * @param string $thumbnailKey
      * @param string $extension `webp` or `jpg`
-     * @return string `<prefix>/thumbnails/<thumbnailKey>-cover-w960.<extension>`
+     * @param int $coverWidth the copy's width
+     * @return string `<prefix>/thumbnails/<thumbnailKey>-cover-w<coverWidth>.<extension>` (`-cover-w1280`, `-cover-w640`)
      */
-    public function getCoverThumbnailObjectKey(string $thumbnailKey, string $extension): string
+    public function getCoverThumbnailObjectKey(string $thumbnailKey, string $extension, int $coverWidth = self::COVER_THUMBNAIL_WIDTH): string
     {
-        return $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-cover-w' . static::COVER_THUMBNAIL_WIDTH . '.' . $extension;
+        return $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-cover-w' . $coverWidth . '.' . $extension;
+    }
+
+    /**
+     * @return int[] every cover width whose copies a thumbnail may have: the current ones and the legacy ones
+     */
+    public static function getAllCoverThumbnailWidths(): array
+    {
+        return array_values(array_unique([static::COVER_THUMBNAIL_WIDTH, static::COVER_MEDIUM_THUMBNAIL_WIDTH, ...static::LEGACY_COVER_THUMBNAIL_WIDTHS]));
     }
 
     /**
@@ -755,7 +796,7 @@ class DesignStudioFilesService extends Service
     }
 
     /**
-     * Deletes the pictures of one thumbnail: both possible preview and cover copies (WebP, JPEG), the small copy, then the full
+     * Deletes the pictures of one thumbnail: the preview copy and every cover copy, current and legacy (WebP, JPEG), the small copy, then the full
      * picture. A missing object is no error. The stored keys must be exactly this thumbnail's keys, or nothing is
      * deleted: a row never removes another thumbnail's picture or a foreign object of a shared store.
      * @param string $thumbnailKey
@@ -776,11 +817,15 @@ class DesignStudioFilesService extends Service
         ) {
             return false;
         }
+        $coverObjectKeys = [];
+        foreach (static::getAllCoverThumbnailWidths() as $coverWidth) {
+            $coverObjectKeys[] = $this->getCoverThumbnailObjectKey($thumbnailKey, 'webp', $coverWidth);
+            $coverObjectKeys[] = $this->getCoverThumbnailObjectKey($thumbnailKey, 'jpg', $coverWidth);
+        }
         foreach ([
             $this->getPreviewThumbnailObjectKey($thumbnailKey, 'webp'),
             $this->getPreviewThumbnailObjectKey($thumbnailKey, 'jpg'),
-            $this->getCoverThumbnailObjectKey($thumbnailKey, 'webp'),
-            $this->getCoverThumbnailObjectKey($thumbnailKey, 'jpg'),
+            ...$coverObjectKeys,
             $this->getSmallThumbnailObjectKey($thumbnailKey),
             $objectKey,
         ] as $thumbnailObjectKey) {

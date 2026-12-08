@@ -28,6 +28,7 @@ use DDD\Domain\DesignStudio\Entities\Views\DesignStudioCanvasSummary;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioGroupSummaries;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioGroupSummary;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioOverview;
+use DDD\Domain\DesignStudio\Entities\Views\DesignStudioOverviewLayout;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioOverviewSummary;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioProjectSummaries;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioProjectSummary;
@@ -37,6 +38,7 @@ use DDD\Domain\DesignStudio\Entities\Views\DesignStudioSectionSummaries;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioSectionSummary;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioThreadPreview;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioThreadPreviews;
+use DDD\Domain\DesignStudio\Entities\Views\DesignStudioTileLayout;
 use DDD\Infrastructure\Base\DateTime\DateTime;
 use DDD\Infrastructure\Exceptions\BadRequestException;
 use DDD\Infrastructure\Exceptions\InternalErrorException;
@@ -70,6 +72,51 @@ class DesignStudioOverviewService extends Service
     /** @var int Open threads shown per canvas (hover preview) */
     public const int NEWEST_OPEN_THREAD_COUNT = 2;
 
+    /** @var string Config path of the start page's tile layout (`tiles`, `smallTiles`) */
+    public const string OVERVIEW_LAYOUT_CONFIG_PATH = 'DesignStudio.overview';
+
+    /** @var string Key of the tile view in the layout config */
+    public const string LAYOUT_TILES = 'tiles';
+
+    /** @var string Key of the small tile view in the layout config */
+    public const string LAYOUT_SMALL_TILES = 'smallTiles';
+
+    /** @var int Default narrowest tile in CSS pixels (the module's config file carries the same defaults) */
+    public const int DEFAULT_TILE_MINIMUM_WIDTH = 340;
+
+    /** @var int Default most tiles in a row */
+    public const int DEFAULT_TILE_MAXIMUM_COLUMNS = 4;
+
+    /** @var int Default gap between tiles in CSS pixels */
+    public const int DEFAULT_TILE_GAP = 20;
+
+    /** @var string Default aspect ratio of a tile's cover mosaic */
+    public const string DEFAULT_TILE_COVER_ASPECT_RATIO = '16/10';
+
+    /** @var int Default narrowest small tile in CSS pixels */
+    public const int DEFAULT_SMALL_TILE_MINIMUM_WIDTH = 220;
+
+    /** @var int Default most small tiles in a row */
+    public const int DEFAULT_SMALL_TILE_MAXIMUM_COLUMNS = 6;
+
+    /** @var int Default gap between small tiles in CSS pixels */
+    public const int DEFAULT_SMALL_TILE_GAP = 12;
+
+    /** @var int Bounds (inclusive) of `minimumWidth` */
+    public const int TILE_MINIMUM_WIDTH_LOWEST = 120;
+    public const int TILE_MINIMUM_WIDTH_HIGHEST = 1200;
+
+    /** @var int Bounds (inclusive) of `maximumColumns` */
+    public const int TILE_MAXIMUM_COLUMNS_LOWEST = 1;
+    public const int TILE_MAXIMUM_COLUMNS_HIGHEST = 12;
+
+    /** @var int Bounds (inclusive) of `gap` */
+    public const int TILE_GAP_LOWEST = 0;
+    public const int TILE_GAP_HIGHEST = 64;
+
+    /** @var bool[] Config paths of invalid layout settings already reported in this process */
+    protected static array $reportedInvalidLayoutSettingPaths = [];
+
     /**
      * @param Account|null $viewer the account the page is for (its rights, recent visits, preferences, content token);
      *                             null = no per-viewer part
@@ -102,6 +149,7 @@ class DesignStudioOverviewService extends Service
         $designStudioOverview->isRendererEnabled = $designStudioThumbnailsService->isRendererEnabled();
         $designStudioOverview->hasThemes = $designThemeProviderService->findThemes()->count() > 0;
         $designStudioOverview->threadIdleDays = (int)(Config::get('DesignStudio.retention.threadIdleDays') ?? DesignStudioCommentsService::DEFAULT_THREAD_IDLE_DAYS);
+        $designStudioOverview->overviewLayout = $this->getOverviewLayout();
 
         // what the viewer may see, read from the checkout
         $visibleProjectDefinitions = [];
@@ -215,6 +263,158 @@ class DesignStudioOverviewService extends Service
         $designStudioOverview->summary = $designStudioOverviewSummary;
         $designStudioOverview->recentVisits = $this->buildRecentVisitViews($designStudioViewerState, $visibleCanvasDefinitions, $designDirectoryCanvasesByKey, $thumbnailUrls);
         return $designStudioOverview;
+    }
+
+    /**
+     * The start page's tile layout: config `DesignStudio.overview` (`tiles`, `smallTiles`), each key read with
+     * Config::getSetting() (the application's config and stage file, else the module default). A value out of its
+     * bounds (width 120–1200, columns 1–12, gap 0–64, aspect ratio `a/b` of positive numbers) is replaced by its default
+     * and logged once per process as a warning.
+     * @return DesignStudioOverviewLayout
+     */
+    public function getOverviewLayout(): DesignStudioOverviewLayout
+    {
+        $designStudioOverviewLayout = new DesignStudioOverviewLayout();
+        $designStudioOverviewLayout->tiles = $this->buildTileLayout(
+            static::LAYOUT_TILES,
+            static::DEFAULT_TILE_MINIMUM_WIDTH,
+            static::DEFAULT_TILE_MAXIMUM_COLUMNS,
+            static::DEFAULT_TILE_GAP,
+            static::DEFAULT_TILE_COVER_ASPECT_RATIO
+        );
+        $designStudioOverviewLayout->smallTiles = $this->buildTileLayout(
+            static::LAYOUT_SMALL_TILES,
+            static::DEFAULT_SMALL_TILE_MINIMUM_WIDTH,
+            static::DEFAULT_SMALL_TILE_MAXIMUM_COLUMNS,
+            static::DEFAULT_SMALL_TILE_GAP,
+            null
+        );
+        return $designStudioOverviewLayout;
+    }
+
+    /**
+     * @param string $viewKey LAYOUT_TILES or LAYOUT_SMALL_TILES
+     * @param int $defaultMinimumWidth
+     * @param int $defaultMaximumColumns
+     * @param int $defaultGap
+     * @param string|null $defaultCoverAspectRatio null: the view has no cover aspect ratio
+     * @return DesignStudioTileLayout
+     */
+    protected function buildTileLayout(
+        string $viewKey,
+        int $defaultMinimumWidth,
+        int $defaultMaximumColumns,
+        int $defaultGap,
+        ?string $defaultCoverAspectRatio
+    ): DesignStudioTileLayout {
+        $configPath = static::OVERVIEW_LAYOUT_CONFIG_PATH . '.' . $viewKey;
+        $designStudioTileLayout = new DesignStudioTileLayout();
+        $designStudioTileLayout->minimumWidth = $this->readLayoutInteger(
+            $configPath . '.minimumWidth',
+            $defaultMinimumWidth,
+            static::TILE_MINIMUM_WIDTH_LOWEST,
+            static::TILE_MINIMUM_WIDTH_HIGHEST
+        );
+        $designStudioTileLayout->maximumColumns = $this->readLayoutInteger(
+            $configPath . '.maximumColumns',
+            $defaultMaximumColumns,
+            static::TILE_MAXIMUM_COLUMNS_LOWEST,
+            static::TILE_MAXIMUM_COLUMNS_HIGHEST
+        );
+        $designStudioTileLayout->gap = $this->readLayoutInteger($configPath . '.gap', $defaultGap, static::TILE_GAP_LOWEST, static::TILE_GAP_HIGHEST);
+        if ($defaultCoverAspectRatio !== null) {
+            $designStudioTileLayout->coverAspectRatio = $this->readLayoutAspectRatio($configPath . '.coverAspectRatio', $defaultCoverAspectRatio);
+        }
+        return $designStudioTileLayout;
+    }
+
+    /**
+     * @param string $settingPath
+     * @param int $defaultValue
+     * @param int $lowestValue
+     * @param int $highestValue
+     * @return int the setting when it is a whole number within the bounds (an integer or a string of digits), else the default
+     */
+    protected function readLayoutInteger(string $settingPath, int $defaultValue, int $lowestValue, int $highestValue): int
+    {
+        $value = Config::getSetting($settingPath);
+        if ($value === null) {
+            return $defaultValue;
+        }
+        if (is_string($value) && preg_match('/^\s*\d+\s*$/', $value)) {
+            $value = (int)trim($value);
+        }
+        if (is_int($value) && $value >= $lowestValue && $value <= $highestValue) {
+            return $value;
+        }
+        $this->reportInvalidLayoutSetting($settingPath, $value, sprintf('a whole number from %d to %d', $lowestValue, $highestValue), (string)$defaultValue);
+        return $defaultValue;
+    }
+
+    /**
+     * @param string $settingPath
+     * @param string $defaultValue
+     * @return string the setting as `a/b` when both are positive numbers (spaces removed), else the default
+     */
+    protected function readLayoutAspectRatio(string $settingPath, string $defaultValue): string
+    {
+        $value = Config::getSetting($settingPath);
+        if ($value === null) {
+            return $defaultValue;
+        }
+        $normalizedAspectRatio = is_string($value) ? static::normalizeAspectRatio($value) : null;
+        if ($normalizedAspectRatio !== null) {
+            return $normalizedAspectRatio;
+        }
+        $this->reportInvalidLayoutSetting($settingPath, $value, '`width/height` of two positive numbers', $defaultValue);
+        return $defaultValue;
+    }
+
+    /**
+     * @param string $aspectRatio `16/10`, `16 / 9`, `1.91/1`
+     * @return string|null `16/10`; null when it is not two positive numbers separated by `/`
+     */
+    public static function normalizeAspectRatio(string $aspectRatio): ?string
+    {
+        if (!preg_match('#^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$#', $aspectRatio, $matches)) {
+            return null;
+        }
+        if ((float)$matches[1] <= 0 || (float)$matches[2] <= 0) {
+            return null;
+        }
+        return $matches[1] . '/' . $matches[2];
+    }
+
+    /**
+     * Logs an invalid layout setting once per process (warning); the page uses the default.
+     * @param string $settingPath
+     * @param mixed $value
+     * @param string $expectedValue
+     * @param string $defaultValue
+     * @return void
+     */
+    protected function reportInvalidLayoutSetting(string $settingPath, mixed $value, string $expectedValue, string $defaultValue): void
+    {
+        if (isset(static::$reportedInvalidLayoutSettingPaths[$settingPath])) {
+            return;
+        }
+        static::$reportedInvalidLayoutSettingPaths[$settingPath] = true;
+        DDDService::instance()->getLogger()->warning(sprintf(
+            'Design studio setting %s is %s, expected %s: the default %s is used',
+            $settingPath,
+            is_scalar($value) ? var_export($value, true) : get_debug_type($value),
+            $expectedValue,
+            $defaultValue
+        ));
+    }
+
+    /**
+     * Forgets which invalid layout settings were reported (tests; a long-running process that reloads its config).
+     * @return void
+     */
+    public static function resetReportedInvalidLayoutSettings(): void
+    {
+        static::$reportedInvalidLayoutSettingPaths = [];
     }
 
     /**
@@ -396,6 +596,7 @@ class DesignStudioOverviewService extends Service
                 $thumbnailUrls[$pictureKey] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_SMALL;
                 $thumbnailUrls[$pictureKey . '#preview'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_PREVIEW;
                 $thumbnailUrls[$pictureKey . '#cover'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER;
+                $thumbnailUrls[$pictureKey . '#coverMedium'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER_MEDIUM;
                 continue;
             }
             [$projectKey, $canvasKey, $boardKey] = explode('/', $pictureKey, 3);
@@ -584,6 +785,7 @@ class DesignStudioOverviewService extends Service
             $designStudioBoardPreview->thumbnailSmallUrl = $thumbnailUrls[$pictureKey] ?? null;
             $designStudioBoardPreview->thumbnailPreviewUrl = $thumbnailUrls[$pictureKey . '#preview'] ?? null;
             $designStudioBoardPreview->thumbnailCoverUrl = $thumbnailUrls[$pictureKey . '#cover'] ?? null;
+            $designStudioBoardPreview->thumbnailCoverMediumUrl = $thumbnailUrls[$pictureKey . '#coverMedium'] ?? null;
             $designStudioCanvasSummary->previewBoards->add($designStudioBoardPreview);
         }
         $designStudioCanvasSummary->sections = new DesignStudioSectionSummaries();

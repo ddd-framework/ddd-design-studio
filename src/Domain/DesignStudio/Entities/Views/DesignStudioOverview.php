@@ -45,4 +45,10 @@ class DesignStudioOverview extends ValueObject
      *      not exist yet
      */
     public bool $hasBoardVersionHistory = false;
+
+    /**
+     * @var DesignStudioOverviewLayout|null The tile layout of the start page (config `DesignStudio.overview`, validated);
+     *      the frontend uses its own copy of the defaults when it is missing
+     */
+    public ?DesignStudioOverviewLayout $overviewLayout = null;
 }

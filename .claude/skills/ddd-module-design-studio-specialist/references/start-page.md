@@ -35,21 +35,52 @@ A board's author: `<meta name="design-author" content="Jane Doe">` in the file, 
 
 ## Tiles and covers
 
-Tiles: `repeat(auto-fill, minmax(240px, 1fr))` with 20 px gaps (four per row in a 1120 px wide page, one on a phone);
-a cover mosaic 172 px high (150 px on a phone) with the status pill on it, three pictures (one large on the left over
-two stacked ones) when the canvas has three covers, else one. Small tiles: `repeat(auto-fill, minmax(168px, 1fr))`
-with 12 px gaps (six per row in 1120 px, two on a phone); a cover strip 104 px high (92 px on a phone) with the first
-cover, the name on one line with the code, one line of description, boards · open threads · decisions and the status
-as a dot. Every frame has a fixed height and definite rows, clipped; each picture is laid out absolutely and cropped
-from the top, so a tall board (a long page, a phone screen) never stretches the tile or its row. Tiles, small tiles and the hover
-preview load `DesignStudioBoardPreview::$thumbnailCoverUrl` (`size=cover`, `DesignStudioThumbnail::SIZE_COVER`): the
-top of the picture, at most `DesignStudioFilesService::COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH` (2) times as high as
-wide, at most `DesignStudioFilesService::COVER_THUMBNAIL_WIDTH` (960) wide, WebP / JPEG
-(`DesignStudioFilesService::storeCoverThumbnail()`, `DesignStudioFilesService::readCoverThumbnail()`, object key
-`DesignStudioFilesService::getCoverThumbnailObjectKey()`: `<prefix>/thumbnails/<thumbnailKey>-cover-w960.webp`). It is stored with
-every new thumbnail and made on first request for older ones (the full picture is delivered until then); the
-thumbnail key does not change. A board narrower than the cover is not enlarged: a phone board rendered at 390 px stays
-390 px wide, the most a 1x render holds.
+The tile layout is configurable (`config/app/DesignStudio/overview.php`, `DesignStudio.overview`; settings read key by
+key with `Config::getSetting()`, so an application or stage file names only what it changes):
+
+| Key | Bounds | Default |
+|---|---|---|
+| `tiles.minimumWidth` / `tiles.maximumColumns` / `tiles.gap` | 120–1200 / 1–12 / 0–64 | `340` / `4` / `20` |
+| `tiles.coverAspectRatio` | `a/b`, positive numbers | `'16/10'` |
+| `smallTiles.minimumWidth` / `smallTiles.maximumColumns` / `smallTiles.gap` | as above | `220` / `6` / `12` |
+
+An invalid value is its default and is logged once per process as a warning
+(`DesignStudioOverviewService::reportInvalidLayoutSetting()`); the page never breaks. `GET /overview` answers the
+effective values as `DesignStudioOverview::$overviewLayout` (`DesignStudioOverviewLayout::$tiles`,
+`DesignStudioOverviewLayout::$smallTiles`, each a `DesignStudioTileLayout`: `DesignStudioTileLayout::$minimumWidth`,
+`DesignStudioTileLayout::$maximumColumns`, `DesignStudioTileLayout::$gap`, `DesignStudioTileLayout::$coverAspectRatio`;
+built by `DesignStudioOverviewService::getOverviewLayout()`). The frontend sets them as custom properties on the grid
+containers (`--design-studio-tile-min`, `--design-studio-tile-max-columns`, `--design-studio-tile-gap`,
+`--design-studio-cover-aspect`; `--design-studio-small-tile-min`, `--design-studio-small-tile-max-columns`,
+`--design-studio-small-tile-gap`) and draws `repeat(auto-fill, minmax(min(max(min, (100% - (columns - 1) * gap) /
+columns), 100%), 1fr))`: as many columns as fit at the minimum width, at most the maximum, one on a phone. Without
+`overviewLayout` (an older backend, a cached answer) it uses the same defaults.
+
+With the defaults (256 px navigation, 32 px padding): 1440 px window → 3 tiles of 360 px, cover mosaic 224 px high;
+1880 → 4 of 375; 2560 → 4 of 545, mosaic 339 px; a 390 px phone → 1 column. Small tiles: 4 / 6 / 6 per row, one on the
+phone; the small tile's cover strip keeps its fixed height (104 px, 92 px on a phone).
+
+Every frame has definite rows (`minmax(0, 1fr)`), clipped, cells with `min-height: 0`; each picture is laid out
+absolutely and cropped from the top left, so a tall board never stretches the tile. The grid has `align-items: start`
+and no tile link has `h-full`, so a row never stretches its tiles. The screen's root has `min-width: 0; max-width:
+100%; overflow-x: clip` and its rows `min-width: 0`: nothing pushes the page sideways. The summary row has its own class
+(`design-studio-overview-metrics`), apart from the grids (`design-studio-tile-grid`, `design-studio-small-tile-grid`).
+
+Covers: tiles, small tiles and the hover preview choose the copy by the picture's rendered width times the device pixel
+ratio — `DesignStudioBoardPreview::$thumbnailCoverMediumUrl` (`size=coverMedium`,
+`DesignStudioThumbnail::SIZE_COVER_MEDIUM`, at most `DesignStudioFilesService::COVER_MEDIUM_THUMBNAIL_WIDTH`, 640 px)
+when it fits, else `DesignStudioBoardPreview::$thumbnailCoverUrl` (`size=cover`, `DesignStudioThumbnail::SIZE_COVER`,
+at most `DesignStudioFilesService::COVER_THUMBNAIL_WIDTH`, 1280 px); never the 120 px small copy (list rows and recent
+places keep it). Both are the top of the picture, at most `DesignStudioFilesService::COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH`
+(2) times as high as wide, WebP / JPEG (`DesignStudioFilesService::storeCoverThumbnail()` and
+`DesignStudioFilesService::readCoverThumbnail()` with a width, object key `DesignStudioFilesService::getCoverThumbnailObjectKey()`:
+`<prefix>/thumbnails/<thumbnailKey>-cover-w1280.webp`, `…-cover-w640.webp`). They are stored with every new thumbnail
+and made on first request for older ones; the 0.13.x copy (`-cover-w960`,
+`DesignStudioFilesService::LEGACY_COVER_THUMBNAIL_WIDTHS`, `DesignStudioFilesService::readLegacyCoverThumbnail()`)
+answers while a new one cannot be made, and is deleted with the thumbnail
+(`DesignStudioFilesService::getAllCoverThumbnailWidths()`); the thumbnail key does not change. A cover is cut from the
+full picture, rendered at the board's width and a device pixel ratio of 1 (desktop board 1440 px, phone 390 px): a
+phone board's cover stays 390 px wide.
 
 ## Texts
 
@@ -143,6 +174,22 @@ Answer of `GET /overview` (`DesignStudioOverview`):
   `DesignStudioCanvasSummary::$previewBoards` (`DesignStudioBoardPreviews`), `DesignStudioCanvasSummary::$sections`
   (`DesignStudioSectionSummaries`), `DesignStudioCanvasSummary::$newestOpenThreads` (`DesignStudioThreadPreviews`),
   `DesignStudioCanvasSummary::$boardIndex` (`DesignStudioBoardIndexEntries`), `DesignStudioCanvasSummary::$warnings`.
+
+Tile layout (`DesignStudioOverviewService`):
+
+- `DesignStudioOverviewService::getOverviewLayout()` reads `DesignStudioOverviewService::OVERVIEW_LAYOUT_CONFIG_PATH`
+  (`DesignStudio.overview`) with the views `DesignStudioOverviewService::LAYOUT_TILES` and
+  `DesignStudioOverviewService::LAYOUT_SMALL_TILES`.
+- Defaults (the module's config file carries the same): `DesignStudioOverviewService::DEFAULT_TILE_MINIMUM_WIDTH`,
+  `DesignStudioOverviewService::DEFAULT_TILE_MAXIMUM_COLUMNS`, `DesignStudioOverviewService::DEFAULT_TILE_GAP`,
+  `DesignStudioOverviewService::DEFAULT_TILE_COVER_ASPECT_RATIO`, `DesignStudioOverviewService::DEFAULT_SMALL_TILE_MINIMUM_WIDTH`,
+  `DesignStudioOverviewService::DEFAULT_SMALL_TILE_MAXIMUM_COLUMNS`, `DesignStudioOverviewService::DEFAULT_SMALL_TILE_GAP`.
+- Bounds: `DesignStudioOverviewService::TILE_MINIMUM_WIDTH_LOWEST` / `DesignStudioOverviewService::TILE_MINIMUM_WIDTH_HIGHEST`,
+  `DesignStudioOverviewService::TILE_MAXIMUM_COLUMNS_LOWEST` / `DesignStudioOverviewService::TILE_MAXIMUM_COLUMNS_HIGHEST`,
+  `DesignStudioOverviewService::TILE_GAP_LOWEST` / `DesignStudioOverviewService::TILE_GAP_HIGHEST`;
+  `DesignStudioOverviewService::normalizeAspectRatio()` (`' 16 / 9 '` → `16/9`, null for anything else).
+- `DesignStudioOverviewService::resetReportedInvalidLayoutSettings()` forgets which invalid settings were warned about
+  (tests, a process that reloads its config).
 
 Services and routes:
 

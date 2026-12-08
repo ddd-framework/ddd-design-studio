@@ -293,6 +293,24 @@ class DesignStudioOverviewServiceTest extends DesignSystemTestCase
         );
         $this->assertSame('2026-12-01 10:00:00', (string)$summary->oldestOpenThreadAt, 'the hidden canvas does not count');
         $this->assertTrue($designStudioOverview->hasBoardVersionHistory);
+        // the tile layout rides along (module defaults here), as a value object in the answer
+        $this->assertSame(
+            [340, 4, 20, '16/10', 220, 6, 12, null],
+            [
+                $designStudioOverview->overviewLayout->tiles->minimumWidth,
+                $designStudioOverview->overviewLayout->tiles->maximumColumns,
+                $designStudioOverview->overviewLayout->tiles->gap,
+                $designStudioOverview->overviewLayout->tiles->coverAspectRatio,
+                $designStudioOverview->overviewLayout->smallTiles->minimumWidth,
+                $designStudioOverview->overviewLayout->smallTiles->maximumColumns,
+                $designStudioOverview->overviewLayout->smallTiles->gap,
+                $designStudioOverview->overviewLayout->smallTiles->coverAspectRatio,
+            ]
+        );
+        $serializedOverview = json_decode($designStudioOverview->toJSON(), true);
+        $this->assertSame(340, $serializedOverview['overviewLayout']['tiles']['minimumWidth']);
+        $this->assertSame('16/10', $serializedOverview['overviewLayout']['tiles']['coverAspectRatio']);
+        $this->assertSame(6, $serializedOverview['overviewLayout']['smallTiles']['maximumColumns']);
         $this->assertSame(DesignStudioViewerPreferences::VIEW_LIST, $designStudioOverview->viewerPreferences->overviewView);
         // recent visits: only canvases the viewer may see and boards still in the checkout
         $this->assertSame(

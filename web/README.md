@@ -286,22 +286,43 @@ The start page keeps `q` (search), `status` (`DRAFT`, `IN_REVIEW`, `APPROVED`, `
   matter, every word must match; boards that match are linked under their canvas); `/` focuses it, Enter on a full
   board code opens that board;
 - filters (status, comments, and type when a project has a generated group), the order, and the view: **tiles**
-  (`repeat(auto-fill, minmax(240px, 1fr))`, 20 px gaps: four per row in a 1120 px wide page; a 172 px cover mosaic
-  (150 px on a phone) with the status on it: three pictures, one large on the left over two stacked ones, when the
-  canvas has three covers, else one; name and code, two lines of description, figures, last change and its author),
-  **small tiles** (`repeat(auto-fill, minmax(168px, 1fr))`, 12 px gaps: five, six and seven per row in a 960, 1120
-  and 1280 px wide page, two on a phone; a 104 px cover strip (92 px on a phone) with the first cover, the name cut
-  to one line with the code, one line of description, boards · open threads · decisions and the status as a dot),
-  **list** (one row per canvas);
-- covers keep their frame: pictures are cropped from the top and clipped, so a tall board (a long page, a phone
-  screen) never stretches its tile. Tiles, small tiles and the hover preview load the cover copy (`thumbnailCoverUrl`:
-  the top of the board, up to 960 px wide, sharp at twice the picture's width); without it the preview, then the
-  small picture;
+  (a cover mosaic with the status on it: three pictures, one large on the left over two stacked ones, when the canvas
+  has three covers, else one; name and code, two lines of description, figures, last change and its author),
+  **small tiles** (a 104 px cover strip, 92 px on a phone, with the first cover, the name cut to one line with the
+  code, one line of description, boards · open threads · decisions and the status as a dot), **list** (one row per
+  canvas);
+- the tile grids follow `overviewLayout` of `GET /overview` (config `DesignStudio.overview`, see below); without it
+  (a backend before 0.14.0, a cached answer) the same defaults: tiles at least 340 px wide, at most 4 per row, 20 px
+  gaps, a 16/10 cover mosaic; small tiles at least 220 px, at most 6 per row, 12 px gaps; one column on a phone;
+- covers keep their frame: pictures are cropped from the top left and clipped, rows are as tall as their content
+  (`items-start`, no `h-full` on a tile), so a tall board (a long page, a phone screen) never stretches its tile or
+  its neighbours. A tile's picture is chosen by its rendered width times the device pixel ratio: `thumbnailCoverMediumUrl`
+  (640 px) when that fits, else `thumbnailCoverUrl` (1280 px); without them the preview (640 px), never the 120 px
+  small picture (list rows and recent places keep it);
+- the screen never pushes the page sideways (`min-width: 0; max-width: 100%; overflow-x: clip` on its root,
+  `min-width: 0` on its rows), at any width;
 - canvases by project and group (folding a group is a preference), pinned canvases first, archived ones dimmed and last;
 - a hover preview after 400 ms resting on a canvas (larger pictures, sections, the two newest open threads), not on
   touch screens;
 - skeletons while loading, an error with Retry, an empty state for no projects and for a search without results;
 - below 1024 px the filters move into a sheet (`Dialog`) and there is no hover preview.
+
+**Tile layout (CSS custom properties).** The screen sets these on its grid containers from `overviewLayout` and draws
+the grid from them (`grid-template-columns: repeat(auto-fill, minmax(min(max(var(--…-min), (100% - (var(--…-max-columns)
+- 1) * var(--…-gap)) / var(--…-max-columns)), 100%), 1fr))`, `gap: var(--…-gap)`): as many columns as fit at the
+minimum width, never more than the maximum, never wider than the container.
+
+| Property | Grid | Value |
+|---|---|---|
+| `--design-studio-tile-min`, `--design-studio-tile-max-columns`, `--design-studio-tile-gap` | tiles (`design-studio-tile-grid`) | `tiles.minimumWidth` px, `tiles.maximumColumns`, `tiles.gap` px |
+| `--design-studio-cover-aspect` | tiles: the cover mosaic's `aspect-ratio` | `tiles.coverAspectRatio` (`16 / 10`) |
+| `--design-studio-small-tile-min`, `--design-studio-small-tile-max-columns`, `--design-studio-small-tile-gap` | small tiles (`design-studio-small-tile-grid`) | `smallTiles.minimumWidth` px, `smallTiles.maximumColumns`, `smallTiles.gap` px |
+
+They are inline styles: change the values in the backend config (per application, per stage), not in CSS. The marker
+classes `design-studio-overview` (root), `design-studio-tile-grid`, `design-studio-small-tile-grid` and
+`design-studio-overview-metrics` (the summary row) are distinct, so a host rule aimed at one never hits another. The
+layout helpers are in `src/overview/coverFrame.ts` (`resolveOverviewLayout()`, `tileGridStyle()`,
+`smallTileGridStyle()`, `gridTileWidth()`, `chooseCoverPictureSize()`).
 
 View, order, folded groups and pins are saved per viewer (`PATCH /viewerPreferences`) and also follow the URL (a URL
 `view` wins). No new UI slots are needed: the start page uses `StatusBadge`, `QuickFilterPills`, `Combobox`,

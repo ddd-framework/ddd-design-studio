@@ -12,7 +12,15 @@ import type {
 } from '../api/types';
 import { boardCodeUrlValue, CODE_PARAM, codeBelongsToCanvas } from '../canvas/boardCode';
 import { CanvasListRow, CanvasSmallTile, CanvasTile, type CanvasCardProps } from '../overview/CanvasCards';
-import { SMALL_TILE_GRID_CLASS_NAME, TILE_GRID_CLASS_NAME } from '../overview/coverFrame';
+import {
+  OVERVIEW_ROOT_CLASS_NAME,
+  OVERVIEW_ROOT_STYLE,
+  resolveOverviewLayout,
+  SMALL_TILE_GRID_CLASS_NAME,
+  smallTileGridStyle,
+  TILE_GRID_CLASS_NAME,
+  tileGridStyle,
+} from '../overview/coverFrame';
 import { OverviewMetrics, OverviewSkeleton, RecentVisitsStrip, ViewSwitch } from '../overview/OverviewParts';
 import {
   buildCanvasEntries,
@@ -117,6 +125,8 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
   const overview = data?.designStudioOverview;
   const projects = useMemo(() => overview?.projects?.elements ?? [], [overview]);
   const expiringThreadCount = overview?.expiringThreadCount ?? 0;
+  // the backend's tile layout, else the same defaults (a backend before 0.14.0, a cached answer)
+  const overviewLayout = useMemo(() => resolveOverviewLayout(overview?.overviewLayout), [overview?.overviewLayout]);
 
   const isPhone = useMediaQuery(`(max-width: ${PHONE_LAYOUT_MAXIMUM_WIDTH}px)`);
   const hasFinePointer = useMediaQuery('(hover: hover) and (pointer: fine)');
@@ -282,7 +292,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
     }
     if (view === 'SMALL_TILES') {
       return (
-        <div className={SMALL_TILE_GRID_CLASS_NAME}>
+        <div className={SMALL_TILE_GRID_CLASS_NAME} style={smallTileGridStyle(overviewLayout.smallTiles)}>
           {sectionEntries.map(entry => {
             const { key, ...props } = cardProps(entry);
             return <CanvasSmallTile key={key} {...props} />;
@@ -291,7 +301,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
       );
     }
     return (
-      <div className={TILE_GRID_CLASS_NAME}>
+      <div className={TILE_GRID_CLASS_NAME} style={tileGridStyle(overviewLayout.tiles)}>
         {sectionEntries.map(entry => {
           const { key, ...props } = cardProps(entry);
           return <CanvasTile key={key} {...props} />;
@@ -301,7 +311,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
   };
 
   return (
-    <>
+    <div className={OVERVIEW_ROOT_CLASS_NAME} style={OVERVIEW_ROOT_STYLE}>
       <PageHeader
         title={pageTitle}
         description={pageDescription}
@@ -322,7 +332,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
             }
           />
         )}
-        {isLoading && <OverviewSkeleton />}
+        {isLoading && <OverviewSkeleton overviewLayout={overviewLayout} />}
         {overview?.summary && (
           <OverviewMetrics summary={overview.summary} hasBoardVersionHistory={overview.hasBoardVersionHistory ?? false} />
         )}
@@ -333,8 +343,8 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
           />
         )}
         {overview && projects.length > 0 && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 space-y-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <form ref={searchWrapperRef} onSubmit={submitSearch} className="min-w-0 flex-1 basis-64">
                 <SearchField
                   value={urlState.values.q}
@@ -360,7 +370,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
               />
               <ViewSwitch value={view} onChange={setView} />
             </div>
-            {!isPhone && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{filterPills}</div>}
+            {!isPhone && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">{filterPills}</div>}
             {pendingCode && !pendingCode.href && (
               <StatusCallout tone="destructive" title={texts.boardCodeNotFound(pendingCode.code)} />
             )}
@@ -391,7 +401,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
           />
         )}
         {pinnedEntries.length > 0 && (
-          <section className="space-y-3">
+          <section className="min-w-0 space-y-3">
             <h2 className="text-sm font-semibold">{texts.pinnedCanvases}</h2>
             {renderEntries(pinnedEntries)}
           </section>
@@ -406,7 +416,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
               ? texts.ungroupedCanvases
               : null;
           return (
-            <section key={section.sectionKey} className="space-y-3">
+            <section key={section.sectionKey} className="min-w-0 space-y-3">
               {isFirstOfProject && projects.length > 1 && (
                 <div>
                   <Link href={paths.project(projectKey)} className="text-title-card font-semibold hover:underline">
@@ -421,7 +431,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
                   onClick={() => toggleGroup(section.sectionKey)}
                   aria-expanded={!isCollapsed}
                   title={texts.toggleGroup(isCollapsed)}
-                  className="flex w-full items-baseline gap-2 text-left"
+                  className="flex w-full min-w-0 items-baseline gap-2 text-left"
                 >
                   {isCollapsed ? (
                     <ChevronRight className="size-4 self-center" aria-hidden />
@@ -459,6 +469,6 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
           </DialogContent>
         </Dialog>
       )}
-    </>
+    </div>
   );
 };

@@ -400,7 +400,7 @@ class DesignStudioThumbnailsService extends EntitiesService
     }
 
     /**
-     * Stores the small, the preview and the cover copy of a stored thumbnail, each on its own. A copy that fails is made on its
+     * Stores the small, the preview and both cover copies (1280 and 640 px) of a stored thumbnail, each on its own. A copy that fails is made on its
      * first read (getThumbnailContent()); until then the full picture is delivered in its place.
      * @param DesignStudioThumbnail $designStudioThumbnail
      * @param string $png PNG bytes of the full picture
@@ -425,10 +425,15 @@ class DesignStudioThumbnailsService extends EntitiesService
         } catch (Throwable $throwable) {
             $this->logSmallerCopyFailure($thumbnailKey, DesignStudioThumbnail::SIZE_PREVIEW, $throwable);
         }
-        try {
-            $designStudioFilesService->storeCoverThumbnail($thumbnailKey, $png);
-        } catch (Throwable $throwable) {
-            $this->logSmallerCopyFailure($thumbnailKey, DesignStudioThumbnail::SIZE_COVER, $throwable);
+        foreach ([
+            DesignStudioThumbnail::SIZE_COVER => DesignStudioFilesService::COVER_THUMBNAIL_WIDTH,
+            DesignStudioThumbnail::SIZE_COVER_MEDIUM => DesignStudioFilesService::COVER_MEDIUM_THUMBNAIL_WIDTH,
+        ] as $coverSize => $coverWidth) {
+            try {
+                $designStudioFilesService->storeCoverThumbnail($thumbnailKey, $png, $coverWidth);
+            } catch (Throwable $throwable) {
+                $this->logSmallerCopyFailure($thumbnailKey, $coverSize, $throwable);
+            }
         }
     }
 
@@ -460,9 +465,9 @@ class DesignStudioThumbnailsService extends EntitiesService
 
     /**
      * @param string $thumbnailKey
-     * @param string $size DesignStudioThumbnail::SIZE_*; SIZE_PREVIEW or SIZE_COVER of a thumbnail stored before that
-     *                     copy existed is made from the full picture now (and kept); until then, and when it cannot be
-     *                     made, the full picture is answered
+     * @param string $size DesignStudioThumbnail::SIZE_*; SIZE_PREVIEW, SIZE_COVER or SIZE_COVER_MEDIUM of a thumbnail
+     *                     stored before that copy existed is made from the full picture now (and kept); when it cannot
+     *                     be made, a cover answers the copy an earlier version stored (960 px), else the full picture
      * @return string|null image bytes (PNG; the preview and the cover WebP or JPEG), null when there is no such thumbnail
      * @throws BadRequestException
      * @throws InternalErrorException
@@ -477,21 +482,37 @@ class DesignStudioThumbnailsService extends EntitiesService
         }
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
-        if ($size === DesignStudioThumbnail::SIZE_PREVIEW || $size === DesignStudioThumbnail::SIZE_COVER) {
-            $isCover = $size === DesignStudioThumbnail::SIZE_COVER;
-            $copy = $isCover ? $designStudioFilesService->readCoverThumbnail($thumbnailKey) : $designStudioFilesService->readPreviewThumbnail($thumbnailKey);
-            if ($copy !== null) {
-                return $copy;
+        if ($size === DesignStudioThumbnail::SIZE_COVER || $size === DesignStudioThumbnail::SIZE_COVER_MEDIUM) {
+            $coverWidth = $size === DesignStudioThumbnail::SIZE_COVER
+                ? DesignStudioFilesService::COVER_THUMBNAIL_WIDTH
+                : DesignStudioFilesService::COVER_MEDIUM_THUMBNAIL_WIDTH;
+            $cover = $designStudioFilesService->readCoverThumbnail($thumbnailKey, $coverWidth);
+            if ($cover !== null) {
+                return $cover;
+            }
+            $png = $designStudioFilesService->readThumbnail((string)$designStudioThumbnail->objectKey);
+            if ($png === null) {
+                return $designStudioFilesService->readLegacyCoverThumbnail($thumbnailKey);
+            }
+            try {
+                $cover = $designStudioFilesService->storeCoverThumbnail($thumbnailKey, $png, $coverWidth);
+            } catch (Throwable) {
+                // an image the library cannot read, a store that fails: an earlier cover copy, else the full picture
+                $cover = null;
+            }
+            return $cover ?? $designStudioFilesService->readLegacyCoverThumbnail($thumbnailKey) ?? $png;
+        }
+        if ($size === DesignStudioThumbnail::SIZE_PREVIEW) {
+            $preview = $designStudioFilesService->readPreviewThumbnail($thumbnailKey);
+            if ($preview !== null) {
+                return $preview;
             }
             $png = $designStudioFilesService->readThumbnail((string)$designStudioThumbnail->objectKey);
             if ($png === null) {
                 return null;
             }
             try {
-                $copy = $isCover
-                    ? $designStudioFilesService->storeCoverThumbnail($thumbnailKey, $png)
-                    : $designStudioFilesService->storePreviewThumbnail($thumbnailKey, $png);
-                return $copy ?? $png;
+                return $designStudioFilesService->storePreviewThumbnail($thumbnailKey, $png) ?? $png;
             } catch (Throwable) {
                 // an image the library cannot read, a store that fails: the full picture still shows
                 return $png;

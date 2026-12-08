@@ -7,7 +7,14 @@ import { createElement, type ComponentType, type ReactNode } from 'react';
 import type { DesignStudioOverview, DesignStudioOverviewView } from '../api/types.ts';
 import { DEFAULT_DESIGN_STUDIO_TEXTS } from '../provider/texts.ts';
 import type { DesignStudioEnvironment, DesignStudioTexts } from '../provider/types.ts';
-import { BOARD_PICTURE_IMAGE_CLASS_NAME, coverMosaicClassName } from './coverFrame.ts';
+import {
+  BOARD_PICTURE_IMAGE_CLASS_NAME,
+  coverMosaicClassName,
+  OVERVIEW_METRICS_CLASS_NAME,
+  OVERVIEW_ROOT_CLASS_NAME,
+  SMALL_TILE_GRID_CLASS_NAME,
+  TILE_GRID_CLASS_NAME,
+} from './coverFrame.ts';
 
 register('../../test/render/tsx-hooks.mjs', import.meta.url);
 
@@ -235,10 +242,84 @@ describe('start page texts', () => {
   });
 });
 
+/** The style attributes of the elements with exactly this class attribute. */
+const stylesOfClass = (html: string, className: string): string[] =>
+  [...html.matchAll(new RegExp(`class="${className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" style="([^"]*)"`, 'g'))].map(match => match[1]);
+
+/** One project with a group of `count` canvases. */
+const overviewWithCanvases = (count: number, overviewLayout?: DesignStudioOverview['overviewLayout']): DesignStudioOverview => ({
+  ...OVERVIEW,
+  viewerPreferences: {},
+  overviewLayout,
+  projects: {
+    elements: [
+      {
+        projectKey: 'app',
+        label: data('project app'),
+        groups: { elements: [{ groupKey: 'flows', label: data('group') }] },
+        canvases: { elements: Array.from({ length: count }, (_, index) => canvas(String(index + 1))) },
+      },
+    ],
+  } as DesignStudioOverview['projects'],
+});
+
 describe('cover frame', () => {
-  it('renders the 16:9 mosaic with a definite clipped row and pictures out of the flow', () => {
+  it('renders the mosaic with its aspect ratio, a definite clipped row and the small pictures out of the flow', () => {
     const html = render(environment(OVERVIEW, 'TILES'), createElement(DesignStudioOverviewScreen));
-    assert.ok(html.includes(`class="${coverMosaicClassName(1)}"`));
-    assert.ok(html.includes(`class="${BOARD_PICTURE_IMAGE_CLASS_NAME}"`));
+    assert.ok(html.includes(`class="${coverMosaicClassName(1)}" style="aspect-ratio:var(--design-studio-cover-aspect)"`));
+    // a tile's cover waits until its frame is measured (no copy fetched that it does not need), never the small copy
+    assert.ok(!html.includes(`class="${BOARD_PICTURE_IMAGE_CLASS_NAME}"`));
+    // a list row shows the small copy at once
+    const list = render(environment(OVERVIEW, 'LIST'), createElement(DesignStudioOverviewScreen));
+    assert.ok(list.includes(`src="/a.webp"`) && list.includes(`class="${BOARD_PICTURE_IMAGE_CLASS_NAME}"`));
+  });
+});
+
+describe('start page layout', () => {
+  for (const count of [2, 4]) {
+    it(`draws the tile grid of a group of ${count} canvases from the layout's custom properties`, () => {
+      const html = render(environment(overviewWithCanvases(count), 'TILES'), createElement(DesignStudioOverviewScreen));
+      const [style] = stylesOfClass(html, TILE_GRID_CLASS_NAME);
+      assert.ok(style, html);
+      for (const declaration of [
+        '--design-studio-tile-min:340px',
+        '--design-studio-tile-max-columns:4',
+        '--design-studio-tile-gap:20px',
+        '--design-studio-cover-aspect:16 / 10',
+        'grid-template-columns:repeat(auto-fill, minmax(min(max(var(--design-studio-tile-min), (100% - (var(--design-studio-tile-max-columns) - 1) * var(--design-studio-tile-gap)) / var(--design-studio-tile-max-columns)), 100%), 1fr))',
+        'gap:var(--design-studio-tile-gap)',
+      ]) {
+        assert.ok(style.includes(declaration), declaration);
+      }
+      assert.equal(html.match(/aspect-ratio:var\(--design-studio-cover-aspect\)/g)?.length, count);
+      assert.ok(!/class="[^"]*\bh-full\b[^"]*"/.test(html), 'no tile is stretched to its row');
+    });
+  }
+
+  it('takes the layout from the answer', () => {
+    const html = render(
+      environment(overviewWithCanvases(2, { tiles: { minimumWidth: 420, maximumColumns: 3, gap: 24, coverAspectRatio: '4/3' }, smallTiles: { minimumWidth: 260 } }), 'TILES'),
+      createElement(DesignStudioOverviewScreen)
+    );
+    const [style] = stylesOfClass(html, TILE_GRID_CLASS_NAME);
+    for (const declaration of ['--design-studio-tile-min:420px', '--design-studio-tile-max-columns:3', '--design-studio-tile-gap:24px', '--design-studio-cover-aspect:4 / 3']) {
+      assert.ok(style.includes(declaration), declaration);
+    }
+    const small = render(
+      environment(overviewWithCanvases(4, { smallTiles: { minimumWidth: 260, maximumColumns: 5, gap: 10 } }), 'SMALL_TILES'),
+      createElement(DesignStudioOverviewScreen)
+    );
+    const [smallStyle] = stylesOfClass(small, SMALL_TILE_GRID_CLASS_NAME);
+    for (const declaration of ['--design-studio-small-tile-min:260px', '--design-studio-small-tile-max-columns:5', '--design-studio-small-tile-gap:10px', 'gap:var(--design-studio-small-tile-gap)']) {
+      assert.ok(smallStyle.includes(declaration), declaration);
+    }
+  });
+
+  it('guards the root against sideways overflow and keeps the key figures apart from the small tiles', () => {
+    const html = render(environment(overviewWithCanvases(4), 'SMALL_TILES'), createElement(DesignStudioOverviewScreen));
+    assert.ok(html.startsWith(`<div class="${OVERVIEW_ROOT_CLASS_NAME}" style="min-width:0;max-width:100%;overflow-x:clip">`));
+    assert.ok(html.includes(`class="${OVERVIEW_METRICS_CLASS_NAME}"`));
+    assert.equal(stylesOfClass(html, SMALL_TILE_GRID_CLASS_NAME).length, 1);
+    assert.ok(!html.includes(`class="${OVERVIEW_METRICS_CLASS_NAME}" style`));
   });
 });

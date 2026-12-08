@@ -10,7 +10,13 @@ import type {
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { BoardPicture, canvasHref, minutesAgo } from './CanvasCards';
-import { TILE_GRID_CLASS_NAME } from './coverFrame';
+import {
+  OVERVIEW_METRICS_CLASS_NAME,
+  type ResolvedOverviewLayout,
+  resolveOverviewLayout,
+  TILE_GRID_CLASS_NAME,
+  tileGridStyle,
+} from './coverFrame';
 import { OVERVIEW_VIEWS } from './overviewModel';
 
 const MetricTile = ({ label, value, detail }: { label: string; value: number; detail?: string }) => (
@@ -32,7 +38,7 @@ export const OverviewMetrics = ({
   const texts = useDesignStudioTexts();
   const oldest = summary.oldestOpenThreadAt ? texts.timeAgo(minutesAgo(summary.oldestOpenThreadAt)) : null;
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div className={OVERVIEW_METRICS_CLASS_NAME}>
       <MetricTile
         label={texts.metricCanvases}
         value={summary.canvasCount ?? 0}
@@ -62,18 +68,18 @@ export const OverviewMetrics = ({
   );
 };
 
-/** Skeletons of the summary row and a few tiles, while the page loads. */
-export const OverviewSkeleton = () => {
+/** Skeletons of the summary row and a few tiles, while the page loads (the layout's defaults until the answer is there). */
+export const OverviewSkeleton = ({ overviewLayout = resolveOverviewLayout(null) }: { overviewLayout?: ResolvedOverviewLayout }) => {
   const { components } = useDesignStudio();
   const { Skeleton } = components;
   return (
-    <div className="space-y-6" aria-busy="true">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div className="min-w-0 space-y-6" aria-busy="true">
+      <div className={OVERVIEW_METRICS_CLASS_NAME}>
         {[0, 1, 2, 3, 4].map(index => (
           <Skeleton key={index} className="h-20 rounded-2xl" />
         ))}
       </div>
-      <div className={TILE_GRID_CLASS_NAME}>
+      <div className={TILE_GRID_CLASS_NAME} style={tileGridStyle(overviewLayout.tiles)}>
         {[0, 1, 2, 3, 4, 5].map(index => (
           <Skeleton key={index} className="h-64 rounded-2xl" />
         ))}
@@ -95,8 +101,8 @@ export const RecentVisitsStrip = ({
   const { Link } = router;
   if (visits.length === 0) return null;
   return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+    <section className="min-w-0 space-y-2">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{texts.continueWhereYouLeftOff}</h2>
         {onClear && (
           <button

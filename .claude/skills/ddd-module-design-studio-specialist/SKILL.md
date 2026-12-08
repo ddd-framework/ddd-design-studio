@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access policy per project and canvas, themes, board codes, the start page (groups, canvas status, covers, last change, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG or HTML, composing or showing app components, sharing styles, or debugging thumbnails piling up, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed or a 504/404 on board content."
+description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access policy per project and canvas, themes, board codes, the start page (groups, canvas status, covers, tile layout, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG or HTML, composing or showing app components, sharing styles, or debugging thumbnails piling up, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed or a 504/404 on board content."
 metadata:
   author: mgamadeus
   version: "0.13.3"
@@ -121,8 +121,10 @@ example: `web/README.md` of the module repository (the README of the npm package
 flag, description, covers, figures, last change with its author, newest open threads, the board index for the search),
 a summary row, its recent visits and its view preference. The keys `description`, `groups`, `group`, `status`,
 `archived`, `coverBoards` in `projects.php`, `description` / `coverBoards` / board `author` in `canvas.json` and the
-meta `design-author` in a board fill it; all optional, an old config keeps working. Rules, degrade behaviour and the
-frontend: [references/start-page.md](references/start-page.md).
+meta `design-author` in a board fill it; all optional, an old config keeps working. The tile layout (minimum width,
+most columns, gap, cover aspect ratio of tiles and small tiles) is `config/app/DesignStudio/overview.php`, read key by
+key (an application or stage file names only what it changes) and answered as `overviewLayout`. Rules, degrade
+behaviour and the frontend: [references/start-page.md](references/start-page.md).
 
 ## Configure projects and canvases
 
@@ -453,7 +455,9 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Start page forgets the view, pins and recent visits | `DesignStudioViewerStates` does not exist yet (`isStored` false on `GET /viewerPreferences`); the page keeps the view in the URL until then |
 | `Design studio config: … group …` / `status` / `description` / `coverBoards` | An unknown `group`, a group without `label`, a status other than draft / in_review / approved / built, a description over 160 characters or with a line break, `coverBoards` not 1–3 names |
 | A canvas shows the wrong derived status | Derivation uses the module's default board status keys (IN_REVIEW, CHOSEN, REJECTED); with other `DesignStudio.statuses` keys set `status` per canvas |
-| A setting of the module default disappeared | The application file for that config does not name the key; config files are not merged |
+| A setting of the module default disappeared | The application file for that config does not name the key; config files are not merged (except `overview.php`, read key by key) |
+| Start page tiles too small or too large, too many per row | `DesignStudio.overview` (`tiles.minimumWidth`, `tiles.maximumColumns`, `tiles.gap`, `tiles.coverAspectRatio`, the same for `smallTiles`); a value out of its bounds is its default, with one warning `Design studio setting DesignStudio.overview.… is …` per process |
+| Tile covers blurry | The thumbnail is older than 0.14.0 and its full picture cannot be read (the 960 px copy answers), or the board is narrower than the tile (a 390 px phone board is never sharper than 390 px) |
 
 ## Checklist (new installation)
 

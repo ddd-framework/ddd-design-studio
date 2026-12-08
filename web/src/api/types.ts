@@ -358,8 +358,10 @@ export interface DesignStudioBoardPreview {
   thumbnailSmallUrl?: string | null;
   /** Preview-size thumbnail URL; null until it is rendered */
   thumbnailPreviewUrl?: string | null;
-  /** Cover-size thumbnail URL (the top of the board, up to 960 px wide); null until it is rendered or from a backend before 0.13.1 */
+  /** Cover-size thumbnail URL (the top of the board, up to 1280 px wide; 960 px before 0.14.0); null until it is rendered or from a backend before 0.13.1 */
   thumbnailCoverUrl?: string | null;
+  /** Medium cover thumbnail URL (the top of the board, up to 640 px wide); null until it is rendered or from a backend before 0.14.0 */
+  thumbnailCoverMediumUrl?: string | null;
   objectType?: string | null;
 }
 
@@ -536,6 +538,26 @@ export interface DesignStudioViewerPreferences {
   objectType?: string | null;
 }
 
+/** The layout of one tile view of the start page (config `DesignStudio.overview.tiles` / `.smallTiles`). */
+export interface DesignStudioTileLayout {
+  /** Narrowest tile in CSS pixels (120–1200) */
+  minimumWidth?: number;
+  /** Most tiles in a row (1–12) */
+  maximumColumns?: number;
+  /** Gap between tiles in CSS pixels (0–64) */
+  gap?: number;
+  /** Aspect ratio of the cover as `width/height` (`16/10`); null for small tiles (a fixed cover strip) */
+  coverAspectRatio?: string | null;
+  objectType?: string | null;
+}
+
+/** The tile layout of the start page (config `DesignStudio.overview`, validated by the backend). */
+export interface DesignStudioOverviewLayout {
+  tiles?: DesignStudioTileLayout | null;
+  smallTiles?: DesignStudioTileLayout | null;
+  objectType?: string | null;
+}
+
 /** Every project with its canvases, and the studio's configuration. */
 export interface DesignStudioOverview {
   projects?: DesignStudioProjectSummaries;
@@ -557,6 +579,8 @@ export interface DesignStudioOverview {
   viewerPreferences?: DesignStudioViewerPreferences | null;
   /** The board version history answers (last board changes, weekly changes) */
   hasBoardVersionHistory?: boolean;
+  /** The tile layout; missing from a backend before 0.14.0 (the frontend then uses the same defaults) */
+  overviewLayout?: DesignStudioOverviewLayout | null;
   objectType?: string | null;
 }
 

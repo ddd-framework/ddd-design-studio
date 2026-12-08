@@ -27,8 +27,14 @@ class DesignStudioBoardPreview extends ValueObject
     public ?string $thumbnailPreviewUrl = null;
 
     /**
-     * @var string|null Cover-size thumbnail (the top of the board, sharp in a tile on a high-density screen) in the
-     *      canvas' reference theme; null until it is rendered
+     * @var string|null Cover-size thumbnail (the top of the board, up to 1280 px wide: a tile whose rendered width times
+     *      the device pixel ratio is above 640) in the canvas' reference theme; null until it is rendered
      */
     public ?string $thumbnailCoverUrl = null;
+
+    /**
+     * @var string|null Medium cover thumbnail (the top of the board, up to 640 px wide: a tile whose rendered width
+     *      times the device pixel ratio is at most 640) in the canvas' reference theme; null until it is rendered
+     */
+    public ?string $thumbnailCoverMediumUrl = null;
 }
