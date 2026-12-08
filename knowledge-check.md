@@ -14,7 +14,7 @@ A minor: a new public content route and a new field of the renderer's job contra
   references/thumbnails-and-exports.md "Export a board as PNG".
 - **Added (Composer): content route `/pictures/{projectKey}/{canvasKey}/{boardKey}`** (access as the thumbnail route,
   404 for every refusal, a stale `contentHash` included; `attachment` with a safe file name; 502 / 400 on renderer
-  failures; quota type `designStudio.boardPicture`, keyed by IP). — README.md "`DesignStudioContentControllerTrait`"
+  failures; a 1x answer of a renderer before 1.4.0 served as 1x with `X-Design-Studio-Picture-Scale: 1`; quota type `designStudio.boardPicture`, keyed by IP). — README.md "`DesignStudioContentControllerTrait`"
   (row) and "Exporting a board as PNG" › Route; SKILL.md; references/thumbnails-and-exports.md.
 - **Added (Composer): the picture is kept** (`<prefix>/pictures/<pictureKey>.png`, thumbnail key + scale, the
   thumbnail at scale 1, not kept when the file changed while read, deleted by `prune-thumbnails --delete` with the
@@ -83,6 +83,21 @@ Added by the knowledge pass:
   `DesignStudioFilesService::deleteThumbnailObjects()` deletes the pictures of both scales with the thumbnail. — README.md
   "Exporting a board as PNG" › Kept and "Pruning thumbnails" › Deleting; references/thumbnails-and-exports.md;
   test `DesignStudioCoverThumbnailsTest::testTheExportedPicturesAreDeletedWithTheThumbnailOfTheirKey()`.
+- The download degrades on a renderer before 1.4.0 (commit `fix: the PNG download degrades to 1x on a renderer before
+  1.4.0`, asked for by the owner rule that new things work before their infrastructure exists): parameter
+  `isLowerScaleAccepted` of `DesignStudioBoardExportsService::exportBoardAsPng()` (the route passes true, the command
+  false), `DesignBoardPictureExport::$isBelowRequestedScale`, `DesignStudioBoardExportsService::PICTURE_SCALE_HEADER`
+  (`X-Design-Studio-Picture-Scale`, the actual scale of every answer), the protected seam
+  `noteRendererWithoutScale()` (one info note per process). The 1x picture is kept under the scale-1 key only, never
+  upscaled; the file name has no `-2x`. — CHANGELOG (route, renderer, host steps), README.md "Exporting a board as
+  PNG" › Scale and › Route, SKILL.md (exports paragraph, troubleshooting row), references/thumbnails-and-exports.md,
+  renderer/README.md, web/README.md › Download PNG. Tests:
+  `DesignStudioBoardPngExportTest::testA1xAnswerToScale2IsServedAs1xWhenTheCallerAcceptsALowerScale()` (scale 1, not
+  enlarged, stored under the scale-1 key, nothing under the scale-2 key),
+  `DesignStudioCanvasVisibilityTest::testPictureRouteServesThe1xPictureOfARendererWithoutScale()` (200, header `1`,
+  file name without `-2x`; the scale-2 answer carries header `2`),
+  `DesignStudioConsoleCommandsTest::testExportAsPngStaysStrictOnARendererWithoutScale()` (the command passes false and
+  fails with the message, no file written).
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
@@ -123,11 +138,14 @@ Checked:
 - **Quota.** `#[Quota]` limits nothing until configured; README now carries a complete `config/app/Common/Quota.php`
   keyed `BY_IP`, says why `BY_ACCOUNT` does not work here (fail-open without an account, confirmed in Core's
   `QuotaKeyResolver` / `QuotaGuard`) and what an unconfigured route allows.
+- **Degrading.** As first built, the route refused a 1x answer with a 400, so "Download PNG" broke on a host that
+  updated before rolling out renderer 1.4.0 (0.15.0 saved the thumbnail). Fixed in a separate `fix:` commit (see
+  "Changelog entries"); the command stays strict.
 - **Clean-up.** `prune-thumbnails` left `pictures/*.png` behind; fixed in a separate `fix:` commit with a test (see
   "Changelog entries").
 - **Public repository.** No host names, local paths or internal names in the diff.
 
-Runs of the knowledge pass: `vendor/bin/phpunit` 352 tests OK; `web/`: typecheck OK, 190 tests pass, build and package
+Runs of the knowledge pass: `vendor/bin/phpunit` 355 tests OK; `web/`: typecheck OK, 190 tests pass, build and package
 check OK; renderer `node --test test/*.test.js` 44 pass, 5 skipped (`browser.test.js` needs a local Playwright and
 Chromium, not present here; the build session ran it); `ddd-knowledge-check release --since v0.15.0 --dir .`: coverage
 and consistency without findings, only the version (composer.json still 0.15.0 until the release bump).
@@ -136,15 +154,19 @@ and consistency without findings, only the version (composer.json still 0.15.0 u
 
 - Version fields to bump at release: composer.json `version`, web/package.json `version`, SKILL.md `metadata.version`
   (all `0.15.0`) to `0.16.0`. renderer/package.json is already `1.4.0`.
-- Host (Devops): roll out the renderer image `ddd-design-board-renderer:0.16.0` before or with the backend. Until then
-  `--scale=1` works, `--scale=2` and the studio's "Download PNG" (`pngUrl`, scale 2) answer 400 with
-  `RENDERER_WITHOUT_SCALE_REASON`. An own renderer copy takes over `jobs.js`, `renderer.js`, `app.js` of 1.4.0.
+- Host (Devops): roll out the renderer image `ddd-design-board-renderer:0.16.0`. "Download PNG" works with any
+  renderer: 1x before 1.4.0 (header `X-Design-Studio-Picture-Scale: 1`, one info note per process), 2x (sharp) from
+  1.4.0 on. On the command line `--scale=1` works with any renderer, `--scale=2` (the default) is refused with
+  `RENDERER_WITHOUT_SCALE_REASON` until then. An own renderer copy takes over `jobs.js`, `renderer.js`, `app.js` of 1.4.0.
 - Host: a `designStudio.boardPicture` quota keyed by IP (README snippet); without it one valid content token can make
   the renderer render every look × frame × scale of every board its account may view once each (cached afterwards
   when a store is configured; without a store every request renders).
 - Host: the new text key `menuDownloadPngFullSize` for a host that translates the texts. Older backends: the web
   package falls back to the thumbnail when `pngUrl` is missing (tested); a frontend before 0.16.0 keeps downloading
   the thumbnail.
+- Until renderer 1.4.0 is out, every download of a board asks the renderer again (the 1x picture is kept under the
+  scale-1 key, the route looks under the scale-2 key first, as it must to pick up 2x once the renderer can). Bounded by
+  the quota.
 - No single flight: parallel first requests for the same picture each render until one is stored (bounded by the
   quota and the renderer's own queue).
 - The prune reaches a picture only through a thumbnail row of the same key; a picture of a look or frame that never

@@ -356,7 +356,7 @@ Thumbnails are off by default (`DesignStudio.renderer.enabled`). Switching them 
 handler and transport, consumers (one picture per message; pictures at once = consumer processes), then
 `app:design-studio:thumbnails <project> <canvas> [--theme=…] --render`. `app:design-studio:export` writes a board as
 SVG (renderer job `vector`), with `--format=png --scale=1|2` as PNG through the picture job only (no SVG, no diff;
-scale 2 needs renderer 1.4.0, a 1x answer is refused, never upscaled), or with `--format=html` as one self-contained
+scale 2 needs renderer 1.4.0: the command refuses a 1x answer, the download serves it as 1x; never upscaled), or with `--format=html` as one self-contained
 file (no renderer). The content route `/pictures/{projectKey}/{canvasKey}/{boardKey}` (`pngUrl` of the board view)
 serves the same PNG as download, kept in the thumbnail store by version, look, frame and scale. Boards with a code
 component need renderer contract 2. Steps, request statuses, retries, thumbnail keys and the export options:
@@ -463,7 +463,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Thumbnails of boards with a code component fail "renderer too old for boards with a runtime" | The renderer does not report contract 2 on `/healthz`: deploy the module's renderer image of this version (or update an own copy, `renderer/README.md`) |
 | A component's image or font is missing | It is referenced as `assets/…` (refused in components) or not as `../images/…` / `../fonts/…`, or the file is missing or outside the allow-list |
 | `app:design-studio:export` fails with `unknown job "vector"` / status 404 | The renderer is older than 1.2.0, or the endpoint does not end in `/thumbnails` (the export replaces that segment by `/vector`) |
-| `export --format=png` (or "Download PNG") fails with "the renderer renders at scale 1 only: scale 2 needs design-board-renderer 1.4.0" | The renderer ignores the job's `scale` field (before 1.4.0) and answered 1x; the studio refuses rather than upscale. Roll out the module's renderer image of this version (an own copy: take over `jobs.js`, `renderer.js`, `app.js` of 1.4.0), or use `--scale=1` |
+| `export --format=png` fails with "the renderer renders at scale 1 only: scale 2 needs design-board-renderer 1.4.0", or "Download PNG" saves a blurry picture (`X-Design-Studio-Picture-Scale: 1`) | The renderer ignores the job's `scale` field (before 1.4.0) and answered 1x; the command refuses, the download serves the 1x picture, neither upscales. Roll out the module's renderer image of this version (an own copy: take over `jobs.js`, `renderer.js`, `app.js` of 1.4.0), or use `--scale=1` |
 | "Download PNG" answers 502 / takes a minute | The first download renders (at most `DesignStudio.renderer.timeoutSeconds`); 502 names the renderer's failure (busy, unreachable, the board failed). The picture is then kept in the thumbnail store (`<prefix>/pictures/`): without a configured store every download renders |
 | Thumbnail store keeps growing; `prune-thumbnails` reports only "age unknown" | The thumbnail store has the narrow contract (no head request, so no age): run `--graceDays=0` when no other checkout renders into the same database. A stop with `no <folder>/canvas.json in this checkout`: run it where every configured canvas is deployed |
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |

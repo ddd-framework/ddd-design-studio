@@ -17,8 +17,11 @@ public route and a new renderer job field; everything additive).**
   routes, every failure a 404: the content token, the canvas visible to its account, the board version on a canvas the
   account may view (`isBoardContentVisibleTo()`); a `contentHash` that is no longer the checkout's answers 404. Answers
   `image/png` as `attachment` with a file name of letters, digits, `-` and `_` only, `nosniff`, `default-src 'none';
-  sandbox`, `private, no-cache`. A renderer failure answers 502 with the reason; a renderer that cannot render at the
-  scale 400. The route carries `#[Quota('designStudio.boardPicture')]`
+  sandbox`, `private, no-cache`, and `X-Design-Studio-Picture-Scale` with the picture's actual scale
+  (`DesignStudioBoardExportsService::PICTURE_SCALE_HEADER`). A renderer failure answers 502 with the reason. A renderer before 1.4.0 answers 1x to scale 2:
+  the route serves that 1x picture (never upscaled, no `-2x` in the file name, header `1`;
+  `exportBoardAsPng(…, isLowerScaleAccepted: true)`, `DesignBoardPictureExport::$isBelowRequestedScale`), keeps it under
+  the scale-1 key only and writes one info note per process. The route carries `#[Quota('designStudio.boardPicture')]`
   (`DesignStudioBoardExportsService::PICTURE_QUOTA_TYPE`): it limits nothing until the application lists the type in
   `Common.Quota` `types`. It lies below `contentBasePath`, so the firewall rule of the content routes covers it.
 - **Added (Composer): the picture is kept.** `DesignStudioBoardExportsService::exportBoardAsPng()` keeps the whole
@@ -37,16 +40,17 @@ public route and a new renderer job field; everything additive).**
   scale factor of the browser context, so the PNG has twice the pixels in each direction while the layout stays the
   same; each image answers its `scale`. The studio sends the field only above 1, so thumbnails keep their request and
   their pictures (`rendererVersion` stays `design-board-renderer-1.3.1`). A renderer before 1.4.0 ignores the field and
-  answers 1x: the studio reads the PNG header and refuses (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`:
-  "scale 2 needs design-board-renderer 1.4.0 …; ask for scale 1"). A picture is never upscaled.
+  answers 1x: the studio reads the PNG header; the command refuses an explicit `--scale=2`
+  (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`: "scale 2 needs design-board-renderer 1.4.0 …; ask
+  for scale 1"), the download route serves the 1x picture. A picture is never upscaled.
 - **Changed (npm): "Download PNG" offers the full-size picture.** The board menu and the header's download list use
   `pngUrl` when the backend sends it (menu label `menuDownloadPngFullSize`, default `Download PNG`; header `PNG`), else
   the thumbnail as before (`Download PNG (thumbnail)`). With `pngUrl` the entry is offered before a thumbnail exists.
   New type field `DesignStudioBoardView.pngUrl`, new text key `menuDownloadPngFullSize`.
 - **Host steps.** None required to update. For 2x pictures roll out the renderer image of this release (renderer
-  1.4.0, `ghcr.io/ddd-framework/ddd-design-board-renderer:0.16.0`), best before or with the backend: until then
-  `--scale=1` works, while `--scale=2` and "Download PNG" of the studio (`pngUrl`, scale 2) answer the refusal above
-  (400). An application
+  1.4.0, `ghcr.io/ddd-framework/ddd-design-board-renderer:0.16.0`). "Download PNG" works with any renderer: before
+  1.4.0 it saves the board at 1x, with 1.4.0 at 2x (sharp). On the command line `--scale=1` works with any renderer,
+  `--scale=2` (the default) is refused until then. An application
   with its own renderer copy takes over `jobs.js`, `renderer.js` and `app.js` of 1.4.0 (`renderer/README.md`). To limit
   renders, add a `designStudio.boardPicture` type keyed by IP to `config/app/Common/Quota.php` (README "Exporting a
   board as PNG" › Route has the snippet; the route is public at the firewall: `BY_ACCOUNT` finds no account there and

@@ -607,7 +607,7 @@ stays unchanged.
   changes them.
 - **Download PNG** saves the board's `pngUrl` when the backend sends it (0.16.0: the full-size picture rendered at
   scale 2 in the shown look, offered also before a thumbnail exists; the first download renders it, up to the
-  renderer's timeout); without `pngUrl` (an older backend) the thumbnail, as before, greyed out until there is one. The
+  renderer's timeout; a renderer before 1.4.0 gives the same picture at 1x, never an error); without `pngUrl` (an older backend) the thumbnail, as before, greyed out until there is one. The
   header's download list shows `PNG` or `PNG (thumbnail)` the same way.
 - **Copy link** of a board copies its code link (`?code=`), for a board without a code the focus-view link
   (`?board=`), with the shown look. **Open in new tab** opens the focus-view link. **Copy canvas reference** copies a

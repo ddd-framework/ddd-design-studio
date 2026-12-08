@@ -1279,9 +1279,12 @@ configured endpoint), nothing else: no SVG, no comparison.
 
 - **Scale.** `--scale` / `scale` is the browser's device scale factor: `2` (default) gives twice the pixels in each
   direction with the same layout (a 390 px phone board becomes 780 px wide), `1` the board's own pixels. Scale 2 needs
-  renderer 1.4.0 (`scale` field of the job). An older renderer answers 1x; the studio reads the PNG header and refuses
-  (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`) instead of upscaling. `--scale=1` works with every
-  renderer.
+  renderer 1.4.0 (`scale` field of the job). An older renderer answers 1x; the studio reads the PNG header and never
+  upscales. The command refuses (`DesignStudioBoardExportsService::RENDERER_WITHOUT_SCALE_REASON`); the route serves
+  the 1x picture (`exportBoardAsPng(…, isLowerScaleAccepted: true)`, `DesignBoardPictureExport::$isBelowRequestedScale`),
+  keeps it under the scale-1 key only (never the scale-2 key, so the 2x picture is rendered once the renderer can) and
+  writes one info note per process. "Download PNG" therefore works with every renderer and is sharp from 1.4.0 on.
+  `--scale=1` works with every renderer.
 - **Kept.** The whole picture is stored in the thumbnail store as `<prefix>/pictures/<pictureKey>.png`
   (`DesignStudioBoardExportsService::computeBoardPictureKey()`: the board's thumbnail key — board version, what it pulls
   in, theme, device frame, scripts, `rendererVersion` — with the scale) and read from there the next time; at scale 1
@@ -1296,8 +1299,9 @@ configured endpoint), nothing else: no SVG, no comparison.
   `isBoardContentVisibleTo()`), every failure a 404; a `contentHash` that is no longer the checkout's version answers
   404 (the picture is always the checkout's). The answer is `image/png`, `Content-Disposition: attachment` with the
   file name of the command's default (letters, digits, `-`, `_`), `nosniff`, `Content-Security-Policy: default-src
-  'none'; sandbox`, `private, no-cache`. A render takes at most `DesignStudio.renderer.timeoutSeconds` (default 60);
-  a renderer failure answers 502 with the reason, a renderer without the scale 400. The route is marked
+  'none'; sandbox`, `private, no-cache`, and `X-Design-Studio-Picture-Scale` (`DesignStudioBoardExportsService::PICTURE_SCALE_HEADER`) with the
+  picture's actual scale (`1` from a renderer before 1.4.0; the file name then has no `-2x`). A render takes at most
+  `DesignStudio.renderer.timeoutSeconds` (default 60); a renderer failure answers 502 with the reason. The route is marked
   `#[Quota('designStudio.boardPicture')]` (`PICTURE_QUOTA_TYPE`): without an entry in the application's
   `config/app/Common/Quota.php` it limits nothing, and one valid content token can then make the renderer render
   every look × device frame × scale of every board its account may view (each once while a store keeps them). With an
