@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 **Start page: tiles the host configures, one shared default, sharp covers at large resolutions (minor: 0.14.0).**
 
