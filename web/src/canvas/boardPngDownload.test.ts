@@ -11,7 +11,7 @@ describe('findBoardPngDownload', () => {
     });
   });
 
-  it('falls back to the thumbnail of a backend without the picture route (before 0.15.1)', () => {
+  it('falls back to the thumbnail of a backend without the picture route (before 0.16.0)', () => {
     assert.deepEqual(findBoardPngDownload({ thumbnailUrl: '/content/thumbnails/k?token=t' }), { path: '/content/thumbnails/k?token=t', isFullSize: false });
     assert.deepEqual(findBoardPngDownload({ pngUrl: null, thumbnailUrl: '/content/thumbnails/k?token=t' }), { path: '/content/thumbnails/k?token=t', isFullSize: false });
   });

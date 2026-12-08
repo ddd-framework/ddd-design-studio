@@ -73,7 +73,7 @@ class DesignStudioBoardView extends ValueObject
     /**
      * @var string|null URL of the board as full-size PNG download in the requested look, rendered at scale 2 (a
      *      responsive board: its first device frame, `&device=<key>` for another); null without a renderer. Its
-     *      presence tells a client that the backend offers the download (since 0.15.1); a backend before sends none
+     *      presence tells a client that the backend offers the download (since 0.16.0); a backend before sends none
      */
     public ?string $pngUrl = null;
 

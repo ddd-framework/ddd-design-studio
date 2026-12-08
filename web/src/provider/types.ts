@@ -535,9 +535,9 @@ export interface DesignStudioTexts {
   menuCopyCanvasReference: string;
   /** Start page menu: copies the canvas code (`APP ONB`). */
   menuCopyCanvasCode: string;
-  /** Board menu: saves the board's thumbnail (a backend without the full-size picture, before 0.15.1). */
+  /** Board menu: saves the board's thumbnail (a backend without the full-size picture, before 0.16.0). */
   menuDownloadPng: string;
-  /** Board menu: saves the board as full-size PNG (rendered at scale 2; backend 0.15.1). */
+  /** Board menu: saves the board as full-size PNG (rendered at scale 2; backend 0.16.0). */
   menuDownloadPngFullSize: string;
   /** Board menu: saves the board's HTML file. */
   menuDownloadHtml: string;
@@ -563,7 +563,7 @@ export interface DesignStudioTexts {
   menuReasonNoBoardCodes: string;
   /** Why "Copy canvas code" is greyed out: the canvas has no code. */
   menuReasonNoCanvasCode: string;
-  /** Why "Download PNG" is greyed out: no renderer, or (a backend before 0.15.1) the board has no thumbnail in this look yet. */
+  /** Why "Download PNG" is greyed out: no renderer, or (a backend before 0.16.0) the board has no thumbnail in this look yet. */
   menuReasonNoThumbnail: string;
   /** Why the status choices are greyed out (the access policy or the application's write guard). */
   menuReasonMayNotSetStatus: string;

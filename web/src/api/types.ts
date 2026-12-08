@@ -151,7 +151,7 @@ export interface DesignStudioBoardView {
   thumbnailUrl?: string | null;
   /**
    * URL of the board as full-size PNG download in the requested look (rendered at scale 2; a responsive board: its
-   * first device frame), null without a renderer; never sent by a backend before 0.15.1
+   * first device frame), null without a renderer; never sent by a backend before 0.16.0
    */
   pngUrl?: string | null;
   /** URL of the reduced thumbnail for far zoom levels, null when there is none (yet) */

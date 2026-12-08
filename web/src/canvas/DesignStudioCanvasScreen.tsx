@@ -1115,7 +1115,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
             copyReference: () => copyBoardReferences([nodeId]),
             copyCode: () => copyBoardCodes([nodeId]),
             downloadPng: () => {
-              // the full-size picture (backend 0.15.1, rendered on the first download), else the thumbnail
+              // the full-size picture (backend 0.16.0, rendered on the first download), else the thumbnail
               const url = designContentUrl(apiBaseUrl, findBoardPngDownload(board)?.path);
               if (url) downloadFile(url, `${fileBase}.png`);
             },

@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-**Board pictures as full-size PNG: `export --format=png --scale=1|2` and a download route (proposed as patch 0.15.1;
-see "Patch or minor" below).**
+**Board pictures as full-size PNG: `export --format=png --scale=1|2` and a download route (minor: 0.16.0, a new
+public route and a new renderer job field; everything additive).**
 
 - **Added (Composer): `app:design-studio:export --format=png`** with `--scale=1|2` (default 2). Renders the board
   through the renderer's picture job (`thumbnails`) only: no SVG step, no comparison, no diff. `--region`, `--device`,
@@ -26,7 +26,10 @@ see "Patch or minor" below).**
   thumbnail key — version, what it pulls in, look, frame, scripts, renderer version — with the scale) and reads it the
   next time: a second download renders nothing. At scale 1 the board's thumbnail is used when there is one. A board
   file that changed while it was read is rendered, not kept. Without a store every download renders. The objects are
-  outside `prune-thumbnails` (like the snapshots); they are named by content, so a stale picture is never served.
+  named by content, so a stale picture is never served; `prune-thumbnails --delete` deletes them with the thumbnail of
+  the same key (`DesignStudioFilesService::deleteThumbnailObjects()`, both scales,
+  `DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey()`). A picture of a look or frame that never
+  had a thumbnail row (e.g. a theme exported only on the command line) is not reached by the prune.
 - **Added (Composer): `pngUrl` in the board view** (`DesignStudioBoardView::$pngUrl`): the download at scale 2 in the
   canvas view's look, set whenever the renderer is enabled (a responsive board: its first frame; `&device=<key>` for
   another). Its presence tells a client that the backend offers the download.
@@ -40,16 +43,16 @@ see "Patch or minor" below).**
   `pngUrl` when the backend sends it (menu label `menuDownloadPngFullSize`, default `Download PNG`; header `PNG`), else
   the thumbnail as before (`Download PNG (thumbnail)`). With `pngUrl` the entry is offered before a thumbnail exists.
   New type field `DesignStudioBoardView.pngUrl`, new text key `menuDownloadPngFullSize`.
-- **Host steps.** None required. For 2x pictures roll out the renderer image of this release (renderer 1.4.0,
-  `ghcr.io/ddd-framework/ddd-design-board-renderer:<package version>`);
-  until then `--scale=1` works and `--scale=2` / the download (default 2) answer the refusal above. An application
+- **Host steps.** None required to update. For 2x pictures roll out the renderer image of this release (renderer
+  1.4.0, `ghcr.io/ddd-framework/ddd-design-board-renderer:0.16.0`), best before or with the backend: until then
+  `--scale=1` works, while `--scale=2` and "Download PNG" of the studio (`pngUrl`, scale 2) answer the refusal above
+  (400). An application
   with its own renderer copy takes over `jobs.js`, `renderer.js` and `app.js` of 1.4.0 (`renderer/README.md`). To limit
-  renders, add a `designStudio.boardPicture` type keyed by IP to `config/app/Common/Quota.php` (the route is public at
-  the firewall: `BY_ACCOUNT` finds no account there and lets every request through). A host that
-  translates the texts adds `menuDownloadPngFullSize`.
-- **Patch or minor.** Everything is additive (a new route below the existing content prefix, a new optional field, a
-  new command value, a new renderer field ignored by older renderers), nothing changes without the new options. The
-  new public route and the renderer contract field are what make it read like a minor.
+  renders, add a `designStudio.boardPicture` type keyed by IP to `config/app/Common/Quota.php` (README "Exporting a
+  board as PNG" › Route has the snippet; the route is public at the firewall: `BY_ACCOUNT` finds no account there and
+  lets every request through). Without it one valid content token can make the renderer render every look × frame ×
+  scale of every board it may view once each (repeats come from the store). A host that translates the texts adds
+  `menuDownloadPngFullSize`.
 
 ## 0.15.0
 

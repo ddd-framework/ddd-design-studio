@@ -1,7 +1,7 @@
 /**
- * What "Download PNG" of a board saves: the full-size picture the backend renders (`pngUrl`, since backend 0.15.1, at
+ * What "Download PNG" of a board saves: the full-size picture the backend renders (`pngUrl`, since backend 0.16.0, at
  * scale 2), else the thumbnail an older backend offers (`thumbnailUrl`, 1x). The field's presence is the capability:
- * a backend before 0.15.1 never sends `pngUrl`. Pure (tested in boardPngDownload.test.ts).
+ * a backend before 0.16.0 never sends `pngUrl`. Pure (tested in boardPngDownload.test.ts).
  */
 
 import type { DesignStudioBoardView } from '../api/types.ts';

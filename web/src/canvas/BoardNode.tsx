@@ -130,7 +130,7 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
   // named unambiguously and opened by its code
   const boardCode = board.code ?? boardCodeOf(board.boardKey ?? '');
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
-  // the full-size picture of a backend that renders it (0.15.1), else the thumbnail
+  // the full-size picture of a backend that renders it (0.16.0), else the thumbnail
   const pngDownload = findBoardPngDownload(board);
   const pressPointRef = useRef<{ x: number; y: number } | null>(null);
   // the board itself (below the header): a right click there pins "Comment here" to that spot

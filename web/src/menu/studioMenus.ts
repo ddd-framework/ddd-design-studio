@@ -34,9 +34,9 @@ export const boardMenuHead = (title: string, code: string | null | undefined): s
 export interface BoardMenuInput {
   title: string;
   code: string | null;
-  /** The board has a thumbnail in the shown look (the PNG download of a backend before 0.15.1). */
+  /** The board has a thumbnail in the shown look (the PNG download of a backend before 0.16.0). */
   hasThumbnail: boolean;
-  /** The backend renders the board as full-size PNG for the download (`pngUrl`, 0.15.1); omitted = false. */
+  /** The backend renders the board as full-size PNG for the download (`pngUrl`, 0.16.0); omitted = false. */
   hasFullSizePng?: boolean;
   /** The board has a file version to deliver (the HTML download). */
   hasHtml: boolean;

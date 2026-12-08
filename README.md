@@ -1299,10 +1299,28 @@ configured endpoint), nothing else: no SVG, no comparison.
   'none'; sandbox`, `private, no-cache`. A render takes at most `DesignStudio.renderer.timeoutSeconds` (default 60);
   a renderer failure answers 502 with the reason, a renderer without the scale 400. The route is marked
   `#[Quota('designStudio.boardPicture')]` (`PICTURE_QUOTA_TYPE`): without an entry in the application's
-  `config/app/Common/Quota.php` it limits nothing; with one, e.g. `'designStudio.boardPicture' => [['keyBy' =>
-  QuotaKeyStrategy::BY_IP, 'limits' => ['minute' => 6]]]` (format: Core's `Common.Quota`), it answers 429. Key it by
-  IP: the route is public at the firewall (the account comes from the token inside the action), so `BY_ACCOUNT` finds
-  no account when the quota is checked and lets every request through.
+  `config/app/Common/Quota.php` it limits nothing, and one valid content token can then make the renderer render
+  every look × device frame × scale of every board its account may view (each once while a store keeps them). With an
+  entry it answers 429 (format: Core's `Common.Quota`; the application file replaces Core's whole, so keep its other
+  keys). Key it by IP: the route is public at the firewall (the account comes from the token inside the action), so
+  `BY_ACCOUNT` finds no account when the quota is checked and lets every request through. Repeats served from the
+  store count too.
+
+  ```php
+  // config/app/Common/Quota.php
+  use DDD\Infrastructure\Cache\Cache;
+  use DDD\Infrastructure\Quota\QuotaKeyStrategy;
+
+  return [
+      'cacheGroup' => Cache::CACHE_GROUP_REDIS,
+      'sharedGroups' => [],
+      'types' => [
+          'designStudio.boardPicture' => [
+              ['keyBy' => QuotaKeyStrategy::BY_IP, 'limits' => ['minute' => 6, 'hour' => 60]],
+          ],
+      ],
+  ];
+  ```
 - **Code.** The route is `DesignStudioContentControllerTrait::getBoardPicture()` with
   `DesignStudioBoardPictureGetRequestDto`; the board view's field is `DesignStudioBoardView::$pngUrl`. The export is
   `DesignStudioBoardExportsService::exportBoardAsPng()`, answering a `DesignBoardPictureExport` (`png`, `width`,

@@ -269,7 +269,7 @@ here too:
 | `menuCopyBoardCode`, `menuCopyBoardCodes` | `Copy board code`, `Copy board codes` |
 | `menuCopyCanvasReference`, `menuCopyCanvasCode` | `Copy canvas reference`, `Copy canvas code` |
 | `menuDownloadPng`, `menuDownloadHtml` | `Download PNG (thumbnail)`, `Download HTML` |
-| `menuDownloadPngFullSize` | `Download PNG` (the full-size picture of a backend that sends `pngUrl`, 0.15.1) |
+| `menuDownloadPngFullSize` | `Download PNG` (the full-size picture of a backend that sends `pngUrl`, 0.16.0) |
 | `menuSetStatus`, `menuCommentHere` | `Set status` (heading of the status choices), `Comment here` |
 | `menuCopyThreadReference`, `menuCopyBoardLink` | `Copy thread reference`, `Copy board link` |
 | `menuResolveThread`, `menuReopenThread` | `Resolve`, `Reopen` |
@@ -592,7 +592,7 @@ stays unchanged.
 
 | Thing | Entries |
 |---|---|
-| A board on the canvas (frame, title row, "…" in its header) | Open in full view, Open in new tab · Copy link, Copy design reference, Copy board code · Download PNG (the full-size picture, `pngUrl`; the thumbnail of a backend before 0.15.1), Download HTML · Set status (one choice per configured status, the current one checked) · Comment here |
+| A board on the canvas (frame, title row, "…" in its header) | Open in full view, Open in new tab · Copy link, Copy design reference, Copy board code · Download PNG (the full-size picture, `pngUrl`; the thumbnail of a backend before 0.16.0), Download HTML · Set status (one choice per configured status, the current one checked) · Comment here |
 | Several selected boards (right click on one of them) | Copy links, Copy design references, Copy board codes |
 | A start-page item (tile, small tile, list row, recent place) | Open, Open in new tab · Copy link, Copy canvas reference, Copy canvas code (a recent place on a board: Copy board code) |
 | A comment thread (panel and focus view) | Copy board link, Copy thread reference, Copy board code · Resolve or Reopen |
@@ -605,7 +605,7 @@ stays unchanged.
   the focus view (it is a renderer job, not a file). A start-page item has no "Set status" and no "Archive / restore":
   a canvas' status and archive flag are backend configuration (or derived from the board statuses) and no route
   changes them.
-- **Download PNG** saves the board's `pngUrl` when the backend sends it (0.15.1: the full-size picture rendered at
+- **Download PNG** saves the board's `pngUrl` when the backend sends it (0.16.0: the full-size picture rendered at
   scale 2 in the shown look, offered also before a thumbnail exists; the first download renders it, up to the
   renderer's timeout); without `pngUrl` (an older backend) the thumbnail, as before, greyed out until there is one. The
   header's download list shows `PNG` or `PNG (thumbnail)` the same way.

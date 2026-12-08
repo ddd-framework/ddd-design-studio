@@ -1,10 +1,9 @@
-# Knowledge check 0.15.1
+# Knowledge check 0.16.0
 
-Version: 0.15.1
+Version: 0.16.0
 Since: v0.15.0
 
-The version is the proposal of the build session (a patch); the maintainer decides patch or minor at release (see
-"Open points").
+A minor: a new public content route and a new field of the renderer's job contract (everything additive).
 
 ## Changelog entries
 
@@ -18,7 +17,8 @@ The version is the proposal of the build session (a patch); the maintainer decid
   failures; quota type `designStudio.boardPicture`, keyed by IP). — README.md "`DesignStudioContentControllerTrait`"
   (row) and "Exporting a board as PNG" › Route; SKILL.md; references/thumbnails-and-exports.md.
 - **Added (Composer): the picture is kept** (`<prefix>/pictures/<pictureKey>.png`, thumbnail key + scale, the
-  thumbnail at scale 1, not kept when the file changed while read, outside `prune-thumbnails`). — README.md "Exporting
+  thumbnail at scale 1, not kept when the file changed while read, deleted by `prune-thumbnails --delete` with the
+  thumbnail of the same key). — README.md "Exporting
   a board as PNG" › Kept and the object keys list; references/thumbnails-and-exports.md.
 - **Added (Composer): `pngUrl` in the board view.** — README.md (content routes paragraph); web/README.md "Context
   menus and copy keys" › Download PNG; `web/src/api/types.ts`.
@@ -76,17 +76,78 @@ Runs of the build session: `vendor/bin/phpunit` 351 tests OK; `web/`: typecheck 
 check OK; renderer `node --test` of jobs / app tests OK, `browser.test.js` with a local Playwright and headless
 Chromium OK; `ddd-knowledge-check check --dir .` OK.
 
+Added by the knowledge pass:
+
+- `DesignStudioBoardExportsService::computeBoardPictureKeyOfThumbnailKey()` (commit
+  `fix: prune-thumbnails deletes the exported board pictures …`): the picture key of a thumbnail key and scale;
+  `DesignStudioFilesService::deleteThumbnailObjects()` deletes the pictures of both scales with the thumbnail. — README.md
+  "Exporting a board as PNG" › Kept and "Pruning thumbnails" › Deleting; references/thumbnails-and-exports.md;
+  test `DesignStudioCoverThumbnailsTest::testTheExportedPicturesAreDeletedWithTheThumbnailOfTheirKey()`.
+
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Pending.
+Done by a session that did not build the change; reviewed against the net diff `v0.15.0..HEAD`.
+
+Read: CHANGELOG `## Unreleased`, README.md ("Console commands", content routes table, "Exporting a board as PNG",
+"Pruning thumbnails", object keys), renderer/README.md (`thumbnails` request, own copy), web/README.md (Texts, context
+menus), SKILL.md and references/thumbnails-and-exports.md; the code of the route, the DTO, the export service, the
+files service, the renderer client, the Argus job, the renderer (`jobs.js`, `app.js`, `renderer.js`) and the web
+fallback.
+
+Checked:
+
+- **Version.** Every `0.15.1` in the repository (CHANGELOG, web README and sources, SKILL reference, a PHP docblock)
+  now reads `0.16.0`; the content stays under `## Unreleased`. Renderer: `renderer/package.json` 1.4.0; the renderer
+  has no version constant of its own; `DesignStudioThumbnailsService::DEFAULT_RENDERER_VERSION` stays
+  `design-board-renderer-1.3.1` on purpose (thumbnails never send `scale`, so their keys and pictures are unchanged);
+  the backend has no minimum renderer version, it detects a renderer before 1.4.0 from the PNG header. The workflow
+  `renderer-image.yml` builds on every `v*` tag and tags the image with the composer.json version, so `v0.16.0`
+  publishes `ghcr.io/ddd-framework/ddd-design-board-renderer:0.16.0` as before (CHANGELOG names that tag now).
+- **Route access.** `authenticateContentToken()` (404, sets the account), `getCanvasDefinition()` (404 for a canvas
+  the account may not view), `getDirectoryBoard()` (404), then 404 for no content hash, a stale `contentHash` and a
+  version on no visible canvas (`isBoardContentVisibleTo()`), all before any render; covered by
+  `DesignStudioCanvasVisibilityTest`. Unknown theme, device or scale answer 400 after access is granted (no leak).
+- **Inputs.** `scale`: `Choice` of `PICTURE_SCALES` on the DTO and `assertPictureScale()` in the service; `device` and
+  `theme` resolve only against the board's frames and the canvas' themes; lengths bounded.
+- **Object keys.** The stored key is `<prefix>/pictures/<sha256>.png`; `storeBoardPicture()` / `readBoardPicture()`
+  refuse anything but 64 hex characters; `boardKey` is matched against the directory listing, never put into a path.
+- **Headers.** `image/png`, `attachment` with a file name of `[A-Za-z0-9_-]` (`UntrustedContentHeaders`), `nosniff`,
+  `default-src 'none'; sandbox`, `private, no-cache` (asserted in the tests).
+- **Timeout.** Both render paths use `DesignStudio.renderer.timeoutSeconds` (Argus settings and the runtime client).
+- **Renderer.** `validateScale()` answers 400 for anything but 1, 2 (also `"2"`, `1.5`, `true`); scale 1 keeps
+  `deviceScaleFactor: 1` and the studio sends no `scale` for thumbnails, so thumbnail requests, Argus unique keys and
+  thumbnail keys are unchanged. The screenshot is clipped to the viewport width, so the width check is exact.
+- **Size check.** `findPictureScaleProblem()` reads the width from the PNG header (`getimagesizefromstring()`, only
+  after `RasterImageDecoder::detectFormat()` saw a PNG signature); the renderer's `width` / `height` claims are not used.
+  A stored picture is served only when it is a PNG.
+- **Quota.** `#[Quota]` limits nothing until configured; README now carries a complete `config/app/Common/Quota.php`
+  keyed `BY_IP`, says why `BY_ACCOUNT` does not work here (fail-open without an account, confirmed in Core's
+  `QuotaKeyResolver` / `QuotaGuard`) and what an unconfigured route allows.
+- **Clean-up.** `prune-thumbnails` left `pictures/*.png` behind; fixed in a separate `fix:` commit with a test (see
+  "Changelog entries").
+- **Public repository.** No host names, local paths or internal names in the diff.
+
+Runs of the knowledge pass: `vendor/bin/phpunit` 352 tests OK; `web/`: typecheck OK, 190 tests pass, build and package
+check OK; renderer `node --test test/*.test.js` 44 pass, 5 skipped (`browser.test.js` needs a local Playwright and
+Chromium, not present here; the build session ran it); `ddd-knowledge-check release --since v0.15.0 --dir .`: coverage
+and consistency without findings, only the version (composer.json still 0.15.0 until the release bump).
 
 ## Open points
 
-- Version fields to bump at release: composer.json `version`, web/package.json `version`, SKILL.md
-  `metadata.version` (all `0.15.0`). renderer/package.json is already `1.4.0`.
-- Patch or minor: proposed as patch 0.15.1 (all additive, nothing changes without the new options); a new public
-  route and a new renderer job field argue for 0.16.0. The maintainer decides.
-- Renderer rollout (scale 2): the image of this release has to be deployed by whoever runs the renderer; until then
-  `--scale=1` works and scale 2 answers the refusal.
-- Not run: the route against a real renderer and object store in an application (the render path is the thumbnail
-  path with one more field; the store path is the thumbnail store's), and the menu in a browser.
+- Version fields to bump at release: composer.json `version`, web/package.json `version`, SKILL.md `metadata.version`
+  (all `0.15.0`) to `0.16.0`. renderer/package.json is already `1.4.0`.
+- Host (Devops): roll out the renderer image `ddd-design-board-renderer:0.16.0` before or with the backend. Until then
+  `--scale=1` works, `--scale=2` and the studio's "Download PNG" (`pngUrl`, scale 2) answer 400 with
+  `RENDERER_WITHOUT_SCALE_REASON`. An own renderer copy takes over `jobs.js`, `renderer.js`, `app.js` of 1.4.0.
+- Host: a `designStudio.boardPicture` quota keyed by IP (README snippet); without it one valid content token can make
+  the renderer render every look × frame × scale of every board its account may view once each (cached afterwards
+  when a store is configured; without a store every request renders).
+- Host: the new text key `menuDownloadPngFullSize` for a host that translates the texts. Older backends: the web
+  package falls back to the thumbnail when `pngUrl` is missing (tested); a frontend before 0.16.0 keeps downloading
+  the thumbnail.
+- No single flight: parallel first requests for the same picture each render until one is stored (bounded by the
+  quota and the renderer's own queue).
+- The prune reaches a picture only through a thumbnail row of the same key; a picture of a look or frame that never
+  had a thumbnail (a theme exported only on the command line) stays in the store.
+- Not run: the route against a real renderer and object store in an application, the menu in a browser, and the
+  renderer's real-Chromium test in this pass.
