@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 **Right-click menus and copy keys on the canvas and the start page, and a breadcrumb (minor: 0.15.0).**
 
