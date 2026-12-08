@@ -32,7 +32,7 @@
   the focus close it; it opens inside the viewport.
 - **Added (npm): breadcrumb.** The project page, the canvas page (a row above the canvas) and the focus view (above
   the board's title) show Design Studio › project › group › canvas › board. The group level only for a canvas in a
-  group (a link to the start page at the group's heading: new anchor ids `design-studio-group-<project>-<group>`, the
+  group (a link to the start page at the group's heading: new anchor ids `design-studio-group-<project>_<group>`, the
   start page scrolls to them), the board level only for a selected or open board (code and title). Every level but the
   last is a real `<a href>` through `router.Link` (Ctrl/Cmd-click and middle-click open a new tab); the last carries
   `aria-current="page"`; `nav` with an `ol`. A right click (menu key, Shift+F10) on a level opens the thing's own menu

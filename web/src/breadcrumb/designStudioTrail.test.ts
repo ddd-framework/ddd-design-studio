@@ -45,11 +45,17 @@ describe('buildDesignStudioTrail', () => {
     assert.deepEqual(shape(trail), [
       ['studio', 'Design Studio', '/design', false],
       ['project', 'App', '/design/app', false],
-      ['group', 'Flows', `/design#${GROUP_ANCHOR_PREFIX}app-flows`, false],
+      ['group', 'Flows', `/design#${GROUP_ANCHOR_PREFIX}app_flows`, false],
       ['canvas', 'Onboarding', null, true],
     ]);
-    assert.equal(groupAnchorId('app', 'flows'), 'design-studio-group-app-flows');
+    assert.equal(groupAnchorId('app', 'flows'), 'design-studio-group-app_flows');
     assert.equal(trail[3].code, 'APP ONB');
+  });
+
+  it('group anchors: distinct for keys with dashes, safe for any characters', () => {
+    assert.notEqual(groupAnchorId('a-b', 'c'), groupAnchorId('a', 'b-c'));
+    assert.equal(groupAnchorId('my app', 'flows#1/"x"'), 'design-studio-group-my-app_flows-1--x-');
+    assert.match(groupAnchorId('ä <b>', '?&'), /^[a-zA-Z0-9_-]+$/);
   });
 
   it('a selected or open board: code and title, the canvas becomes a link', () => {

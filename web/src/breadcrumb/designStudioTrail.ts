@@ -37,11 +37,16 @@ export interface DesignStudioTrailLevel {
 /** What the anchor ids of the start page's groups start with. */
 export const GROUP_ANCHOR_PREFIX = 'design-studio-group-';
 
+/** A key as part of an anchor id: project and group keys are `a-z`, `0-9` and `-`; anything else becomes `-`. */
+const anchorPartOf = (key: string): string => key.replace(/[^a-zA-Z0-9-]/g, '-');
+
 /**
- * The anchor id of a group on the start page: the group level links to `<overview>#<id>`, the start page scrolls the
- * group's heading into view.
+ * The anchor id of a group on the start page (`design-studio-group-<project>_<group>`): the group level links to
+ * `<overview>#<id>`, the start page scrolls the group's heading into view. The `_` between the keys is no key
+ * character, so two projects never share an id (`a-b` + `c` and `a` + `b-c`), and the id needs no escaping in a URL.
  */
-export const groupAnchorId = (projectKey: string, groupKey: string): string => `${GROUP_ANCHOR_PREFIX}${projectKey}-${groupKey}`;
+export const groupAnchorId = (projectKey: string, groupKey: string): string =>
+  `${GROUP_ANCHOR_PREFIX}${anchorPartOf(projectKey)}_${anchorPartOf(groupKey)}`;
 
 export interface DesignStudioTrailInput {
   project: { projectKey: string; label?: string | null };

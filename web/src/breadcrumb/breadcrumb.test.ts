@@ -78,7 +78,7 @@ describe('DesignStudioBreadcrumb', () => {
       ['studio', 'project', 'group', 'canvas', 'board']
     );
     const hrefs = items.map(item => item[2].match(/<a href="([^"]+)"/)?.[1] ?? null);
-    assert.deepEqual(hrefs, ['/design', '/design/app', '/design#design-studio-group-app-flows', '/design/app/onboarding', null]);
+    assert.deepEqual(hrefs, ['/design', '/design/app', '/design#design-studio-group-app_flows', '/design/app/onboarding', null]);
     assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
     assert.match(items[4][2], /aria-current="page"[^>]*>APP ONB-W2 · A rather long board title that the breadcrumb cuts</);
   });

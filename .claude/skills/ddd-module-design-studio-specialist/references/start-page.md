@@ -100,9 +100,10 @@ canvas reference (`[design-ref] App › Onboarding · code APP ONB · canvas app
 `projects.php`, or derived), and no route writes them. Rules, key table and texts: `web/README.md` › "Context menus
 and copy keys"; the canvas side (boards, selection, threads) is in the SKILL's "Frontend" section.
 
-Group anchors: each group's section has the id `design-studio-group-<projectKey>-<groupKey>` (`groupAnchorId()`); the
-breadcrumb's group level links to the start page with it, and the page scrolls that heading into view once loaded (and
-on a hash change). No filter by group: the start page has none.
+Group anchors: each group's section has the id `design-studio-group-<projectKey>_<groupKey>` (`groupAnchorId()`; `_`
+is no key character, so two projects never share an id); the breadcrumb's group level links to the start page with
+it, and the page scrolls that heading into view once loaded (and on a hash change). No filter by group: the start page
+has none.
 
 ## Status
 

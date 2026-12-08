@@ -197,7 +197,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
   );
   const hasProjectWithGroups = (project: DesignStudioProjectSummary) => (project.groups?.elements ?? []).length > 0;
 
-  // The breadcrumb's group level links to `#design-studio-group-<project>-<group>`: scroll that group's heading into
+  // The breadcrumb's group level links to `#design-studio-group-<project>_<group>`: scroll that group's heading into
   // view once the groups are drawn (the browser's own jump comes before the data), and on a later hash change.
   const hasSections = sections.length > 0;
   useEffect(() => {

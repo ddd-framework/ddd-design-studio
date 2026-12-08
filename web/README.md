@@ -642,7 +642,7 @@ Since 0.15.0 the project page, the canvas page (a row above the canvas) and the 
 show where the viewer is: **Design Studio › project › group › canvas › board**.
 
 - The group level only when the canvas belongs to a group; it links to the start page at the group's heading
-  (`<overview>#design-studio-group-<project>-<group>`, `groupAnchorId()`; the start page scrolls it into view once
+  (`<overview>#design-studio-group-<project>_<group>`, `groupAnchorId()`; the start page scrolls it into view once
   loaded). The board level only when a board is selected or open in the focus view: its code and title
   (`APP ONB-W2 · Welcome`).
 - Every level but the last is a link through `router.Link` (a real `<a href>` built with `paths`, so Ctrl/Cmd-click
