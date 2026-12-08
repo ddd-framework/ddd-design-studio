@@ -11,8 +11,9 @@ key).**
   board from the focused element, its node wrapper included, and, with the focus on the canvas itself or nowhere in
   particular, from the selection (several selected boards: the selection's menu). The guards stay: no menu from a
   field, editable text, a board iframe or with text selected; nothing on a toolbar button or without a selection. The
-  menu key's own `contextmenu` event on a node wrapper or the canvas opens the board menu instead of the browser's,
-  and no longer closes a menu the key just opened. The copy keys (Cmd/Ctrl+C, +Shift, +Alt) already acted on a
+  menu key's own `contextmenu` event on a node wrapper or the canvas (or the page, with a board selected) opens the
+  board menu instead of the browser's, and no longer closes a menu the key just opened; a mouse right click elsewhere
+  keeps the browser's menu. The copy keys (Cmd/Ctrl+C, +Shift, +Alt) already acted on a
   click-selected board; they now share the same resolution (`web/src/canvas/boardKeyTarget.ts`), and Enter also acts
   with the focus on the canvas surface.
 - **Fixed (npm): the "Set status" menu names the statuses like the status chips.** Without a `label` in

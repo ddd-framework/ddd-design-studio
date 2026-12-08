@@ -56,7 +56,41 @@ Runs of the build session: `web/`: typecheck OK, 212 tests pass (190 before), bu
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Pending.
+Done (a session that did not build the change), against commit `93cd330` since v0.16.0.
+
+- **Guards.** The window `keydown` handler returns for an input, a textarea, editable text and any open
+  `[role=dialog]` before it looks at a key; the menu key then goes through `mayOpenMenuByKey()` (= the copy guard:
+  iframe, field, select, contenteditable ancestor, selected text) and the copy keys through `mayTakeShortcut()`. A
+  board iframe with the focus gets its keys in its own document, the window never sees them. Nothing opens or copies
+  from a field, editable text, an iframe or with text selected.
+- **Native context menu.** The window `contextmenu` handler acts only on a keyboard `contextmenu`
+  (`isKeyboardContextMenuEvent`: coordinates 0/0), not on a mouse right click, and only when
+  `resolveBoardMenuKeyTarget()` finds a board: the target is a board or its node wrapper, or the canvas surface /
+  the page body with a board selected. A link, a button, an input or text elsewhere keeps the browser's menu (no
+  board, not canvas focus, or the guard). The CHANGELOG now says the page-body case too.
+- **Listeners.** One `useEffect` with no dependencies adds `keydown` and `contextmenu` on `window` and removes both
+  in its cleanup; the handlers read the current state through refs, so a re-render registers nothing (StrictMode's
+  mount / unmount / mount leaves one pair). A board's own trigger handlers stop the event (React stops the native
+  propagation at the root) and the window handlers also skip a `defaultPrevented` event, so one key opens one menu;
+  the menu key's later `contextmenu` lands on the open menu, which keeps it open.
+- **Enter on the canvas.** Only with the focus on a board, its node wrapper, the canvas surface element itself
+  (`matches`, not `closest`: a toolbar button inside the canvas does not count) or the body, never with a dialog open
+  (the focus view is the host's `Dialog`) or in the comment textarea; buttons and links keep their Enter. Same as
+  0.16.0 for the body; the canvas layers are not focusable, so the new case is narrow.
+- **Status labels.** `boardStatusLabel()` = the host's `label` (a non-empty one wins), else `texts.boardStatus()`
+  (`DRAFT`, `IN_REVIEW`, `CHOSEN`, `REJECTED` named, the backend's default board statuses; any other key raw).
+  Chips, badge, filter, menu choices and toast all call it; no other place shows a board status. `texts` is
+  `Partial<DesignStudioTexts>` for a host, so the new key is additive. README (environment `statuses` row, Texts
+  `boardStatus` row, "Which board on the canvas"), SKILL.md "Frontend" and the CHANGELOG text key entry are complete.
+- **Public repository.** No host names, local paths or internal procedures in the diff.
+- **Runs.** `web/`: `pnpm typecheck` OK, `pnpm test` 212 pass, `pnpm build` and the package checks OK;
+  `ddd-knowledge-check release --since v0.16.0 --dir .`: 0 new PHP symbols, 0 consistency findings, only the
+  version complaint until the bump.
+
+Not verified (no browser run): whether every browser reports a keyboard `contextmenu` at 0/0. The heuristic is the
+one of 0.15.0; a browser that gives the focused element's position (Chromium may) treats the menu key's
+`contextmenu` as a right click: on the open menu it closes it, on a wrapper the window handler does not act. Worth the
+browser run listed below; `pointerType === ''` / `pointerId === -1` on a `PointerEvent` would be a sturdier test.
 
 ## Open points
 
