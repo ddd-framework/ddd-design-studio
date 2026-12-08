@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
 
 **Start page: smaller tiles, covers that keep their frame and stay sharp, every text translatable.**
 
