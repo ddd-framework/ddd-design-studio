@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.3
 
 - **Fixed: status pill on a cover** stays readable on busy pictures: it sits on a solid card-coloured backdrop (95 % opaque, `shadow-md`, `ring-border`) in light and dark, so the host `StatusBadge` keeps the contrast it has on a card. No host step.
 
