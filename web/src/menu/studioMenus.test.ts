@@ -132,6 +132,18 @@ describe('the board menu', () => {
     assert.equal(ids(menu).includes('download-html'), false);
   });
 
+  it('offers the full-size PNG when the backend renders it, even before the thumbnail exists', () => {
+    const menu = buildBoardMenu(boardInput({ hasThumbnail: false, hasFullSizePng: true }), TEXTS);
+    assert.equal(entry(menu, 'download-png').label, 'Download PNG');
+    assert.equal(entry(menu, 'download-png').isDisabled, false);
+  });
+
+  it('falls back to the thumbnail of an older backend (no full-size PNG)', () => {
+    const menu = buildBoardMenu(boardInput(), TEXTS);
+    assert.equal(entry(menu, 'download-png').label, 'Download PNG (thumbnail)');
+    assert.equal(entry(menu, 'download-png').isDisabled, false);
+  });
+
   it('builds the head line from code and title', () => {
     assert.equal(boardMenuHead('Welcome', 'APP ONB-W2'), 'APP ONB-W2 · Welcome');
     assert.equal(boardMenuHead('Welcome', null), 'Welcome');

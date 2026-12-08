@@ -34,8 +34,10 @@ export const boardMenuHead = (title: string, code: string | null | undefined): s
 export interface BoardMenuInput {
   title: string;
   code: string | null;
-  /** The board has a thumbnail in the shown look (the PNG download). */
+  /** The board has a thumbnail in the shown look (the PNG download of a backend before 0.15.1). */
   hasThumbnail: boolean;
+  /** The backend renders the board as full-size PNG for the download (`pngUrl`, 0.15.1); omitted = false. */
+  hasFullSizePng?: boolean;
   /** The board has a file version to deliver (the HTML download). */
   hasHtml: boolean;
   /** The board's status, null when unknown. */
@@ -104,10 +106,11 @@ export const buildBoardMenu = (input: BoardMenuInput, texts: DesignStudioTexts):
         entries: [
           {
             id: 'download-png',
-            label: texts.menuDownloadPng,
+            // the full-size picture when the backend renders it, else the thumbnail (an older backend)
+            label: input.hasFullSizePng ? texts.menuDownloadPngFullSize : texts.menuDownloadPng,
             icon: 'download',
-            isDisabled: !input.hasThumbnail,
-            disabledReason: input.hasThumbnail ? undefined : texts.menuReasonNoThumbnail,
+            isDisabled: !input.hasFullSizePng && !input.hasThumbnail,
+            disabledReason: input.hasFullSizePng || input.hasThumbnail ? undefined : texts.menuReasonNoThumbnail,
             run: actions.downloadPng,
           },
           ...(input.hasHtml

@@ -36,6 +36,7 @@ import { type BoardPin, BoardComments, buildCommentThreads, type CommentThread }
 import { BoardFocusView } from './BoardFocusView';
 import { BoardStatusChips } from './BoardStatusChips';
 import { buildBoardCodeLink, CODE_PARAM, findBoardForCode, normalizeBoardCode } from './boardCode';
+import { findBoardPngDownload } from './boardPngDownload';
 import { boardCodeOf } from './boardKey';
 import { designContentUrl } from './BoardNode';
 import { LIVE_MIN_RENDERED_WIDTH_RATIO, LIVE_MIN_RENDERED_WIDTH_RATIO_WITHOUT_THUMBNAILS } from './boardDetail';
@@ -1102,6 +1103,7 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
           title: board.title ?? board.boardKey ?? '',
           code: board.code ?? null,
           hasThumbnail: Boolean(board.thumbnailUrl),
+          hasFullSizePng: findBoardPngDownload(board)?.isFullSize === true,
           hasHtml: Boolean(board.htmlUrl),
           status: board.status ?? null,
           statuses: statuses.map(status => ({ key: status, label: boardStatusLabel(statusDefinitions, status) })),
@@ -1113,7 +1115,8 @@ export const DesignStudioCanvasScreen = ({ projectKey, canvasKey }: DesignStudio
             copyReference: () => copyBoardReferences([nodeId]),
             copyCode: () => copyBoardCodes([nodeId]),
             downloadPng: () => {
-              const url = designContentUrl(apiBaseUrl, board.thumbnailUrl);
+              // the full-size picture (backend 0.15.1, rendered on the first download), else the thumbnail
+              const url = designContentUrl(apiBaseUrl, findBoardPngDownload(board)?.path);
               if (url) downloadFile(url, `${fileBase}.png`);
             },
             downloadHtml: () => {

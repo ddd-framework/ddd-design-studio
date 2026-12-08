@@ -12,6 +12,7 @@ import { cx } from '../utils/cx';
 import { boardStatusDefinition } from './boardStatus';
 import { type BoardThumbnailVariant, thumbnailVariantForZoom } from './boardDetail';
 import { boardCodeOf } from './boardKey';
+import { findBoardPngDownload } from './boardPngDownload';
 import { BOARD_HEADER_HEIGHT, MAX_BOARD_CANVAS_HEIGHT } from './canvasLayout';
 import { withoutContentToken } from './canvasLiveUpdate';
 import { useCanvasView } from './canvasView';
@@ -129,6 +130,8 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
   // named unambiguously and opened by its code
   const boardCode = board.code ?? boardCodeOf(board.boardKey ?? '');
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
+  // the full-size picture of a backend that renders it (0.15.1), else the thumbnail
+  const pngDownload = findBoardPngDownload(board);
   const pressPointRef = useRef<{ x: number; y: number } | null>(null);
   // the board itself (below the header): a right click there pins "Comment here" to that spot
   const boardBodyRef = useRef<HTMLDivElement | null>(null);
@@ -225,14 +228,14 @@ const BoardNodeComponent = ({ id, data }: NodeProps<BoardFlowNode>) => {
             <div
               className="nodrag nopan absolute top-full right-0 z-20 mt-1 flex w-56 flex-col rounded-2xl bg-popover p-1.5 text-[18px] shadow-surface-raised ring-1 ring-foreground/5"
             >
-              {board.thumbnailUrl && (
+              {pngDownload && (
                 <a
-                  href={designContentUrl(apiBaseUrl, board.thumbnailUrl)}
+                  href={designContentUrl(apiBaseUrl, pngDownload.path)}
                   download={downloadName(board, 'png')}
                   className="rounded-[10px] px-3 py-2 hover:bg-tint"
                   onClick={() => setIsDownloadOpen(false)}
                 >
-                  PNG (thumbnail)
+                  {pngDownload.isFullSize ? 'PNG' : 'PNG (thumbnail)'}
                 </a>
               )}
               {board.htmlUrl && (

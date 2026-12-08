@@ -147,6 +147,7 @@ export const DEFAULT_DESIGN_STUDIO_TEXTS: DesignStudioTexts = {
   menuCopyCanvasReference: 'Copy canvas reference',
   menuCopyCanvasCode: 'Copy canvas code',
   menuDownloadPng: 'Download PNG (thumbnail)',
+  menuDownloadPngFullSize: 'Download PNG',
   menuDownloadHtml: 'Download HTML',
   menuSetStatus: 'Set status',
   menuCommentHere: 'Comment here',
