@@ -400,7 +400,7 @@ class DesignStudioThumbnailsService extends EntitiesService
     }
 
     /**
-     * Stores the small and the preview copy of a stored thumbnail, each on its own. A copy that fails is made on its
+     * Stores the small, the preview and the cover copy of a stored thumbnail, each on its own. A copy that fails is made on its
      * first read (getThumbnailContent()); until then the full picture is delivered in its place.
      * @param DesignStudioThumbnail $designStudioThumbnail
      * @param string $png PNG bytes of the full picture
@@ -424,6 +424,11 @@ class DesignStudioThumbnailsService extends EntitiesService
             $designStudioFilesService->storePreviewThumbnail($thumbnailKey, $png);
         } catch (Throwable $throwable) {
             $this->logSmallerCopyFailure($thumbnailKey, DesignStudioThumbnail::SIZE_PREVIEW, $throwable);
+        }
+        try {
+            $designStudioFilesService->storeCoverThumbnail($thumbnailKey, $png);
+        } catch (Throwable $throwable) {
+            $this->logSmallerCopyFailure($thumbnailKey, DesignStudioThumbnail::SIZE_COVER, $throwable);
         }
     }
 
@@ -455,8 +460,9 @@ class DesignStudioThumbnailsService extends EntitiesService
 
     /**
      * @param string $thumbnailKey
-     * @param string $size DesignStudioThumbnail::SIZE_*; SIZE_PREVIEW of a thumbnail stored before previews existed is
-     *                     made from the full picture now (and kept)
+     * @param string $size DesignStudioThumbnail::SIZE_*; SIZE_PREVIEW or SIZE_COVER of a thumbnail stored before that
+     *                     copy existed is made from the full picture now (and kept); until then, and when it cannot be
+     *                     made, the full picture is answered
      * @return string|null image bytes (PNG; the preview WebP or JPEG), null when there is no such thumbnail
      * @throws BadRequestException
      * @throws InternalErrorException
@@ -471,17 +477,21 @@ class DesignStudioThumbnailsService extends EntitiesService
         }
         /** @var DesignStudioFilesService $designStudioFilesService */
         $designStudioFilesService = DDDService::instance()->getService(DesignStudioFilesService::class);
-        if ($size === DesignStudioThumbnail::SIZE_PREVIEW) {
-            $preview = $designStudioFilesService->readPreviewThumbnail($thumbnailKey);
-            if ($preview !== null) {
-                return $preview;
+        if ($size === DesignStudioThumbnail::SIZE_PREVIEW || $size === DesignStudioThumbnail::SIZE_COVER) {
+            $isCover = $size === DesignStudioThumbnail::SIZE_COVER;
+            $copy = $isCover ? $designStudioFilesService->readCoverThumbnail($thumbnailKey) : $designStudioFilesService->readPreviewThumbnail($thumbnailKey);
+            if ($copy !== null) {
+                return $copy;
             }
             $png = $designStudioFilesService->readThumbnail((string)$designStudioThumbnail->objectKey);
             if ($png === null) {
                 return null;
             }
             try {
-                return $designStudioFilesService->storePreviewThumbnail($thumbnailKey, $png) ?? $png;
+                $copy = $isCover
+                    ? $designStudioFilesService->storeCoverThumbnail($thumbnailKey, $png)
+                    : $designStudioFilesService->storePreviewThumbnail($thumbnailKey, $png);
+                return $copy ?? $png;
             } catch (Throwable) {
                 // an image the library cannot read, a store that fails: the full picture still shows
                 return $png;

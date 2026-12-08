@@ -12,6 +12,7 @@ import type {
 } from '../api/types';
 import { boardCodeUrlValue, CODE_PARAM, codeBelongsToCanvas } from '../canvas/boardCode';
 import { CanvasListRow, CanvasSmallTile, CanvasTile, type CanvasCardProps } from '../overview/CanvasCards';
+import { TILE_GRID_CLASS_NAME } from '../overview/coverFrame';
 import { OverviewMetrics, OverviewSkeleton, RecentVisitsStrip, ViewSwitch } from '../overview/OverviewParts';
 import {
   buildCanvasEntries,
@@ -47,9 +48,12 @@ const OVERVIEW_STATE_KEYS = ['q', 'status', 'comments', 'type', 'view', 'sort'] 
 type OverviewStateKey = (typeof OVERVIEW_STATE_KEYS)[number];
 
 export interface DesignStudioOverviewScreenProps {
-  /** Page title (a two-tone title wraps its accent part in `<em>`). */
+  /**
+   * Page title (a two-tone title wraps its accent part in `<em>`); default: the texts `overviewTitle` and
+   * `overviewTitleAccent`.
+   */
   title?: ReactNode;
-  /** One line under the title. */
+  /** One line under the title; default: the text `overviewDescription`. */
   description?: ReactNode;
 }
 
@@ -80,16 +84,21 @@ const codeTarget = (
  * and pins are the viewer's preferences. `?code=<board code>` opens a board directly; so does Enter on a full code in
  * the search. Below 1024 px the filters move into a sheet and there is no hover preview.
  */
-export const DesignStudioOverviewScreen = ({
-  title = (
-    <>
-      Design <em>Studio</em>
-    </>
-  ),
-  description = 'Design projects and their canvases — review, comment, decide.',
-}: DesignStudioOverviewScreenProps) => {
+export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioOverviewScreenProps) => {
   const { api, components, paths, router } = useDesignStudio();
   const texts = useDesignStudioTexts();
+  const pageTitle = title ?? (
+    <>
+      {texts.overviewTitle}
+      {texts.overviewTitleAccent && (
+        <>
+          {' '}
+          <em>{texts.overviewTitleAccent}</em>
+        </>
+      )}
+    </>
+  );
+  const pageDescription = description ?? (texts.overviewDescription || undefined);
   const {
     Button,
     Combobox,
@@ -292,7 +301,7 @@ export const DesignStudioOverviewScreen = ({
       );
     }
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className={TILE_GRID_CLASS_NAME}>
         {sectionEntries.map(entry => {
           const { key, ...props } = cardProps(entry);
           return <CanvasTile key={key} {...props} />;
@@ -304,8 +313,8 @@ export const DesignStudioOverviewScreen = ({
   return (
     <>
       <PageHeader
-        title={title}
-        description={description}
+        title={pageTitle}
+        description={pageDescription}
         leading={<Palette className="size-7 text-brand-emphasis" aria-hidden />}
       />
       <PageSections>
@@ -315,7 +324,7 @@ export const DesignStudioOverviewScreen = ({
             title={texts.overviewLoadFailed}
             description={
               <span className="flex flex-wrap items-center gap-2">
-                {normalizeDddError(error, 'Request failed').message}
+                {normalizeDddError(error, texts.requestFailed).message}
                 <Button variant="outline" size="sm" onClick={() => void refetch()}>
                   {texts.retry}
                 </Button>

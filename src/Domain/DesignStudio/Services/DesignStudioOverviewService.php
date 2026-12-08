@@ -395,6 +395,7 @@ class DesignStudioOverviewService extends Service
                 $thumbnailUrl = $thumbnailBasePath . $thumbnailKey . '?' . $tokenQuery;
                 $thumbnailUrls[$pictureKey] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_SMALL;
                 $thumbnailUrls[$pictureKey . '#preview'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_PREVIEW;
+                $thumbnailUrls[$pictureKey . '#cover'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER;
                 continue;
             }
             [$projectKey, $canvasKey, $boardKey] = explode('/', $pictureKey, 3);
@@ -582,6 +583,7 @@ class DesignStudioOverviewService extends Service
             $pictureKey = $canvasKey . '/' . $designDirectoryBoard->boardKey;
             $designStudioBoardPreview->thumbnailSmallUrl = $thumbnailUrls[$pictureKey] ?? null;
             $designStudioBoardPreview->thumbnailPreviewUrl = $thumbnailUrls[$pictureKey . '#preview'] ?? null;
+            $designStudioBoardPreview->thumbnailCoverUrl = $thumbnailUrls[$pictureKey . '#cover'] ?? null;
             $designStudioCanvasSummary->previewBoards->add($designStudioBoardPreview);
         }
         $designStudioCanvasSummary->sections = new DesignStudioSectionSummaries();

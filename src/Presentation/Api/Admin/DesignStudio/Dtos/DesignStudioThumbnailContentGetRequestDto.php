@@ -25,8 +25,8 @@ class DesignStudioThumbnailContentGetRequestDto extends RequestDto
     #[Length(max: 2000)]
     public ?string $token = null;
 
-    /** @var string|null full (default) or small (far zoom) */
+    /** @var string|null full (default), small (far zoom), preview (middle zoom) or cover (start page) */
     #[Parameter(in: Parameter::QUERY, required: false)]
-    #[Choice(choices: [DesignStudioThumbnail::SIZE_FULL, DesignStudioThumbnail::SIZE_SMALL, DesignStudioThumbnail::SIZE_PREVIEW])]
+    #[Choice(choices: [DesignStudioThumbnail::SIZE_FULL, DesignStudioThumbnail::SIZE_SMALL, DesignStudioThumbnail::SIZE_PREVIEW, DesignStudioThumbnail::SIZE_COVER])]
     public ?string $size = null;
 }

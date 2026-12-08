@@ -3,7 +3,7 @@
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
 import { Flag, LayoutGrid, MessageSquare } from 'lucide-react';
 
-import { useDesignStudio } from '../provider/DesignStudioProvider';
+import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 
 export interface DesignStudioProjectScreenProps {
   projectKey: string;
@@ -12,6 +12,7 @@ export interface DesignStudioProjectScreenProps {
 /** One design project: its canvases as cards (projects and canvases come from the studio's overview). */
 export const DesignStudioProjectScreen = ({ projectKey }: DesignStudioProjectScreenProps) => {
   const { api, components, paths, router } = useDesignStudio();
+  const texts = useDesignStudioTexts();
   const { Card, CardContent, PageHeader, Skeleton, StatusCallout } = components;
   const { Link } = router;
   const { data, isLoading, error } = api.useOverviewQuery();
@@ -23,31 +24,26 @@ export const DesignStudioProjectScreen = ({ projectKey }: DesignStudioProjectScr
     <>
       <PageHeader
         title={project?.label ?? projectKey}
-        description={project ? 'The canvases of this design project.' : undefined}
+        description={project ? texts.projectDescription : undefined}
       />
       {error && (
         <StatusCallout
           tone="destructive"
-          title="The canvases could not be loaded"
-          description={normalizeDddError(error, 'Request failed').message}
+          title={texts.projectLoadFailed}
+          description={normalizeDddError(error, texts.requestFailed).message}
         />
       )}
       {isLoading && <Skeleton className="h-32 w-full rounded-2xl" />}
       {isLoaded && !project && (
         <StatusCallout
-          title="No design project with this key is configured"
-          description={
-            <>
-              The design studio knows no project <code className="font-mono text-xs">{projectKey}</code>. Projects and
-              their canvases are configured in the backend and read from the checkout folder.
-            </>
-          }
+          title={texts.projectNotFoundTitle}
+          description={texts.projectNotFoundDescription(projectKey)}
         />
       )}
       {isLoaded && project && canvases.length === 0 && (
         <StatusCallout
-          title="No canvases yet"
-          description="Canvases are configured per project and their boards are read from the canvas folder in the checkout; a configured canvas appears here."
+          title={texts.noCanvasesTitle}
+          description={texts.noCanvasesDescription}
         />
       )}
       {canvases.length > 0 && (
@@ -61,12 +57,12 @@ export const DesignStudioProjectScreen = ({ projectKey }: DesignStudioProjectScr
                     <span className="truncate">{canvas.label ?? canvas.canvasKey}</span>
                   </span>
                   <p className="text-sm text-muted-foreground">
-                    {canvas.boardCount ?? 0} boards
+                    {texts.boardCount(canvas.boardCount ?? 0)}
                     <span className="inline-flex items-center gap-1 pl-3">
-                      <MessageSquare className="size-3.5" aria-hidden /> {canvas.openThreadCount ?? 0} open
+                      <MessageSquare className="size-3.5" aria-hidden /> {texts.openThreadCount(canvas.openThreadCount ?? 0)}
                     </span>
                     <span className="inline-flex items-center gap-1 pl-3">
-                      <Flag className="size-3.5" aria-hidden /> {canvas.decisionCount ?? 0} decisions
+                      <Flag className="size-3.5" aria-hidden /> {texts.decisionCount(canvas.decisionCount ?? 0)}
                     </span>
                   </p>
                   <p className="mt-auto text-xs text-muted-foreground">{canvas.canvasKey}</p>

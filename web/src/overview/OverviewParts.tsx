@@ -10,6 +10,7 @@ import type {
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import { cx } from '../utils/cx';
 import { BoardPicture, canvasHref, minutesAgo } from './CanvasCards';
+import { TILE_GRID_CLASS_NAME } from './coverFrame';
 import { OVERVIEW_VIEWS } from './overviewModel';
 
 const MetricTile = ({ label, value, detail }: { label: string; value: number; detail?: string }) => (
@@ -72,7 +73,7 @@ export const OverviewSkeleton = () => {
           <Skeleton key={index} className="h-20 rounded-2xl" />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className={TILE_GRID_CLASS_NAME}>
         {[0, 1, 2, 3, 4, 5].map(index => (
           <Skeleton key={index} className="h-64 rounded-2xl" />
         ))}

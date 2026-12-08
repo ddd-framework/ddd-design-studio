@@ -358,6 +358,8 @@ export interface DesignStudioBoardPreview {
   thumbnailSmallUrl?: string | null;
   /** Preview-size thumbnail URL; null until it is rendered */
   thumbnailPreviewUrl?: string | null;
+  /** Cover-size thumbnail URL (the top of the board, up to 960 px wide); null until it is rendered or from a backend before 0.13.1 */
+  thumbnailCoverUrl?: string | null;
   objectType?: string | null;
 }
 

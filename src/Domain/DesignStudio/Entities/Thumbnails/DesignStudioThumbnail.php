@@ -39,6 +39,12 @@ class DesignStudioThumbnail extends Entity
     /** @var string The preview copy for the canvas (DesignStudioFilesService::PREVIEW_THUMBNAIL_WIDTH wide, WebP / JPEG) */
     public const string SIZE_PREVIEW = 'preview';
 
+    /**
+     * @var string The cover copy for the start page: the top of the picture, at most twice as high as wide, at most
+     *      DesignStudioFilesService::COVER_THUMBNAIL_WIDTH wide (WebP / JPEG)
+     */
+    public const string SIZE_COVER = 'cover';
+
     /** @var string|null SHA-256 of (content hash, theme hash, renderer version) */
     #[NotNull]
     #[Length(max: 64)]

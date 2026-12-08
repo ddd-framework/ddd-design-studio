@@ -243,7 +243,20 @@ const ENVIRONMENT: DesignStudioEnvironment = {
 };
 ```
 
-The other texts of the studio are fixed English strings.
+Since 0.13.1 every visible text of the start page and the project page comes from these texts (a test renders both
+with every text replaced and finds no other word). New in 0.13.1:
+
+| Entry | Default |
+|---|---|
+| `overviewTitle`, `overviewTitleAccent` | `Design`, `Studio` (the start page title when the screen gets no `title`; the accent in `<em>`, empty = none) |
+| `overviewDescription` | `Design projects and their canvases — review, comment, decide.` (when the screen gets no `description`; empty = none) |
+| `requestFailed` | `Request failed` (a failed request without a message of its own) |
+| `projectDescription`, `projectLoadFailed` | `The canvases of this design project.`, `The canvases could not be loaded` |
+| `projectNotFoundTitle`, `projectNotFoundDescription(projectKey)` | `No design project with this key is configured`, `The design studio knows no project <key>. …` |
+| `noCanvasesTitle`, `noCanvasesDescription` | `No canvases yet`, `Canvases are configured per project …` |
+| `decisionCount(count)` | `1 decision` / `3 decisions` |
+
+The other texts of the canvas and the focus view are fixed English strings.
 
 ## Routes the application creates
 
@@ -273,8 +286,12 @@ The start page keeps `q` (search), `status` (`DRAFT`, `IN_REVIEW`, `APPROVED`, `
   matter, every word must match; boards that match are linked under their canvas); `/` focuses it, Enter on a full
   board code opens that board;
 - filters (status, comments, and type when a project has a generated group), the order, and the view: **tiles**
-  (covers, status, description, figures, last change and its author), **small tiles** (one picture, status, open
-  threads; as many columns as fit, `smallTileColumnCount()`), **list** (one row per canvas);
+  (covers, status, description, figures, last change and its author; at least 280 px wide, as many per row as fit),
+  **small tiles** (one picture, status, open threads; as many columns as fit, `smallTileColumnCount()`), **list** (one
+  row per canvas);
+- covers in a 16:9 frame at most 160 px high, cropped from the top and clipped: a tall board (a long page, a phone
+  screen) never stretches its tile. Tiles, small tiles and the hover preview load the cover copy (`thumbnailCoverUrl`: the top of
+  the board, up to 960 px wide, sharp at twice the tile's width); without it the preview, then the small picture;
 - canvases by project and group (folding a group is a preference), pinned canvases first, archived ones dimmed and last;
 - a hover preview after 400 ms resting on a canvas (larger pictures, sections, the two newest open threads), not on
   touch screens;

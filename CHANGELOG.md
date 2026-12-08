@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+**Start page: smaller tiles, covers that keep their frame and stay sharp, every text translatable.**
+
+- **Fixed: a tall cover stretched its tile.** The cover mosaic is a 16:9 frame at most 160 px high with one row of a
+  definite height (`minmax(0, 1fr)`), clipped; every board picture is laid out absolutely and cropped from the top.
+  A long page or a phone screen no longer grows the tile and its grid row (a page reached ten thousand pixels). Small
+  tiles, list rows, recent places and the hover preview use the same frame.
+- **Changed: smaller tiles.** Tiles are at least 280 px wide, as many per row as fit (`repeat(auto-fill,
+  minmax(min(280px, 100%), 1fr))`): four to five per row on a laptop, eight on a wide screen, one on a phone (two to
+  three before, about 600 px each).
+- **Added: a cover copy of every thumbnail** (`size=cover`, `DesignStudioThumbnail::SIZE_COVER`): the top of the
+  picture, at most twice as high as wide, at most 960 px wide, WebP / JPEG, stored as
+  `<prefix>/thumbnails/<thumbnailKey>-cover-w960.webp` (`DesignStudioFilesService::storeCoverThumbnail()`,
+  `readCoverThumbnail()`, `getCoverThumbnailObjectKey()`). `GET /overview` sends `thumbnailCoverUrl` per picture;
+  tiles, small tiles and the hover preview load it instead of the 120 px copy, so covers are sharp on 2x screens. The
+  thumbnail key does not change: nothing is rendered anew; an existing thumbnail gets its cover on first request (the
+  full picture is delivered until it is made), and the prune deletes covers with their thumbnail. A board narrower
+  than 960 px keeps its width (a phone board rendered at 390 px).
+- **Fixed: fixed English strings on the start page and the project page.** New `DesignStudioTexts` entries
+  `overviewTitle`, `overviewTitleAccent`, `overviewDescription`, `requestFailed`, `projectDescription`,
+  `projectLoadFailed`, `projectNotFoundTitle`, `projectNotFoundDescription(projectKey)`, `noCanvasesTitle`,
+  `noCanvasesDescription`, `decisionCount(count)`; English defaults unchanged. The screen's `title` and `description`
+  props still win. An application that translates the start page adds these keys to its `texts`.
+
 ## 0.13.0
 
 **A start page that answers "where are we": groups, status, pictures, last change, search, recent places.**

@@ -60,8 +60,8 @@ database.
 - `mgamadeus/ddd` ^3.15.3 and `mgamadeus/ddd-argus` ^1.3.3 (installed as dependencies)
 - A named store of the framework's object storage for snapshots and thumbnails (optional; see
   [Object storage](#7-object-storage))
-- Imagick (optional): only for the reduced copies of a thumbnail (120 px PNG, 640 px WebP / JPEG preview); without it
-  the full picture is delivered instead
+- Imagick (optional): only for the reduced copies of a thumbnail (120 px PNG, 640 px WebP / JPEG preview, 960 px
+  WebP / JPEG cover); without it the full picture is delivered instead
 - For thumbnails: a renderer HTTP service and a Messenger worker (optional)
 
 ## Installation
@@ -499,8 +499,12 @@ see [Commented states](#commented-states-what-a-thread-keeps)), `<prefix>/thumbn
 `<prefix>/thumbnails/<thumbnailKey>-w120.png`, and a preview for middle zoom levels, at most 640 px wide, as
 `<prefix>/thumbnails/<thumbnailKey>-w640.webp` (`.jpg` where Imagick has no WebP). The canvas loads the full PNG only
 when a board is drawn wider than 800 px; a thumbnail stored before previews existed gets its preview on first request.
-A thumbnail exists once its full picture is stored (the row is written then); the small and the preview copy are
-stored afterwards, each on its own, and one that could not be stored is made on its first request. A full picture
+The start page's tiles load a cover copy: the top of the picture, at most twice as high as wide, at most 960 px wide
+(a narrower board keeps its width), as `<prefix>/thumbnails/<thumbnailKey>-cover-w960.webp` (`.jpg` without WebP).
+The thumbnail key is the same, so no thumbnail is rendered anew; a thumbnail stored before covers existed (0.13.1)
+gets its cover on first request, and the full picture is delivered until it can be made.
+A thumbnail exists once its full picture is stored (the row is written then); the small, the preview and the cover
+copy are stored afterwards, each on its own, and one that could not be stored is made on its first request. A full picture
 that is already in the store is not uploaded again.
 
 ### `renderer.php` — `DesignStudio.renderer`
@@ -1122,7 +1126,7 @@ Comments written through the API have the author kind `USER`. A comment text has
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/boards/{projectKey}/{canvasKey}/{boardKey}` | the board HTML for the sandboxed iframe in the state the URL names; query `token` (required), `contentHash`, `assetsHash`, `theme`, `themeHash`, `site=1` (the site view: with the navigation script), `scripts=1` (set by the canvas view for a board whose scripts run; keeps cached copies apart) |
-| GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG) |
+| GET | `/thumbnails/{thumbnailKey}` | a thumbnail; query `token` (required), `size` (`full` PNG, `small` PNG, `preview` WebP / JPEG, `cover` WebP / JPEG: the top of the board for the start page) |
 | GET | `/assets/{projectKey}/{canvasKey}/{assetPath}` | an image of the canvas' `assets/` folder; query `token` (required), `v` (the file's blob hash: the checkout's file when it matches, else the copy kept with a commented version) |
 | GET | `/designSystems/{designSystemKey}/runtime/{fileName}` | a file of the design system's runtime ([Runtime route](#runtime-route)); query `token` (required), `v` (SHA-256 of the file) |
 | GET | `/designSystems/{designSystemKey}/{filePath}` | a stylesheet, font or image of a design system (`styles/…`, `fonts/…`, `images/…`); query `token` (required), `v` (the file's blob hash, as for asset files), `designSystemHash` (stylesheets: the state whose file versions the rewritten references name; without it the checkout's state, not immutable) |
@@ -1340,7 +1344,7 @@ again on demand.
   current board has are not attributed to any project and are left for a run without `--project`.
 - No renderer configured: the command compares nothing.
 
-**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the preview copies, the small copy, the
+**Deleting** (`DesignStudioThumbnailsService::deleteThumbnailWithPictures()`): the preview and cover copies, the small copy, the
 full picture (`DesignStudioFilesService::deleteThumbnailObjects()`, which deletes only the keys of that very thumbnail),
 then the row. A failed object delete keeps the row and is reported with its key; the next run deletes what is left.
 The exit code is then 1. Rows are read and deleted without account rights, as the thread prune does.

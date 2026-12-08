@@ -55,8 +55,17 @@ class DesignStudioFilesService extends Service
     /** @var int Width of the preview copy of a thumbnail (canvas zoom levels below the full picture), in pixels */
     public const int PREVIEW_THUMBNAIL_WIDTH = 640;
 
-    /** @var int Quality of the preview copy (WebP, else JPEG) */
+    /** @var int Quality of the preview and the cover copy (WebP, else JPEG) */
     public const int PREVIEW_THUMBNAIL_QUALITY = 78;
+
+    /**
+     * @var int Width of the cover copy of a thumbnail (the start page's pictures, sharp at twice their CSS width), in
+     *      pixels; a narrower board keeps its width
+     */
+    public const int COVER_THUMBNAIL_WIDTH = 960;
+
+    /** @var int Height of the cover copy at most, as a multiple of its width: the top of a long page, cropped */
+    public const int COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH = 2;
 
     /**
      * Keeps the content of a board version.
@@ -597,6 +606,55 @@ class DesignStudioFilesService extends Service
         if ($imagick->getImageWidth() > static::PREVIEW_THUMBNAIL_WIDTH) {
             $imagick->thumbnailImage(static::PREVIEW_THUMBNAIL_WIDTH, 0);
         }
+        $preview = static::encodeReducedCopy($imagick, $isWebpAvailable);
+        $objectKey = $this->getPreviewThumbnailObjectKey($thumbnailKey, $isWebpAvailable ? 'webp' : 'jpg');
+        $objectStorage->putObject($objectKey, $preview, $isWebpAvailable ? 'image/webp' : 'image/jpeg');
+        return $preview;
+    }
+
+    /**
+     * Keeps a cover copy of a thumbnail for the start page: the top of the picture, at most
+     * COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH times as high as wide, then at most COVER_THUMBNAIL_WIDTH wide (a
+     * narrower board is not enlarged), WebP (JPEG on white without WebP). A tile crops its pictures from the top, so
+     * the rest of a long page is never shown there and is not sent either. Found by its thumbnail key
+     * (readCoverThumbnail()); no column holds its object key.
+     * @param string $thumbnailKey SHA-256 that identifies the thumbnail
+     * @param string $png PNG bytes of the full thumbnail
+     * @return string|null the cover's bytes, null when no store is configured or the image library (Imagick) is missing
+     * @throws InternalErrorException when the store fails
+     * @throws ImagickException
+     */
+    public function storeCoverThumbnail(string $thumbnailKey, string $png): ?string
+    {
+        $objectStorage = $this->getThumbnailObjectStorage();
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey) || !class_exists(Imagick::class)) {
+            return null;
+        }
+        $isWebpAvailable = Imagick::queryFormats('WEBP') !== [];
+        $imagick = static::readPng($png);
+        $maximumHeight = $imagick->getImageWidth() * static::COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH;
+        if ($imagick->getImageHeight() > $maximumHeight) {
+            $imagick->cropImage($imagick->getImageWidth(), $maximumHeight, 0, 0);
+            $imagick->setImagePage(0, 0, 0, 0);
+        }
+        if ($imagick->getImageWidth() > static::COVER_THUMBNAIL_WIDTH) {
+            $imagick->thumbnailImage(static::COVER_THUMBNAIL_WIDTH, 0);
+        }
+        $cover = static::encodeReducedCopy($imagick, $isWebpAvailable);
+        $objectKey = $this->getCoverThumbnailObjectKey($thumbnailKey, $isWebpAvailable ? 'webp' : 'jpg');
+        $objectStorage->putObject($objectKey, $cover, $isWebpAvailable ? 'image/webp' : 'image/jpeg');
+        return $cover;
+    }
+
+    /**
+     * The bytes of a reduced copy (preview, cover): metadata stripped, WebP, else JPEG on white.
+     * @param Imagick $imagick the reduced picture; cleared afterwards
+     * @param bool $isWebpAvailable
+     * @return string
+     * @throws ImagickException
+     */
+    protected static function encodeReducedCopy(Imagick $imagick, bool $isWebpAvailable): string
+    {
         $imagick->stripImage();
         if (!$isWebpAvailable) {
             $imagick->setImageBackgroundColor('white');
@@ -604,11 +662,39 @@ class DesignStudioFilesService extends Service
         }
         RasterImageDecoder::setOutputFormat($imagick, $isWebpAvailable ? RasterImageDecoder::FORMAT_WEBP : RasterImageDecoder::FORMAT_JPEG);
         $imagick->setImageCompressionQuality(static::PREVIEW_THUMBNAIL_QUALITY);
-        $preview = $imagick->getImageBlob();
+        $bytes = $imagick->getImageBlob();
         $imagick->clear();
-        $objectKey = $this->getPreviewThumbnailObjectKey($thumbnailKey, $isWebpAvailable ? 'webp' : 'jpg');
-        $objectStorage->putObject($objectKey, $preview, $isWebpAvailable ? 'image/webp' : 'image/jpeg');
-        return $preview;
+        return $bytes;
+    }
+
+    /**
+     * @param string $thumbnailKey
+     * @return string|null the cover copy's bytes (WebP or JPEG), null when there is none (yet)
+     * @throws InternalErrorException when the store fails
+     */
+    public function readCoverThumbnail(string $thumbnailKey): ?string
+    {
+        $objectStorage = $this->getThumbnailObjectStorage();
+        if ($objectStorage === null || !preg_match('/^[0-9a-f]{64}$/', $thumbnailKey)) {
+            return null;
+        }
+        foreach (['webp', 'jpg'] as $extension) {
+            $cover = $objectStorage->getObjectContent($this->getCoverThumbnailObjectKey($thumbnailKey, $extension));
+            if ($cover !== null) {
+                return $cover;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param string $thumbnailKey
+     * @param string $extension `webp` or `jpg`
+     * @return string `<prefix>/thumbnails/<thumbnailKey>-cover-w960.<extension>`
+     */
+    public function getCoverThumbnailObjectKey(string $thumbnailKey, string $extension): string
+    {
+        return $this->getKeyPrefix() . '/thumbnails/' . $thumbnailKey . '-cover-w' . static::COVER_THUMBNAIL_WIDTH . '.' . $extension;
     }
 
     /**
@@ -669,7 +755,7 @@ class DesignStudioFilesService extends Service
     }
 
     /**
-     * Deletes the pictures of one thumbnail: both possible preview copies (WebP, JPEG), the small copy, then the full
+     * Deletes the pictures of one thumbnail: both possible preview and cover copies (WebP, JPEG), the small copy, then the full
      * picture. A missing object is no error. The stored keys must be exactly this thumbnail's keys, or nothing is
      * deleted: a row never removes another thumbnail's picture or a foreign object of a shared store.
      * @param string $thumbnailKey
@@ -693,6 +779,8 @@ class DesignStudioFilesService extends Service
         foreach ([
             $this->getPreviewThumbnailObjectKey($thumbnailKey, 'webp'),
             $this->getPreviewThumbnailObjectKey($thumbnailKey, 'jpg'),
+            $this->getCoverThumbnailObjectKey($thumbnailKey, 'webp'),
+            $this->getCoverThumbnailObjectKey($thumbnailKey, 'jpg'),
             $this->getSmallThumbnailObjectKey($thumbnailKey),
             $objectKey,
         ] as $thumbnailObjectKey) {

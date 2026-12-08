@@ -121,6 +121,19 @@ export const DEFAULT_DESIGN_STUDIO_TEXTS: DesignStudioTexts = {
   noBoardsYet: 'No boards yet',
   expiringThreads: (count, idleDays) =>
     `${count} ${count === 1 ? 'thread expires' : 'threads expire'} soon (threads idle for ${idleDays} days are deleted) — open the board and choose “Keep”.`,
+  overviewTitle: 'Design',
+  overviewTitleAccent: 'Studio',
+  overviewDescription: 'Design projects and their canvases — review, comment, decide.',
+  requestFailed: 'Request failed',
+  projectDescription: 'The canvases of this design project.',
+  projectLoadFailed: 'The canvases could not be loaded',
+  projectNotFoundTitle: 'No design project with this key is configured',
+  projectNotFoundDescription: projectKey =>
+    `The design studio knows no project ${projectKey}. Projects and their canvases are configured in the backend and read from the checkout folder.`,
+  noCanvasesTitle: 'No canvases yet',
+  noCanvasesDescription:
+    'Canvases are configured per project and their boards are read from the canvas folder in the checkout; a configured canvas appears here.',
+  decisionCount: count => (count === 1 ? '1 decision' : `${count} decisions`),
 };
 
 /** The defaults with the application's replacements on top; an entry that is missing or `undefined` keeps its default. */

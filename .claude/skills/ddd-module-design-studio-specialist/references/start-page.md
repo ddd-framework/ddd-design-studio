@@ -32,6 +32,25 @@ Part of the skill `ddd-module-design-studio-specialist`. Complete reference: the
 warning); the config wins. A board's author: `<meta name="design-author" content="Jane Doe">` in the file, else
 `"author"` of its `boards` entry.
 
+## Tiles and covers
+
+Tiles are at least 280 px wide, as many per row as fit (auto-fill). Their cover mosaic is a 16:9 frame at most 160 px
+high with one row of a definite height, clipped; each picture is laid out absolutely and cropped from the top, so a
+tall board (a long page, a phone screen) never stretches the tile or its row. Tiles, small tiles and the hover
+preview load `DesignStudioBoardPreview::$thumbnailCoverUrl` (`size=cover`, `DesignStudioThumbnail::SIZE_COVER`): the
+top of the picture, at most `DesignStudioFilesService::COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH` (2) times as high as
+wide, at most `DesignStudioFilesService::COVER_THUMBNAIL_WIDTH` (960) wide, WebP / JPEG
+(`DesignStudioFilesService::storeCoverThumbnail()`, `DesignStudioFilesService::readCoverThumbnail()`, object key
+`DesignStudioFilesService::getCoverThumbnailObjectKey()`: `<prefix>/thumbnails/<thumbnailKey>-cover-w960.webp`). It is stored with
+every new thumbnail and made on first request for older ones (the full picture is delivered until then); the
+thumbnail key does not change. A board narrower than the cover is not enlarged: a phone board rendered at 390 px stays
+390 px wide, the most a 1x render holds.
+
+## Texts
+
+Every visible text of the start page and the project page comes from `DesignStudioTexts` (English defaults in
+`web/src/provider/texts.ts`); an application passes its translations as `environment.texts`.
+
 ## Status
 
 A configured `status` wins. Otherwise it is derived from the board statuses with the module's default keys: no board →

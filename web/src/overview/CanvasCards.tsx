@@ -8,6 +8,13 @@ import { boardCodeUrlValue, CODE_PARAM } from '../canvas/boardCode';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import type { DesignStudioStatusTone } from '../provider/types';
 import { cx } from '../utils/cx';
+import {
+  BOARD_PICTURE_FRAME_CLASS_NAME,
+  BOARD_PICTURE_IMAGE_CLASS_NAME,
+  boardPictureUrl,
+  coverMosaicClassName,
+  coverMosaicCount,
+} from './coverFrame';
 import { backendTime, HOVER_PREVIEW_DELAY_MS, matchingBoards, type OverviewCanvasEntry } from './overviewModel';
 
 const STATUS_TONES: Record<string, DesignStudioStatusTone> = {
@@ -45,28 +52,32 @@ export const CanvasStatusPill = ({ canvas }: { canvas: DesignStudioCanvasSummary
   );
 };
 
-/** One board picture, or a placeholder until it is rendered. */
+/**
+ * One board picture, or a placeholder until it is rendered. `small` (120 px) for list rows and recent places,
+ * `cover` (the top of the board, up to 960 px) for tiles and the hover preview; a missing size falls back to the next
+ * smaller one.
+ */
 export const BoardPicture = ({
   preview,
   size = 'small',
   className,
 }: {
   preview: DesignStudioBoardPreview | null | undefined;
-  size?: 'small' | 'preview';
+  size?: 'small' | 'preview' | 'cover';
   className?: string;
 }) => {
   const { apiBaseUrl } = useDesignStudio();
   const texts = useDesignStudioTexts();
-  const url = size === 'preview' ? (preview?.thumbnailPreviewUrl ?? preview?.thumbnailSmallUrl) : preview?.thumbnailSmallUrl;
+  const url = boardPictureUrl(preview, size);
   return (
-    <div className={cx('relative overflow-hidden bg-tint', className)}>
+    <div className={cx(BOARD_PICTURE_FRAME_CLASS_NAME, className)}>
       {url ? (
         <img
           src={`${apiBaseUrl}${url}`}
           alt={preview?.title ?? preview?.boardKey ?? ''}
           loading="lazy"
           decoding="async"
-          className="size-full object-cover object-top"
+          className={BOARD_PICTURE_IMAGE_CLASS_NAME}
         />
       ) : (
         <span className="flex size-full items-center justify-center text-muted-foreground" title={texts.thumbnailMissing}>
@@ -160,7 +171,7 @@ const MatchingBoardLinks = ({ entry, query, canvasPath }: { entry: OverviewCanva
 };
 
 /** The preview that opens when the pointer rests on a canvas: covers large, sections, newest open threads. */
-const CanvasHoverPreview = ({ canvas }: { canvas: DesignStudioCanvasSummary }) => {
+export const CanvasHoverPreview = ({ canvas }: { canvas: DesignStudioCanvasSummary }) => {
   const { formatDateTime } = useDesignStudio();
   const texts = useDesignStudioTexts();
   const previews = canvas.previewBoards?.elements ?? [];
@@ -175,7 +186,7 @@ const CanvasHoverPreview = ({ canvas }: { canvas: DesignStudioCanvasSummary }) =
         <div className="grid grid-cols-2 gap-2">
           {previews.slice(0, 4).map(preview => (
             <figure key={preview.boardKey} className="space-y-1">
-              <BoardPicture preview={preview} size="preview" className="aspect-[4/3] rounded-lg" />
+              <BoardPicture preview={preview} size="cover" className="aspect-[4/3] rounded-lg" />
               <figcaption className="truncate text-xs text-muted-foreground">{preview.code ?? preview.title}</figcaption>
             </figure>
           ))}
@@ -275,18 +286,18 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
   const { canvas, project } = entry;
   const canvasPath = paths.canvas(project.projectKey ?? '', canvas.canvasKey ?? '');
   const previews = canvas.previewBoards?.elements ?? [];
-  const coverCount = Math.max(1, Math.min(3, canvas.coverBoardCount ?? previews.length));
+  const coverCount = coverMosaicCount(canvas.coverBoardCount, previews.length);
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
       <Link
         href={canvasPath}
         className="flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-shadow hover:shadow-md focus-visible:shadow-md"
       >
-        <div className={cx('grid aspect-[16/9] gap-0.5 bg-tint', coverCount === 1 ? 'grid-cols-1' : coverCount === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
+        <div className={coverMosaicClassName(coverCount)}>
           {previews.length === 0 ? (
             <span className="flex items-center justify-center text-sm text-muted-foreground">{texts.noBoardsYet}</span>
           ) : (
-            previews.slice(0, coverCount).map(preview => <BoardPicture key={preview.boardKey} preview={preview} className="size-full" />)
+            previews.slice(0, coverCount).map(preview => <BoardPicture key={preview.boardKey} preview={preview} size="cover" className="size-full" />)
           )}
         </div>
         <div className="flex flex-1 flex-col gap-1.5 p-3">
@@ -324,7 +335,7 @@ export const CanvasSmallTile = ({ entry, query, hasHoverPreview, onTogglePin }: 
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
       <Link href={canvasPath} className="flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
-        <BoardPicture preview={cover} className="aspect-[4/3]" />
+        <BoardPicture preview={cover} size="cover" className="aspect-[4/3]" />
         <div className="space-y-1 p-2">
           <div className="flex items-center justify-between gap-1">
             <span className="truncate text-sm font-medium">{canvas.label ?? canvas.canvasKey}</span>

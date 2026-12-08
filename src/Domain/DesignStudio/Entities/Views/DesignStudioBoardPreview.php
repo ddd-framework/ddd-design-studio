@@ -25,4 +25,10 @@ class DesignStudioBoardPreview extends ValueObject
 
     /** @var string|null Preview-size thumbnail in the canvas' reference theme; null until it is rendered */
     public ?string $thumbnailPreviewUrl = null;
+
+    /**
+     * @var string|null Cover-size thumbnail (the top of the board, sharp in a tile on a high-density screen) in the
+     *      canvas' reference theme; null until it is rendered
+     */
+    public ?string $thumbnailCoverUrl = null;
 }

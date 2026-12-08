@@ -487,6 +487,28 @@ export interface DesignStudioTexts {
   noBoardsYet: string;
   /** Under the page: threads that expire soon (`idleDays` = days a thread may be idle). */
   expiringThreads: (count: number, idleDays: number) => string;
+  /** Start page title, first part (when the screen gets no `title`). */
+  overviewTitle: string;
+  /** Start page title, accent part shown in `<em>` after `overviewTitle` (empty = none). */
+  overviewTitleAccent: string;
+  /** Line under the start page title (when the screen gets no `description`; empty = none). */
+  overviewDescription: string;
+  /** Fallback message of a failed request that carries no message of its own (start page, project page). */
+  requestFailed: string;
+  /** Project page: the line under the project name. */
+  projectDescription: string;
+  /** Project page: the canvases could not be loaded. */
+  projectLoadFailed: string;
+  /** Project page: no project has this key (title). */
+  projectNotFoundTitle: string;
+  /** Project page: no project has this key (what to do). */
+  projectNotFoundDescription: (projectKey: string) => string;
+  /** Project page: a project without canvases (title). */
+  noCanvasesTitle: string;
+  /** Project page: a project without canvases (what to do). */
+  noCanvasesDescription: string;
+  /** Project page: recorded decisions of a canvas. */
+  decisionCount: (count: number) => string;
 }
 
 // --- environment ----------------------------------------------------------------------------------------------------
