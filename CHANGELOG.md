@@ -12,6 +12,10 @@ keys).**
   `hiddenPins`, `copySelectedReferences`, `zoomToSection`, `showResolvedThreads`), toggles take their state
   (`toggleComments(isOpen)`, `toggleDecision(isDecision)`, …). The section of boards without a section was titled in
   German (`Weitere Boards`); its default is now `Other boards` (`otherBoards`).
+  Existing keys now also serve the canvas: `boardCount` on a section (`1 board`, before `1 boards`), `openThreadCount`
+  in the focus view, `filtersButton(activeCount)` as the accessible name of the filter button (`Filters (2)` while
+  filters are active, before always `Filters`), `filterStatus`, `filterAll`, `clearFilters`, `requestFailed`. The
+  design reference copied for an agent stays English.
 - **Fixed (npm): the comments button of the site view had no accessible name;** it takes `toggleComments(isOpen)`.
 - **Changed (npm): `DesignStudioReviewsScreen`** takes its title, description and empty state from the texts
   (`reviewsTitle`, `reviewsDescription`, `reviewsEmptyTitle`, `reviewsEmptyDescription`); its `description` and

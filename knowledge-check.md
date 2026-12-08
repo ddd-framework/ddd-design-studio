@@ -59,7 +59,39 @@ check (npm) OK; `ddd-knowledge-check check --dir .` OK. No PHP touched, `vendor/
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Pending.
+Reviewed the net diff `v0.16.1..9dd39bb` against the old sources, not against the handoff.
+
+- **Defaults equal the old texts.** Every replaced literal of `src/canvas` and `src/screens` was compared with its new
+  default (all 114 keys read, not sampled): identical except the documented ones — `otherBoards` (`Weitere Boards` →
+  `Other boards`) and the plural forms of `canvasCounts` (`1 boards · 1 sections` → `1 board · 1 section`), `hiddenPins`
+  and `copySelectedReferences` (`pin(s)` / `board(s)`). `regionSize` gives the old JSX output
+  (`Region 120,340 · 600 × 200 px`); `threadLabel(null)`, `threadResolved(null)` and `toggleDecision` give the old
+  branches. Three small output changes the build session did not list, all through keys that existed before:
+  section nodes use `boardCount` (`1 board` instead of `1 boards`), the filter button's accessible name uses
+  `filtersButton(activeCount)` (`Filters (2)` while filters are active, before always `Filters`), and
+  `viewportWidthHandle` gets a rounded width. Added to the CHANGELOG entry together with the other reused keys
+  (`openThreadCount`, `filterStatus`, `filterAll`, `clearFilters`, `requestFailed`).
+- **No text as markup.** No `dangerouslySetInnerHTML` / `innerHTML` in `src/`. `siteNoPagesDescription` (with
+  `<meta name="design-route" …>`) is a plain string passed as `description` (`ReactNode`) to the host's
+  `StatusCallout`; React renders it as text, as before.
+- **Partial texts.** `environment.texts` is `Partial<DesignStudioTexts>`; `resolveDesignStudioTexts()` spreads the
+  defined entries over `DEFAULT_DESIGN_STUDIO_TEXTS` (an `undefined` entry keeps the default). A host passes none of the
+  114 keys and compiles; `texts.test.ts` covers the fallback.
+- **Guard test.** Probed by hand: JSX text (`Device frame` in `ViewportControls.tsx`), a conditional `aria-label` and a
+  `normalizeDddError()` fallback (`BoardStatusChips.tsx`) each fail the scan with file and line; reverted. The current
+  sources pass, so no false positive in the code as it is (`className`, `value`, `key` and conditions are no sinks).
+  The allowlist entry `HTML` is the download choice beside `downloadPng` — a file format, no language. Known gaps
+  (literal kept in a variable first, tuple arrays) are listed above.
+- **`designReference.ts` stays English.** Before this pass only this file said so; now `web/README.md` › "Texts" and
+  › "Reference helpers" and the CHANGELOG entry say it too.
+- **Exports.** `computeCanvasLayout()` and `viewportLabel()` are not exported from `src/index.ts` or
+  `src/canvas/index.ts` (the canvas entry exports only `DesignStudioCanvasScreen`); their new parameters break no host.
+  `DesignStudioReviewsScreen`'s `description` / `emptyDescription` props still win (`??` over the text).
+- **Public repository.** The diff names no application, person or local path.
+
+Runs of this session in `web/`: `pnpm typecheck` OK, `pnpm test` 216 pass, `pnpm build` with package check OK;
+`ddd-knowledge-check release --since v0.16.1 --dir .`: 0 new symbols, 0 consistency findings, only the expected
+"does not name the version 0.16.1" (version fields are bumped at release).
 
 ## Open points
 

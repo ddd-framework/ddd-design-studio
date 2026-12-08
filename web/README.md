@@ -291,7 +291,9 @@ the reviews screen comes from here too (accessible names, placeholders and toolt
 (`src/provider/textLiterals.test.ts`) scans the components and fails on an English literal in JSX text, in a prop users
 read (`placeholder`, `title`, `aria-label`, `alt`, `label`, `description`, `…Label`, `…Placeholder`, `…Hint`, …), in a
 toast or in an error fallback; its allowlist names the few literals that are no language (`HTML` as a file format).
-Product names, board codes, hashes, units and numbers stay as they are. New in 0.16.2:
+Product names, board codes, hashes, units and numbers stay as they are. The design reference a user copies for an
+agent (`buildDesignReference()`, see "Reference helpers") is a plain-text format for agents and stays English, author
+fallback `Unknown` included. New in 0.16.2:
 
 | Entry | Default |
 |---|---|
@@ -814,7 +816,7 @@ the main entry, for a host page of its own beside the studio's.
 ## Reference helpers
 
 `buildDesignReference(input)` builds the plain-text block that names one board (optionally a region, a comment thread,
-a note) for an agent; `buildBoardDeepLink(pageUrl, boardKey, themeId, mode, viewport?)` the link that reopens the board
+a note) for an agent, in English whatever `environment.texts` says; `buildBoardDeepLink(pageUrl, boardKey, themeId, mode, viewport?)` the link that reopens the board
 in the focus view. Both are pure and exported from the main entry.
 
 ## Development
