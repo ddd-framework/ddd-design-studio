@@ -57,7 +57,7 @@ database.
 ## Requirements
 
 - PHP as required by `mgamadeus/ddd` ^3.15
-- `mgamadeus/ddd` ^3.15.3 and `mgamadeus/ddd-argus` ^1.3.3 (installed as dependencies)
+- `mgamadeus/ddd` ^3.63.1 and `mgamadeus/ddd-argus` ^1.3.3 (installed as dependencies)
 - A named store of the framework's object storage for snapshots and thumbnails (optional; see
   [Object storage](#7-object-storage))
 - Imagick (optional): only for the reduced copies of a thumbnail (120 px PNG, 640 px WebP / JPEG preview, 1280 px and
@@ -485,7 +485,8 @@ column of 32 characters.
 The layout of the start page's tiles. Settings: each key is read with `Config::getSetting()`, so an application file
 (`config/app/DesignStudio/overview.php`) or a stage file (`config/app/@stages/<APP_STAGE>/DesignStudio/overview.php`)
 names only the keys it changes; the others keep the default. A value out of its bounds falls back to its default and is
-logged once per process as a warning; the page never breaks over it. `GET /overview` answers the effective values as
+logged once per process as a warning; the page never breaks over it. The layout is one for the whole start page (no
+per-project key in `projects.php`: the pinned section mixes projects). `GET /overview` answers the effective values as
 `overviewLayout` (`DesignStudioOverviewLayout`: `tiles`, `smallTiles`, each a `DesignStudioTileLayout`).
 
 | Key | Meaning | Bounds | Default |

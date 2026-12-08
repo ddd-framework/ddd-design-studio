@@ -45,7 +45,8 @@ key with `Config::getSetting()`, so an application or stage file names only what
 | `smallTiles.minimumWidth` / `smallTiles.maximumColumns` / `smallTiles.gap` | as above | `220` / `6` / `12` |
 
 An invalid value is its default and is logged once per process as a warning
-(`DesignStudioOverviewService::reportInvalidLayoutSetting()`); the page never breaks. `GET /overview` answers the
+(`DesignStudioOverviewService::reportInvalidLayoutSetting()`); the page never breaks. One layout for the whole start
+page: `projects.php` has no per-project key (the pinned section mixes projects). `GET /overview` answers the
 effective values as `DesignStudioOverview::$overviewLayout` (`DesignStudioOverviewLayout::$tiles`,
 `DesignStudioOverviewLayout::$smallTiles`, each a `DesignStudioTileLayout`: `DesignStudioTileLayout::$minimumWidth`,
 `DesignStudioTileLayout::$maximumColumns`, `DesignStudioTileLayout::$gap`, `DesignStudioTileLayout::$coverAspectRatio`;

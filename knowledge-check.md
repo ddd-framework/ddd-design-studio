@@ -61,7 +61,47 @@ root, summary row class, no tile `img` before measurement).
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Pending.
+Done by a reviewing session over `3e81ee7` (since v0.13.3). Read: CHANGELOG `## Unreleased`, README.md (`overview.php`,
+object storage, routes, pruning), web/README.md, references/start-page.md, SKILL.md, and against them the net diff of
+`src/`, `config/`, `web/src/` (`coverFrame.ts`, `CanvasCards.tsx`, `OverviewParts.tsx`, the overview screen,
+`api/types.ts`) and the tests.
+
+- **Settings standard.** Every key goes through `Config::getSetting()` without a legacy env name: application config
+  (its stage file first), then the module's file; no env variable. The path `DesignStudio.overview` is the module's
+  own config folder (`config/app/DesignStudio/`, beside `projects.php`, `retention.php`). A stage file is covered by
+  `DesignStudioOverviewLayoutTest`. An invalid value warns once per setting path per process (static map, reset
+  only by `resetReportedInvalidLayoutSettings()`), so a page view per request does not repeat it; under PHP-FPM that
+  is once per worker process, as the docs say.
+- **`overviewLayout`.** `DesignStudioOverviewLayout` / `DesignStudioTileLayout` are ValueObjects with typed scalar
+  fields, no array. The field is additive and nullable in `api/types.ts`; the frontend resolves each value with the
+  same defaults and bounds when it is missing or invalid, so an older frontend ignores it and a newer one survives an
+  older backend.
+- **Inline styles and CSP.** The values are React `style` props: on a client render React sets them through the
+  CSSOM (`style.setProperty`), which `style-src` does not block. The grids render only after the overview query
+  answered, i.e. on the client. Only the root guards and the skeleton grid can come as `style` attributes from a
+  server render; under a CSP without `style-src 'unsafe-inline'` those would be dropped (the root keeps `min-w-0
+  max-w-full` as classes, loses only `overflow-x: clip`; the skeleton stacks). The package already used `style`
+  props before (canvas, board nodes), and nowhere asks hosts for a CSP without `'unsafe-inline'` for styles (its CSP
+  text is about the board iframes and content routes).
+- **Covers.** New copies come from the stored full picture via `readPng()` (`RasterImageDecoder::detectFormat()` +
+  `readBlob()`), cut and encoded as before; the 960 px copy is read only as a fallback; `deleteThumbnailObjects()`
+  deletes every width of `getAllCoverThumbnailWidths()` in both extensions; the DTO's `Choice` admits
+  `coverMedium`; the route checks `isBoardContentVisibleTo()` before `getThumbnailContent()` for every size.
+- **Picture loading.** A cover renders no `img` until its frame has a measured width above 0: measured in a layout
+  effect on mount, then by `ResizeObserver`. A server render or a hidden frame shows the empty tinted frame until
+  the client measures it (a background tab still lays out). The one path that stays empty is a browser without
+  `ResizeObserver` whose frame is 0 wide at mount; such a browser (Safari before 13.1) also lacks `aspect-ratio`
+  (Safari 15), which the mosaic needs for any height, so it is outside the page's floor.
+- **Host-visible changes** documented: small tiles one column on a phone (added to the CHANGELOG by this pass), one
+  layout for the whole page without a per-project key (added to the CHANGELOG, README `overview.php` and
+  references/start-page.md by this pass), host CSS overrides of 0.13.x to remove.
+- **Public repository.** No host or application name, no local path in the diff.
+- Fixed by this pass: the thumbnail route's docblock and the DTO's `size` docblock named no `coverMedium`.
+- Runs: `vendor/bin/phpunit` 323 tests OK; `web/`: typecheck OK, 122 tests pass, build and package check OK.
+
+## Fixed after the pass
+
+- `mgamadeus/ddd` floor raised to `^3.63.1` (composer.json, README requirements): the first-request cover copies after the upgrade are written by rename, so a parallel reader never gets a cut-off cover cached as immutable.
 
 ## Open points
 

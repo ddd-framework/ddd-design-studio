@@ -4,6 +4,8 @@
 
 **Start page: tiles the host configures, one shared default, sharp covers at large resolutions (minor: 0.14.0).**
 
+- **Changed (Composer):** requires `mgamadeus/ddd` `^3.63.1` (filesystem object storage writes by rename; the new cover copies are made on first request, often in parallel).
+
 - **Added: configurable tile layout**, `config/app/DesignStudio/overview.php` (`DesignStudio.overview`), read key by
   key with `Config::getSetting()` (an application file or a stage file names only the keys it changes):
   `tiles.minimumWidth` (340, bounds 120–1200), `tiles.maximumColumns` (4, 1–12), `tiles.gap` (20, 0–64),
@@ -21,7 +23,10 @@
   100%), 1fr))` — at least the minimum width, at most the column cap, one column on a phone. With the defaults and
   the drawn page (256 px navigation, 32 px padding): 3 tiles of 360 px at 1440, 4 of 375 at 1880, 4 of 545 at 2560;
   small tiles 4 / 6 / 6 per row, at least 220 px. **The fixed sizes of 0.13.2 / 0.13.3 are gone** (`minmax(240px)`
-  tiles, `minmax(168px)` small tiles, the 172 / 150 px mosaic height, the `sm:gap-*` steps).
+  tiles, `minmax(168px)` small tiles, the 172 / 150 px mosaic height, the `sm:gap-*` steps). **Small tiles show one
+  column on a phone** (two before: two of 220 px do not fit a phone screen; a lower `smallTiles.minimumWidth` brings
+  two back). The layout is one for the whole start page: there is no per-project key in `projects.php` (the pinned
+  section mixes projects).
 - **Changed: the cover mosaic** takes its height from `aspect-ratio: var(--design-studio-cover-aspect)` (16:10: 224 px
   at 1440, 339 px at 2560) instead of `h-[150px] sm:h-[172px]`; definite rows, clipped cells with `min-height: 0`,
   pictures cropped from the top left as before. The small tile's cover strip keeps its fixed height.
