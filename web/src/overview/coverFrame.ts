@@ -9,20 +9,20 @@
 /** Narrowest tile in CSS pixels: as many tiles per row as fit (four in a 1120 px wide page), one on a narrow phone. */
 export const TILE_MINIMUM_WIDTH = 240;
 
-/** Gap between tiles in CSS pixels (`gap-5`). */
+/** Gap between tiles in CSS pixels from the `sm` width on (`sm:gap-5`); 12 px on a phone (`gap-3`), as drawn. */
 export const TILE_GAP = 20;
 
 /** The grid of tiles: auto-fill columns of at least TILE_MINIMUM_WIDTH (the container's width when narrower). */
-export const TILE_GRID_CLASS_NAME = 'grid gap-5 grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))]';
+export const TILE_GRID_CLASS_NAME = 'grid gap-3 sm:gap-5 grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))]';
 
 /** Narrowest small tile in CSS pixels: six per row in a 1120 px wide page, two on a phone. */
 export const SMALL_TILE_MINIMUM_WIDTH = 168;
 
-/** Gap between small tiles in CSS pixels (`gap-3`). */
+/** Gap between small tiles in CSS pixels from the `sm` width on (`sm:gap-3`); 10 px on a phone (`gap-2.5`), as drawn. */
 export const SMALL_TILE_GAP = 12;
 
 /** The grid of small tiles: auto-fill columns of at least SMALL_TILE_MINIMUM_WIDTH. */
-export const SMALL_TILE_GRID_CLASS_NAME = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(168px,100%),1fr))]';
+export const SMALL_TILE_GRID_CLASS_NAME = 'grid gap-2.5 sm:gap-3 grid-cols-[repeat(auto-fill,minmax(min(168px,100%),1fr))]';
 
 /** Height of a tile's cover mosaic in CSS pixels (`sm:h-[172px]`; `h-[150px]` on a phone), its padding included. */
 export const COVER_MOSAIC_HEIGHT = 172;
@@ -43,7 +43,7 @@ export const SMALL_TILE_COVER_PHONE_HEIGHT = 92;
 export const SMALL_TILE_COVER_PADDING = 3;
 
 /** The picture inside a frame: out of the flow, filling the frame, cropped from the top. */
-export const BOARD_PICTURE_IMAGE_CLASS_NAME = 'absolute inset-0 size-full object-cover object-top';
+export const BOARD_PICTURE_IMAGE_CLASS_NAME = 'absolute inset-0 size-full object-cover object-left-top';
 
 /** A frame of one picture (its size comes from the caller: a grid cell, a width and height). */
 export const BOARD_PICTURE_FRAME_CLASS_NAME = 'relative min-h-0 min-w-0 overflow-hidden bg-tint';

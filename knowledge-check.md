@@ -67,8 +67,6 @@ Verified beyond the unit suite:
 - Small tiles changed two limits beside their width: 0.13.1 kept at least two and at most eight columns; the CSS grid
   shows one column below 348 px and has no upper limit (twelve on a 2560 px screen). Not in the changelog;
   harmless, noted for the host.
-- The drawing crops pictures from the top left (`object-position: top left`), the code from the top centre
-  (`object-top`, unchanged since 0.13.1): a cover wider than its frame loses both sides instead of the right side. On
-  the phone board the drawing has 12 px between tiles and 10 px between small tiles; the code keeps 20 and 12. Small
-  deviations from the drawing, not blocking.
+- Fixed after the pass: pictures crop from the top left (`object-left-top`) as drawn, and the phone gaps are the
+  drawn 12 px between tiles and 10 px between small tiles (`gap-3 sm:gap-5`, `gap-2.5 sm:gap-3`); tests updated.
 - Phone boards stay soft in a large single cover (renderer at device scale 1), as noted for 0.13.1.

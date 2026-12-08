@@ -4,6 +4,7 @@
 
 **Start page: tiles and small tiles in the sizes of the drawn start page.**
 
+- **Changed: cover pictures** crop from the top left (were top centre); a cover wider than its frame keeps its left side. On a phone, tiles have 12 px and small tiles 10 px between them.
 - **Changed: tiles** are `repeat(auto-fill, minmax(240px, 1fr))` with 20 px gaps (four per row in a 1120 px wide page,
   three in 960, five in 1280, one on a phone; 0.13.1 had 280 px, three in 1120). The cover mosaic is 172 px high
   (150 px on a phone) instead of 16:9: three pictures (one large on the left over two stacked ones) when the canvas

@@ -61,7 +61,7 @@ describe('cover frame', () => {
 
   it('lays a picture out of the flow, filling and cropping its frame from the top', () => {
     const image = classes(BOARD_PICTURE_IMAGE_CLASS_NAME);
-    for (const name of ['absolute', 'inset-0', 'size-full', 'object-cover', 'object-top']) assert.ok(image.includes(name), name);
+    for (const name of ['absolute', 'inset-0', 'size-full', 'object-cover', 'object-left-top']) assert.ok(image.includes(name), name);
     const frame = classes(BOARD_PICTURE_FRAME_CLASS_NAME);
     for (const name of ['relative', 'overflow-hidden', 'min-h-0']) assert.ok(frame.includes(name), name);
   });
@@ -79,10 +79,10 @@ describe('cover frame', () => {
 describe('tile size', () => {
   it('names the numbers it is checked with', () => {
     assert.ok(TILE_GRID_CLASS_NAME.includes(`minmax(min(${TILE_MINIMUM_WIDTH}px,100%),1fr)`));
-    assert.ok(TILE_GRID_CLASS_NAME.includes('auto-fill') && classes(TILE_GRID_CLASS_NAME).includes('gap-5'));
+    assert.ok(TILE_GRID_CLASS_NAME.includes('auto-fill') && classes(TILE_GRID_CLASS_NAME).includes('sm:gap-5') && classes(TILE_GRID_CLASS_NAME).includes('gap-3'));
     assert.equal(TILE_GAP, 20);
     assert.ok(SMALL_TILE_GRID_CLASS_NAME.includes(`minmax(min(${SMALL_TILE_MINIMUM_WIDTH}px,100%),1fr)`));
-    assert.ok(SMALL_TILE_GRID_CLASS_NAME.includes('auto-fill') && classes(SMALL_TILE_GRID_CLASS_NAME).includes('gap-3'));
+    assert.ok(SMALL_TILE_GRID_CLASS_NAME.includes('auto-fill') && classes(SMALL_TILE_GRID_CLASS_NAME).includes('sm:gap-3') && classes(SMALL_TILE_GRID_CLASS_NAME).includes('gap-2.5'));
     assert.equal(SMALL_TILE_GAP, 12);
   });
 
