@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, ImageOff, MessageSquare, Pin, PinOff, Scale } from 'lucide-react';
+import { Archive, Gavel, ImageOff, Layers, MessageSquare, Pin, PinOff, Scale } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { DesignStudioBoardPreview, DesignStudioCanvasSummary } from '../api/types';
@@ -14,6 +14,9 @@ import {
   boardPictureUrl,
   coverMosaicClassName,
   coverMosaicCount,
+  coverMosaicPictureClassName,
+  SMALL_TILE_COVER_CLASS_NAME,
+  SMALL_TILE_COVER_PICTURE_CLASS_NAME,
 } from './coverFrame';
 import { backendTime, HOVER_PREVIEW_DELAY_MS, matchingBoards, type OverviewCanvasEntry } from './overviewModel';
 
@@ -278,7 +281,7 @@ const CardShell = ({
   );
 };
 
-/** The large tile: covers, name, code, status, description, figures, last change. */
+/** The tile (the default view): the cover mosaic with the status on it, name and code, description, figures, last change. */
 export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: CanvasCardProps) => {
   const { paths, router } = useDesignStudio();
   const texts = useDesignStudioTexts();
@@ -286,34 +289,43 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
   const { canvas, project } = entry;
   const canvasPath = paths.canvas(project.projectKey ?? '', canvas.canvasKey ?? '');
   const previews = canvas.previewBoards?.elements ?? [];
-  const coverCount = coverMosaicCount(canvas.coverBoardCount, previews.length);
+  const pictureCount = coverMosaicCount(canvas.coverBoardCount, previews.length);
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
       <Link
         href={canvasPath}
         className="flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-shadow hover:shadow-md focus-visible:shadow-md"
       >
-        <div className={coverMosaicClassName(coverCount)}>
-          {previews.length === 0 ? (
-            <span className="flex items-center justify-center text-sm text-muted-foreground">{texts.noBoardsYet}</span>
-          ) : (
-            previews.slice(0, coverCount).map(preview => <BoardPicture key={preview.boardKey} preview={preview} size="cover" className="size-full" />)
-          )}
-        </div>
-        <div className="flex flex-1 flex-col gap-1.5 p-3">
-          <div className="flex items-start justify-between gap-2">
-            <span className="min-w-0">
-              <span className="block truncate font-medium">{canvas.label ?? canvas.canvasKey}</span>
-              {canvas.code && <span className="text-xs font-semibold text-muted-foreground tabular-nums">{canvas.code}</span>}
-            </span>
-            <span className="flex shrink-0 items-center gap-1">
-              <PinButton entry={entry} onTogglePin={onTogglePin} />
-              <CanvasStatusPill canvas={canvas} />
-            </span>
+        <div className="relative">
+          <div className={coverMosaicClassName(pictureCount)}>
+            {previews.length === 0 ? (
+              <span className="flex items-center justify-center rounded-xl bg-card text-sm text-muted-foreground">{texts.noBoardsYet}</span>
+            ) : (
+              previews
+                .slice(0, pictureCount)
+                .map((preview, index) => (
+                  <BoardPicture
+                    key={preview.boardKey}
+                    preview={preview}
+                    size="cover"
+                    className={coverMosaicPictureClassName(pictureCount, index)}
+                  />
+                ))
+            )}
           </div>
-          {canvas.description && <p className="line-clamp-2 text-sm text-muted-foreground">{canvas.description}</p>}
-          <CanvasFigures canvas={canvas} className="mt-auto" />
-          <CanvasLastChange canvas={canvas} />
+          <span className="absolute top-3 left-3">
+            <CanvasStatusPill canvas={canvas} />
+          </span>
+        </div>
+        <div className="flex flex-1 flex-col gap-2 p-4">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{canvas.label ?? canvas.canvasKey}</span>
+            {canvas.code && <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">{canvas.code}</span>}
+            <PinButton entry={entry} onTogglePin={onTogglePin} />
+          </div>
+          <p className="line-clamp-2 min-h-9 text-[13px] leading-[18px] text-muted-foreground">{canvas.description}</p>
+          <CanvasFigures canvas={canvas} />
+          <CanvasLastChange canvas={canvas} className="mt-auto border-t pt-2.5" />
         </div>
       </Link>
       <div className="px-3 pt-1">
@@ -323,7 +335,30 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
   );
 };
 
-/** The small tile: one picture, name, status, open threads. */
+const STATUS_DOT_CLASS_NAMES: Record<DesignStudioStatusTone, string> = {
+  neutral: 'bg-muted-foreground/60',
+  warning: 'bg-warning',
+  success: 'bg-success',
+  brand: 'bg-brand',
+  info: 'bg-info',
+  danger: 'bg-destructive',
+  highlight: 'bg-brand-emphasis',
+};
+
+/** The canvas' status as a dot: its name on hover and for screen readers. */
+const CanvasStatusDot = ({ canvas }: { canvas: DesignStudioCanvasSummary }) => {
+  const texts = useDesignStudioTexts();
+  const status = canvas.status ?? 'DRAFT';
+  const label = canvas.isArchived ? texts.canvasArchived : texts.canvasStatus(status);
+  const tone: DesignStudioStatusTone = canvas.isArchived ? 'neutral' : (STATUS_TONES[status] ?? 'neutral');
+  return (
+    <span className={cx('inline-block size-2 shrink-0 rounded-full', STATUS_DOT_CLASS_NAMES[tone] ?? STATUS_DOT_CLASS_NAMES.neutral)} title={label}>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+};
+
+/** The small tile: one cover picture, name and code, one line of description, boards · open · decisions, status dot. */
 export const CanvasSmallTile = ({ entry, query, hasHoverPreview, onTogglePin }: CanvasCardProps) => {
   const { paths, router } = useDesignStudio();
   const texts = useDesignStudioTexts();
@@ -331,27 +366,45 @@ export const CanvasSmallTile = ({ entry, query, hasHoverPreview, onTogglePin }: 
   const { canvas, project } = entry;
   const canvasPath = paths.canvas(project.projectKey ?? '', canvas.canvasKey ?? '');
   const cover = canvas.previewBoards?.elements?.[0];
+  const boards = canvas.boardCount ?? 0;
   const openThreads = canvas.openThreadCount ?? 0;
+  const decisions = canvas.decisionCount ?? 0;
   return (
     <CardShell entry={entry} hasHoverPreview={hasHoverPreview}>
-      <Link href={canvasPath} className="flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
-        <BoardPicture preview={cover} size="cover" className="aspect-[4/3]" />
-        <div className="space-y-1 p-2">
-          <div className="flex items-center justify-between gap-1">
-            <span className="truncate text-sm font-medium">{canvas.label ?? canvas.canvasKey}</span>
-            <PinButton entry={entry} onTogglePin={onTogglePin} />
+      <Link href={canvasPath} className="flex h-full flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
+        <div className={SMALL_TILE_COVER_CLASS_NAME}>
+          <BoardPicture preview={cover} size="cover" className={SMALL_TILE_COVER_PICTURE_CLASS_NAME} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-[3px] px-2.5 pt-2 pb-2.5">
+          <div className="flex items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-[13px] leading-[18px] font-semibold">{canvas.label ?? canvas.canvasKey}</span>
+            {canvas.code && <span className="shrink-0 font-mono text-[10.5px] leading-[14px] text-muted-foreground">{canvas.code}</span>}
           </div>
-          <div className="flex items-center justify-between gap-1">
-            <CanvasStatusPill canvas={canvas} />
-            {openThreads > 0 && (
-              <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums" title={texts.openThreadCount(openThreads)}>
-                <MessageSquare className="size-3" aria-hidden />
-                {openThreads}
-              </span>
-            )}
+          <p className="truncate text-xs text-muted-foreground">{canvas.description}</p>
+          <div className="mt-1 flex items-center gap-2 text-[11.5px] leading-4 whitespace-nowrap text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-[3px]" title={texts.boardCount(boards)}>
+              <Layers className="size-3" aria-hidden />
+              {boards}
+            </span>
+            <span
+              className={cx('inline-flex items-center gap-[3px]', openThreads > 0 && 'font-semibold text-warning')}
+              title={texts.openThreadCount(openThreads)}
+            >
+              <MessageSquare className="size-3" aria-hidden />
+              {openThreads}
+            </span>
+            <span className="inline-flex items-center gap-[3px]" title={texts.decisionCount(decisions)}>
+              <Gavel className="size-3" aria-hidden />
+              {decisions}
+            </span>
+            <span className="flex-1" />
+            <CanvasStatusDot canvas={canvas} />
           </div>
         </div>
       </Link>
+      <span className="absolute top-2 right-2">
+        <PinButton entry={entry} onTogglePin={onTogglePin} />
+      </span>
       <MatchingBoardLinks entry={entry} query={query} canvasPath={canvasPath} />
     </CardShell>
   );

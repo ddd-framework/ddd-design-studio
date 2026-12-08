@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**Start page: tiles and small tiles in the sizes of the drawn start page.**
+
+- **Changed: tiles** are `repeat(auto-fill, minmax(240px, 1fr))` with 20 px gaps (four per row in a 1120 px wide page,
+  three in 960, five in 1280, one on a phone; 0.13.1 had 280 px, three in 1120). The cover mosaic is 172 px high
+  (150 px on a phone) instead of 16:9: three pictures (one large on the left over two stacked ones) when the canvas
+  has three covers, else one (two covers show the first). The status pill sits on the mosaic; the body has the name
+  with the code, two lines of description, the figures and the last change under a line.
+- **Changed: small tiles** are `repeat(auto-fill, minmax(168px, 1fr))` with 12 px gaps (five, six and seven per row in
+  960, 1120 and 1280 px; two on a phone): a 104 px cover strip (92 px on a phone) with the first cover, the name on one
+  line with the code, one line of description, then boards, open threads (amber when there are any) and decisions,
+  and the status as a dot (its name on hover and for screen readers). The column count is CSS now; the JavaScript
+  width measurement is gone.
+- Kept from 0.13.1: the cover copy (960 px covers every picture at 2x at these sizes), the top crop, the texts.
+
 ## 0.13.1
 
 **Start page: smaller tiles, covers that keep their frame and stay sharp, every text translatable.**

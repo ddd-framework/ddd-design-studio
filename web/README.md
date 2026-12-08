@@ -286,12 +286,17 @@ The start page keeps `q` (search), `status` (`DRAFT`, `IN_REVIEW`, `APPROVED`, `
   matter, every word must match; boards that match are linked under their canvas); `/` focuses it, Enter on a full
   board code opens that board;
 - filters (status, comments, and type when a project has a generated group), the order, and the view: **tiles**
-  (covers, status, description, figures, last change and its author; at least 280 px wide, as many per row as fit),
-  **small tiles** (one picture, status, open threads; as many columns as fit, `smallTileColumnCount()`), **list** (one
-  row per canvas);
-- covers in a 16:9 frame at most 160 px high, cropped from the top and clipped: a tall board (a long page, a phone
-  screen) never stretches its tile. Tiles, small tiles and the hover preview load the cover copy (`thumbnailCoverUrl`: the top of
-  the board, up to 960 px wide, sharp at twice the tile's width); without it the preview, then the small picture;
+  (`repeat(auto-fill, minmax(240px, 1fr))`, 20 px gaps: four per row in a 1120 px wide page; a 172 px cover mosaic
+  (150 px on a phone) with the status on it: three pictures, one large on the left over two stacked ones, when the
+  canvas has three covers, else one; name and code, two lines of description, figures, last change and its author),
+  **small tiles** (`repeat(auto-fill, minmax(168px, 1fr))`, 12 px gaps: five, six and seven per row in a 960, 1120
+  and 1280 px wide page, two on a phone; a 104 px cover strip (92 px on a phone) with the first cover, the name cut
+  to one line with the code, one line of description, boards · open threads · decisions and the status as a dot),
+  **list** (one row per canvas);
+- covers keep their frame: pictures are cropped from the top and clipped, so a tall board (a long page, a phone
+  screen) never stretches its tile. Tiles, small tiles and the hover preview load the cover copy (`thumbnailCoverUrl`:
+  the top of the board, up to 960 px wide, sharp at twice the picture's width); without it the preview, then the
+  small picture;
 - canvases by project and group (folding a group is a preference), pinned canvases first, archived ones dimmed and last;
 - a hover preview after 400 ms resting on a canvas (larger pictures, sections, the two newest open threads), not on
   touch screens;

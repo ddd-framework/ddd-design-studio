@@ -13,7 +13,6 @@ import {
   resolveOverviewSort,
   resolveOverviewView,
   shouldSendVisit,
-  smallTileColumnCount,
   togglePinnedCanvas,
 } from './overviewModel.ts';
 
@@ -139,16 +138,6 @@ describe('view switch', () => {
     assert.equal(resolveOverviewView('GRID', null), 'TILES');
     assert.equal(resolveOverviewSort('', 'NAME'), 'NAME');
     assert.equal(resolveOverviewSort('RANDOM', undefined), 'LAST_CHANGE');
-  });
-});
-
-describe('small tiles', () => {
-  it('fits as many columns as the width allows, two to eight', () => {
-    assert.equal(smallTileColumnCount(320), 2);
-    assert.equal(smallTileColumnCount(376), 2);
-    assert.equal(smallTileColumnCount(564), 3);
-    assert.equal(smallTileColumnCount(1200), 6);
-    assert.equal(smallTileColumnCount(4000), 8);
   });
 });
 

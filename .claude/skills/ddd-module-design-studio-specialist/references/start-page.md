@@ -34,9 +34,13 @@ warning); the config wins. A board's author: `<meta name="design-author" content
 
 ## Tiles and covers
 
-Tiles are at least 280 px wide, as many per row as fit (auto-fill). Their cover mosaic is a 16:9 frame at most 160 px
-high with one row of a definite height, clipped; each picture is laid out absolutely and cropped from the top, so a
-tall board (a long page, a phone screen) never stretches the tile or its row. Tiles, small tiles and the hover
+Tiles: `repeat(auto-fill, minmax(240px, 1fr))` with 20 px gaps (four per row in a 1120 px wide page, one on a phone);
+a cover mosaic 172 px high (150 px on a phone) with the status pill on it, three pictures (one large on the left over
+two stacked ones) when the canvas has three covers, else one. Small tiles: `repeat(auto-fill, minmax(168px, 1fr))`
+with 12 px gaps (six per row in 1120 px, two on a phone); a cover strip 104 px high (92 px on a phone) with the first
+cover, the name on one line with the code, one line of description, boards · open threads · decisions and the status
+as a dot. Every frame has a fixed height and definite rows, clipped; each picture is laid out absolutely and cropped
+from the top, so a tall board (a long page, a phone screen) never stretches the tile or its row. Tiles, small tiles and the hover
 preview load `DesignStudioBoardPreview::$thumbnailCoverUrl` (`size=cover`, `DesignStudioThumbnail::SIZE_COVER`): the
 top of the picture, at most `DesignStudioFilesService::COVER_THUMBNAIL_MAXIMUM_HEIGHT_PER_WIDTH` (2) times as high as
 wide, at most `DesignStudioFilesService::COVER_THUMBNAIL_WIDTH` (960) wide, WebP / JPEG

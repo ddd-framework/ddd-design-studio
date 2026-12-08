@@ -238,7 +238,7 @@ describe('start page texts', () => {
 describe('cover frame', () => {
   it('renders the 16:9 mosaic with a definite clipped row and pictures out of the flow', () => {
     const html = render(environment(OVERVIEW, 'TILES'), createElement(DesignStudioOverviewScreen));
-    assert.ok(html.includes(`class="${coverMosaicClassName(2)}"`));
+    assert.ok(html.includes(`class="${coverMosaicClassName(1)}"`));
     assert.ok(html.includes(`class="${BOARD_PICTURE_IMAGE_CLASS_NAME}"`));
   });
 });

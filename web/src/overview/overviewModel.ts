@@ -215,18 +215,6 @@ export const resolveOverviewSort = (
 export const readFilterValue = <Value extends string>(urlValue: string | null | undefined, allowed: readonly Value[]): Value | '' =>
   urlValue && (allowed as readonly string[]).includes(urlValue) ? (urlValue as Value) : '';
 
-/** Smallest width of a small tile and the gap between tiles (px). */
-export const SMALL_TILE_MINIMUM_WIDTH = 176;
-export const SMALL_TILE_GAP = 12;
-/** Most small tiles in one row. */
-export const SMALL_TILE_MAXIMUM_COLUMNS = 8;
-
-/** Columns of the small-tile grid for a container width: as many as fit at the minimum width, 2 at least, 8 at most. */
-export const smallTileColumnCount = (containerWidth: number): number => {
-  const fitting = Math.floor((containerWidth + SMALL_TILE_GAP) / (SMALL_TILE_MINIMUM_WIDTH + SMALL_TILE_GAP));
-  return Math.min(SMALL_TILE_MAXIMUM_COLUMNS, Math.max(2, fitting));
-};
-
 /** Below this width the page shows its phone layout (filters in a sheet, no hover preview). */
 export const PHONE_LAYOUT_MAXIMUM_WIDTH = 1023;
 

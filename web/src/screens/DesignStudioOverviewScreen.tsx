@@ -12,7 +12,7 @@ import type {
 } from '../api/types';
 import { boardCodeUrlValue, CODE_PARAM, codeBelongsToCanvas } from '../canvas/boardCode';
 import { CanvasListRow, CanvasSmallTile, CanvasTile, type CanvasCardProps } from '../overview/CanvasCards';
-import { TILE_GRID_CLASS_NAME } from '../overview/coverFrame';
+import { SMALL_TILE_GRID_CLASS_NAME, TILE_GRID_CLASS_NAME } from '../overview/coverFrame';
 import { OverviewMetrics, OverviewSkeleton, RecentVisitsStrip, ViewSwitch } from '../overview/OverviewParts';
 import {
   buildCanvasEntries,
@@ -28,11 +28,9 @@ import {
   readFilterValue,
   resolveOverviewSort,
   resolveOverviewView,
-  smallTileColumnCount,
-  SMALL_TILE_GAP,
   togglePinnedCanvas,
 } from '../overview/overviewModel';
-import { useElementWidth, useMediaQuery } from '../overview/useMediaQuery';
+import { useMediaQuery } from '../overview/useMediaQuery';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 import type { DesignStudioPaths } from '../provider/types';
 
@@ -229,7 +227,6 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
   }, []);
 
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
-  const [setSmallTileGrid, smallTileGridWidth] = useElementWidth<HTMLDivElement>();
 
   const filterPills = (
     <>
@@ -285,14 +282,7 @@ export const DesignStudioOverviewScreen = ({ title, description }: DesignStudioO
     }
     if (view === 'SMALL_TILES') {
       return (
-        <div
-          ref={setSmallTileGrid}
-          className="grid"
-          style={{
-            gap: SMALL_TILE_GAP,
-            gridTemplateColumns: `repeat(${smallTileColumnCount(smallTileGridWidth || 2 * 176)}, minmax(0, 1fr))`,
-          }}
-        >
+        <div className={SMALL_TILE_GRID_CLASS_NAME}>
           {sectionEntries.map(entry => {
             const { key, ...props } = cardProps(entry);
             return <CanvasSmallTile key={key} {...props} />;

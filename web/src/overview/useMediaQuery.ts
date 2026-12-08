@@ -15,17 +15,3 @@ export const useMediaQuery = (query: string): boolean => {
   }, [query]);
   return matches;
 };
-
-/** The width of an element, updated when it changes (0 before it is measured). */
-export const useElementWidth = <Element extends HTMLElement>(): [(element: Element | null) => void, number] => {
-  const [element, setElement] = useState<Element | null>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    setWidth(element.clientWidth);
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element]);
-  return [setElement, width];
-};
