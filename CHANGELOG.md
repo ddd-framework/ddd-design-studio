@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.2
 
 **Every visible text of the web UI is translatable (patch, npm only; nothing to change for a host, 114 optional text
 keys).**
