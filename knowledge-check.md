@@ -1,116 +1,80 @@
-# Knowledge check 0.14.0
+# Knowledge check 0.15.0
 
-Version: 0.14.0
-Since: v0.13.3
+Version: 0.15.0
+Since: v0.14.0
 
 ## Changelog entries
 
-- **Added: configurable tile layout** (`config/app/DesignStudio/overview.php`, `DesignStudio.overview`, read key by key
-  with `Config::getSetting()`, bounds, invalid value → default + one warning per process). — README.md
-  "Configuration reference" › `overview.php` (keys, bounds, defaults, computed widths, example);
-  references/start-page.md "Tiles and covers" (table, warning, degrade); SKILL.md "Start page" (where the layout
-  lives) and two troubleshooting rows (tile size, blurry covers), the "config files are not merged" row names the
-  exception.
-- **Added: `overviewLayout` in `GET /overview`** (`DesignStudioOverviewLayout`, `DesignStudioTileLayout`,
-  `DesignStudioOverviewService::getOverviewLayout()`). — README.md "API routes" `/overview` row; references/start-page.md
-  "Tiles and covers" and "Symbols" › "Tile layout"; web/README.md start page list (fallback to the defaults);
-  `web/src/api/types.ts` (`DesignStudioOverviewLayout`, `DesignStudioTileLayout`, `overviewLayout`).
-- **Changed: grids from CSS custom properties** (seven `--design-studio-*` names, the `grid-template-columns`
-  formula). — web/README.md "Tile layout (CSS custom properties)" table; references/start-page.md "Tiles and covers".
-- **Changed: cover mosaic by aspect ratio** (`aspect-ratio: var(--design-studio-cover-aspect)`, definite clipped rows).
-  — web/README.md start page list; references/start-page.md "Tiles and covers".
-- **Fixed: no row stretch, no sideways overflow** (`items-start`, no `h-full`, root guards, own class of the summary row,
-  the root `div`). — web/README.md start page list and the marker classes under the property table;
-  references/start-page.md "Tiles and covers".
-- **Changed: sharp covers** (1280 px `cover`, new 640 px `coverMedium`, choice by rendered width × device pixel ratio,
-  0.13.x copy as fallback and deleted with the thumbnail, render width). — README.md object storage paragraph (keys,
-  choice, render width), thumbnail route row (`size=coverMedium`), Requirements (Imagick copies), pruning "Deleting";
-  references/start-page.md "Tiles and covers"; web/README.md start page list.
-- **Host steps** (none unless another layout; remove 0.13.x CSS overrides). — CHANGELOG only; README.md `overview.php`
-  carries the example file.
+- **Added (npm): one context menu per thing** (a board, several selected boards, a start-page item, a comment thread;
+  right click at the pointer, "…" under the button, the menu key or Shift+F10; head line, lucide icons, shortcut
+  labels, greyed-out entries with the reason; the package's own `role="menu"`, `DesignStudioComponents` unchanged).
+  — web/README.md "Context menus and copy keys" (entries per thing, what is left out and why, link and reference
+  formats, Comment here, native menu kept); README.md "What it does" (pointer); SKILL.md "Frontend" (canvas side);
+  references/start-page.md "Menus and copy keys" (start-page side, no status / archive entries).
+- **Added (npm): copy keys** (Cmd/Ctrl+C, +Shift, +Alt on `KeyboardEvent.code`; Enter, Cmd/Ctrl+Enter; the guards;
+  toasts; keyboard inside a menu; closing; placement). — web/README.md "Context menus and copy keys" (key table for
+  hosts, guard list, menu keys); SKILL.md "Frontend"; references/start-page.md "Menus and copy keys".
+- **Added (Composer): `viewerRights` in the canvas view** (`DesignStudioViewerRights`,
+  `DesignStudioCanvasView::$viewerRights`, `DesignAccessPolicyService::getViewerRights()`, set by the two canvas
+  routes of `DesignStudioCanvasesControllerTrait`, not in the console). — README.md "API routes" (canvas row) and
+  "9. Optional: access policy and themes" (policy table row); SKILL.md "Bind the access policy and themes";
+  web/README.md "Context menus and copy keys" › Rights; `web/src/api/types.ts` (`DesignStudioViewerRights`,
+  `viewerRights`).
+- **Changed (npm): toast texts** (`referencesCopied` default, `copyFailed`). — web/README.md "Texts" (row of
+  `referencesCopied`, the new table).
+- **New texts** (38 keys). — web/README.md "Texts" (table of the menus and copy keys); CHANGELOG lists every key.
+- **Host steps** (none required; translate the texts; greyed-out controls where the policy refuses). — CHANGELOG.
 
 ## New symbols
 
-PHP (all named in references/start-page.md, `ddd-knowledge-check check` reports 28 of 28 named):
+PHP (`ddd-knowledge-check check` reports 3 of 3 named):
 
-- classes `DesignStudioOverviewLayout`, `DesignStudioTileLayout` (`src/Domain/DesignStudio/Entities/Views/`);
-- `DesignStudioOverview::$overviewLayout`, `DesignStudioBoardPreview::$thumbnailCoverMediumUrl`;
-- `DesignStudioThumbnail::SIZE_COVER_MEDIUM`;
-- `DesignStudioFilesService::COVER_MEDIUM_THUMBNAIL_WIDTH`, `LEGACY_COVER_THUMBNAIL_WIDTHS`,
-  `readLegacyCoverThumbnail()`, `getAllCoverThumbnailWidths()`; `COVER_THUMBNAIL_WIDTH` changed 960 → 1280;
-  `storeCoverThumbnail()`, `readCoverThumbnail()`, `getCoverThumbnailObjectKey()` take an optional width (default
-  1280, so callers of 0.13.x compile unchanged but get the 1280 px copy);
-- `DesignStudioOverviewService::getOverviewLayout()`, `normalizeAspectRatio()`, `resetReportedInvalidLayoutSettings()`,
-  the layout constants (`OVERVIEW_LAYOUT_CONFIG_PATH`, `LAYOUT_*`, `DEFAULT_*TILE*`, `TILE_*_LOWEST` / `_HIGHEST`);
-- config file `config/app/DesignStudio/overview.php`.
+- class `DesignStudioViewerRights` (`src/Domain/DesignStudio/Entities/Views/`: `canComment`, `canSetStatus`,
+  `canDecide`);
+- `DesignStudioCanvasView::$viewerRights`;
+- `DesignAccessPolicyService::getViewerRights()`.
 
-npm: public types `DesignStudioOverviewLayout`, `DesignStudioTileLayout` (via `export type * from './api/types'`),
-`DesignStudioOverview.overviewLayout`, `DesignStudioBoardPreview.thumbnailCoverMediumUrl`. The helpers in
-`src/overview/coverFrame.ts` (`resolveOverviewLayout()`, `tileGridStyle()`, `smallTileGridStyle()`,
-`gridTileWidth()`, `chooseCoverPictureSize()`, the class constants) are package-internal: neither entry re-exports
-`overview/`; web/README.md names them as the place of the logic.
+npm: public type `DesignStudioViewerRights` and `DesignStudioCanvasView.viewerRights` (via `export type * from
+'./api/types'`); 38 new members of `DesignStudioTexts` (listed in the CHANGELOG and web/README.md "Texts"). The menu
+code in `web/src/menu/` (`contextMenuModel.ts`, `studioMenus.ts`, `ContextMenu.tsx`), `web/src/overview/startItemMenu.tsx`
+and `buildCanvasReference()` in `web/src/canvas/designReference.ts` are package-internal: neither entry re-exports
+them.
 
-Tests: `tests/Services/DesignStudioOverviewLayoutTest.php` (defaults, the module file equals the code defaults, an
-application override key by key, a stage file, invalid values with one warning each, aspect ratio parsing);
-`DesignStudioOverviewServiceTest` (`overviewLayout` in the answer, serialized); `DesignStudioCoverThumbnailsTest` (1280 /
-640 copies, lazy creation for a 0.13.x thumbnail, the 960 px fallback, delete of every width);
-`web/src/overview/coverFrame.test.ts` (defaults, resolve and fallback, grid style string, widths at 390 / 1440 / 1880 /
-2560, mosaic height, column cap, cover choice at DPR 1 and 2, no `h-full`, `items-start`, root guards, separate
-classes); `web/src/overview/startPage.test.ts` (rendered style of a 2- and a 4-canvas group, layout from the answer,
-root, summary row class, no tile `img` before measurement).
+Tests: `tests/Services/DesignStudioViewerRightsTest.php` (rights from overridden hooks, nothing without an account,
+serialized in the canvas view, the canvas route answers them); `web/src/menu/contextMenuModel.test.ts` (platform
+detection, Mac and other shortcut labels with translated key names, `aria-keyshortcuts`, reading Cmd/Ctrl, Alt on
+`code`, Enter / Cmd+Enter, Shift+F10 and the menu key, the guards for text selection, input / textarea / select,
+contenteditable and iframe, arrows with wrap, Home / End, Enter / Space, Escape / Tab, typeahead, placement at the
+pointer / under the anchor / inside the viewport, the reason shown once); `web/src/menu/studioMenus.test.ts` (rights
+from `viewerRights` and `useCanWrite`, the entries of each menu, disabled entries with reasons under the access
+policy, status choices, no download-all, no status / archive on the start page, toasts of every copy and of a refused
+clipboard); `web/src/menu/contextMenuPanel.test.ts` (rendered `role="menu"`, `menuitem` / `menuitemradio`,
+`aria-disabled`, `aria-describedby`, platform labels, no fixed English); `web/src/overview/startPage.test.ts` (a
+menu button per item named by the texts); `web/src/canvas/designReference.test.ts` (canvas reference);
+`web/src/provider/texts.test.ts` (new defaults).
+
+Runs of the build session: `vendor/bin/phpunit` 327 tests OK; `web/`: typecheck OK, 165 tests pass, build and package
+check OK; `ddd-knowledge-check check --dir .` OK.
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Done by a reviewing session over `3e81ee7` (since v0.13.3). Read: CHANGELOG `## Unreleased`, README.md (`overview.php`,
-object storage, routes, pruning), web/README.md, references/start-page.md, SKILL.md, and against them the net diff of
-`src/`, `config/`, `web/src/` (`coverFrame.ts`, `CanvasCards.tsx`, `OverviewParts.tsx`, the overview screen,
-`api/types.ts`) and the tests.
-
-- **Settings standard.** Every key goes through `Config::getSetting()` without a legacy env name: application config
-  (its stage file first), then the module's file; no env variable. The path `DesignStudio.overview` is the module's
-  own config folder (`config/app/DesignStudio/`, beside `projects.php`, `retention.php`). A stage file is covered by
-  `DesignStudioOverviewLayoutTest`. An invalid value warns once per setting path per process (static map, reset
-  only by `resetReportedInvalidLayoutSettings()`), so a page view per request does not repeat it; under PHP-FPM that
-  is once per worker process, as the docs say.
-- **`overviewLayout`.** `DesignStudioOverviewLayout` / `DesignStudioTileLayout` are ValueObjects with typed scalar
-  fields, no array. The field is additive and nullable in `api/types.ts`; the frontend resolves each value with the
-  same defaults and bounds when it is missing or invalid, so an older frontend ignores it and a newer one survives an
-  older backend.
-- **Inline styles and CSP.** The values are React `style` props: on a client render React sets them through the
-  CSSOM (`style.setProperty`), which `style-src` does not block. The grids render only after the overview query
-  answered, i.e. on the client. Only the root guards and the skeleton grid can come as `style` attributes from a
-  server render; under a CSP without `style-src 'unsafe-inline'` those would be dropped (the root keeps `min-w-0
-  max-w-full` as classes, loses only `overflow-x: clip`; the skeleton stacks). The package already used `style`
-  props before (canvas, board nodes), and nowhere asks hosts for a CSP without `'unsafe-inline'` for styles (its CSP
-  text is about the board iframes and content routes).
-- **Covers.** New copies come from the stored full picture via `readPng()` (`RasterImageDecoder::detectFormat()` +
-  `readBlob()`), cut and encoded as before; the 960 px copy is read only as a fallback; `deleteThumbnailObjects()`
-  deletes every width of `getAllCoverThumbnailWidths()` in both extensions; the DTO's `Choice` admits
-  `coverMedium`; the route checks `isBoardContentVisibleTo()` before `getThumbnailContent()` for every size.
-- **Picture loading.** A cover renders no `img` until its frame has a measured width above 0: measured in a layout
-  effect on mount, then by `ResizeObserver`. A server render or a hidden frame shows the empty tinted frame until
-  the client measures it (a background tab still lays out). The one path that stays empty is a browser without
-  `ResizeObserver` whose frame is 0 wide at mount; such a browser (Safari before 13.1) also lacks `aspect-ratio`
-  (Safari 15), which the mosaic needs for any height, so it is outside the page's floor.
-- **Host-visible changes** documented: small tiles one column on a phone (added to the CHANGELOG by this pass), one
-  layout for the whole page without a per-project key (added to the CHANGELOG, README `overview.php` and
-  references/start-page.md by this pass), host CSS overrides of 0.13.x to remove.
-- **Public repository.** No host or application name, no local path in the diff.
-- Fixed by this pass: the thumbnail route's docblock and the DTO's `size` docblock named no `coverMedium`.
-- Runs: `vendor/bin/phpunit` 323 tests OK; `web/`: typecheck OK, 122 tests pass, build and package check OK.
-
-## Fixed after the pass
-
-- `mgamadeus/ddd` floor raised to `^3.63.1` (composer.json, README requirements): the first-request cover copies after the upgrade are written by rename, so a parallel reader never gets a cut-off cover cached as immutable.
+Pending.
 
 ## Open points
 
 - Version fields to bump at release: composer.json `version`, web/package.json `version`, SKILL.md
-  `metadata.version` (all `0.13.3`).
-- Not built: a per-project override in `projects.php` (`overview`). The page draws one layout for all projects (the
-  pinned section mixes projects), so a per-project value would need a per-section grid; left for a request.
-- A cover's first request for a 0.13.x thumbnail makes the new copy synchronously from the full picture (as 0.13.1 did
-  for the first cover); the 960 px copy is served only when that fails.
+  `metadata.version` (all `0.14.0`).
+- Not built: "Download all" of several boards (no route delivers several boards; several `<a download>` clicks are
+  blocked by browsers); "Set status" and "Archive / restore" of a start-page item (a canvas' status and archive flag
+  are configuration; storing them would add canvas state to the database, which the module's rule excludes); Enter on
+  a thread (it opens nothing of its own).
+- Tests run under `node:test` with server rendering, as the package does (no vitest, testing-library or jsdom in the
+  package): the keyboard, guard and placement logic is tested as pure functions, the DOM wiring by the browser check.
 - Browser check: run outside the repository (headless Chromium of a local Playwright, Tailwind 4 compiled from
-  `web/dist` only): the measured widths match the tests; the React client path (measurement → copy choice) was not
-  run in a browser.
+  `web/dist` with the admin UI theme, the screens from `web/dist` in a fake environment): tile, recent place, board,
+  selection and thread menus; position at the pointer, under "…", inside the viewport; arrows, End, wrap, typeahead,
+  Enter, Escape with focus return, Shift+F10; Cmd+C / +Shift / +Alt on a tile, a board and a thread with clipboard
+  contents and toasts; no copy with text selected or in an input; greyed status entries with `viewerRights.canSetStatus`
+  false; status set from the menu; Enter opens the focus view; the thread menu inside the focus view's dialog, Escape
+  closes the menu and not the dialog; Comment here focuses the field with a pin; no page errors. Not run: a real host
+  router and its `Link`, Safari / Firefox.
