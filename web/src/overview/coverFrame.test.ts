@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  COVER_STATUS_PILL_BACKDROP_CLASS_NAME,
   BOARD_PICTURE_FRAME_CLASS_NAME,
   BOARD_PICTURE_IMAGE_CLASS_NAME,
   boardPictureUrl,
@@ -64,6 +65,11 @@ describe('cover frame', () => {
     for (const name of ['absolute', 'inset-0', 'size-full', 'object-cover', 'object-left-top']) assert.ok(image.includes(name), name);
     const frame = classes(BOARD_PICTURE_FRAME_CLASS_NAME);
     for (const name of ['relative', 'overflow-hidden', 'min-h-0']) assert.ok(frame.includes(name), name);
+  });
+
+  it('puts a solid card backdrop under the status pill on a cover', () => {
+    const backdrop = classes(COVER_STATUS_PILL_BACKDROP_CLASS_NAME);
+    for (const name of ['absolute', 'bg-card/95', 'rounded-full', 'shadow-md', 'ring-1', 'ring-border']) assert.ok(backdrop.includes(name), name);
   });
 
   it('shows three covers when there are three, else one', () => {

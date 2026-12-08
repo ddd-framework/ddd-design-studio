@@ -17,6 +17,7 @@ import {
   coverMosaicPictureClassName,
   SMALL_TILE_COVER_CLASS_NAME,
   SMALL_TILE_COVER_PICTURE_CLASS_NAME,
+  COVER_STATUS_PILL_BACKDROP_CLASS_NAME,
 } from './coverFrame';
 import { backendTime, HOVER_PREVIEW_DELAY_MS, matchingBoards, type OverviewCanvasEntry } from './overviewModel';
 
@@ -313,7 +314,7 @@ export const CanvasTile = ({ entry, query, hasHoverPreview, onTogglePin }: Canva
                 ))
             )}
           </div>
-          <span className="absolute top-3 left-3">
+          <span className={COVER_STATUS_PILL_BACKDROP_CLASS_NAME}>
             <CanvasStatusPill canvas={canvas} />
           </span>
         </div>

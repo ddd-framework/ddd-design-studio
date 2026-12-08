@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: status pill on a cover** stays readable on busy pictures: it sits on a solid card-coloured backdrop (95 % opaque, `shadow-md`, `ring-border`) in light and dark, so the host `StatusBadge` keeps the contrast it has on a card. No host step.
+
 ## 0.13.2
 
 **Start page: tiles and small tiles in the sizes of the drawn start page.**

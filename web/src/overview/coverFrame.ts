@@ -116,3 +116,10 @@ export const boardPictureUrl = (
         : [preview.thumbnailSmallUrl];
   return candidates.find(url => !!url) ?? null;
 };
+
+/**
+ * The solid card-coloured backdrop under the status pill on a cover: the host's `StatusBadge` has a translucent tint
+ * made for a card, so on a busy picture it needs the card behind it to keep its contrast (light and dark).
+ */
+export const COVER_STATUS_PILL_BACKDROP_CLASS_NAME =
+  'absolute top-3 left-3 inline-flex rounded-full bg-card/95 shadow-md ring-1 ring-border';
