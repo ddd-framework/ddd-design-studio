@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.1
 
 **Fixes of the board menu keys and the status names (patch, npm only; nothing to change for a host, one optional text
 key).**
