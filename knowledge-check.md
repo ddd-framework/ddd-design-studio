@@ -14,6 +14,11 @@ Since: v0.14.0
 - **Added (npm): copy keys** (Cmd/Ctrl+C, +Shift, +Alt on `KeyboardEvent.code`; Enter, Cmd/Ctrl+Enter; the guards;
   toasts; keyboard inside a menu; closing; placement). — web/README.md "Context menus and copy keys" (key table for
   hosts, guard list, menu keys); SKILL.md "Frontend"; references/start-page.md "Menus and copy keys".
+- **Added (npm): breadcrumb** (levels, group anchor and scroll, links, right-click menus, ellipsis and title, "…" below
+  `sm`, `environment.breadcrumb` with `isHidden` / `onTrailChange`, the exports, the canvas page's column layout). —
+  web/README.md "Breadcrumb" (levels, links, menus, narrow widths, host example, trail fields, exports) and
+  "Environment" (`breadcrumb` row); README.md "What it does" (pointer); SKILL.md "Frontend";
+  references/start-page.md "Menus and copy keys" › Group anchors.
 - **Added (Composer): `viewerRights` in the canvas view** (`DesignStudioViewerRights`,
   `DesignStudioCanvasView::$viewerRights`, `DesignAccessPolicyService::getViewerRights()`, set by the two canvas
   routes of `DesignStudioCanvasesControllerTrait`, not in the console). — README.md "API routes" (canvas row) and
@@ -22,7 +27,7 @@ Since: v0.14.0
   `viewerRights`).
 - **Changed (npm): toast texts** (`referencesCopied` default, `copyFailed`). — web/README.md "Texts" (row of
   `referencesCopied`, the new table).
-- **New texts** (38 keys). — web/README.md "Texts" (table of the menus and copy keys); CHANGELOG lists every key.
+- **New texts** (41 keys, 3 of them for the breadcrumb). — web/README.md "Texts" (table of the menus and copy keys); CHANGELOG lists every key.
 - **Host steps** (none required; translate the texts; greyed-out controls where the policy refuses). — CHANGELOG.
 
 ## New symbols
@@ -35,10 +40,13 @@ PHP (`ddd-knowledge-check check` reports 3 of 3 named):
 - `DesignAccessPolicyService::getViewerRights()`.
 
 npm: public type `DesignStudioViewerRights` and `DesignStudioCanvasView.viewerRights` (via `export type * from
-'./api/types'`); 38 new members of `DesignStudioTexts` (listed in the CHANGELOG and web/README.md "Texts"). The menu
+'./api/types'`); 41 new members of `DesignStudioTexts` (listed in the CHANGELOG and web/README.md "Texts"). The menu
 code in `web/src/menu/` (`contextMenuModel.ts`, `studioMenus.ts`, `ContextMenu.tsx`), `web/src/overview/startItemMenu.tsx`
 and `buildCanvasReference()` in `web/src/canvas/designReference.ts` are package-internal: neither entry re-exports
-them.
+them. Breadcrumb exports of the main entry (named in web/README.md "Breadcrumb"): `DesignStudioBreadcrumb`,
+`DesignStudioBreadcrumbProps`, `useReportDesignStudioTrail`, `buildDesignStudioTrail`, `DesignStudioTrailInput`,
+`DesignStudioTrailKind`, `DesignStudioTrailLevel`, `groupAnchorId`; type `DesignStudioBreadcrumbOptions` and
+`DesignStudioEnvironment.breadcrumb` (via `export type * from './provider/types'`).
 
 Tests: `tests/Services/DesignStudioViewerRightsTest.php` (rights from overridden hooks, nothing without an account,
 serialized in the canvas view, the canvas route answers them); `web/src/menu/contextMenuModel.test.ts` (platform
@@ -51,9 +59,13 @@ policy, status choices, no download-all, no status / archive on the start page, 
 clipboard); `web/src/menu/contextMenuPanel.test.ts` (rendered `role="menu"`, `menuitem` / `menuitemradio`,
 `aria-disabled`, `aria-describedby`, platform labels, no fixed English); `web/src/overview/startPage.test.ts` (a
 menu button per item named by the texts); `web/src/canvas/designReference.test.ts` (canvas reference);
-`web/src/provider/texts.test.ts` (new defaults).
+`web/src/provider/texts.test.ts` (new defaults); `web/src/breadcrumb/designStudioTrail.test.ts` (levels of the project
+page, a canvas without and with a group, with and without a board, label fallbacks, only the last current, folding,
+the trail key); `web/src/breadcrumb/breadcrumb.test.ts` (rendered `nav` / `ol`, links of every level but the last,
+`aria-current`, plain `<a href>` for new tabs, ellipsis with `title`, the "…" below `sm`, nothing to fold with two
+levels, the menu of each level, the project page with and without `isHidden`).
 
-Runs of the build session: `vendor/bin/phpunit` 327 tests OK; `web/`: typecheck OK, 165 tests pass, build and package
+Runs of the build session: `vendor/bin/phpunit` 327 tests OK; `web/`: typecheck OK, 184 tests pass, build and package
 check OK; `ddd-knowledge-check check --dir .` OK.
 
 ## Knowledge pass (a fresh session, not the one that built the change)
@@ -76,5 +88,10 @@ Pending.
   Enter, Escape with focus return, Shift+F10; Cmd+C / +Shift / +Alt on a tile, a board and a thread with clipboard
   contents and toasts; no copy with text selected or in an input; greyed status entries with `viewerRights.canSetStatus`
   false; status set from the menu; Enter opens the focus view; the thread menu inside the focus view's dialog, Escape
-  closes the menu and not the dialog; Comment here focuses the field with a pin; no page errors. Not run: a real host
-  router and its `Link`, Safari / Firefox.
+  closes the menu and not the dialog; Comment here focuses the field with a pin; no page errors. Breadcrumb (30
+  checks): levels on the project page, the canvas page (with group, then with the selected board) and in the focus
+  view; real links and router navigation; the trail reported through `onTrailChange` and still reported when hidden;
+  hidden by `isHidden`; right-click menus of the canvas, group and board levels and Shift+F10 on a level; the canvas
+  menu inside the focus view's dialog, Escape closes only the menu; at 420 px only the first and last level with a "…"
+  menu that navigates, none at 1280 px; the start page scrolls to a group anchor. Not run: a real host router and its
+  `Link`, Safari / Firefox.
