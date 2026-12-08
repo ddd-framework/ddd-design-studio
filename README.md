@@ -410,7 +410,7 @@ A list of projects. Default: `[]`.
 | `canvases[].description` | one line on what the canvas is for; wins over `description` of `canvas.json` | `null` |
 | `canvases[].status` | `draft`, `in_review`, `approved` or `built` (any case); omitted = derived from the board statuses (see below) | derived |
 | `canvases[].archived` | `true`: shown as "Archived", dimmed and last in its group, counted apart from the status | `false` |
-| `canvases[].coverBoards` | 1–3 board file names or board codes shown as the canvas' pictures; wins over `coverBoards` of `canvas.json`; a name of no board is a canvas warning | the first boards |
+| `canvases[].coverBoards` | 1–3 board file names or board codes shown as the canvas' pictures (a tile shows three when there are three, else the first; a small tile the first); wins over `coverBoards` of `canvas.json`; a name of no board is a canvas warning | the first boards |
 
 A configuration without any of the start page keys works as before: no groups, no descriptions, derived statuses, the
 first boards as pictures.

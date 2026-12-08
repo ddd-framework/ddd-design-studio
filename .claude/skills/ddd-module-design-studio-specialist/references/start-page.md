@@ -29,7 +29,8 @@ Part of the skill `ddd-module-design-studio-specialist`. Complete reference: the
 ```
 
 `canvas.json` may carry `description` (cut at 160 with a warning) and `coverBoards` (after the third left out with a
-warning); the config wins. A board's author: `<meta name="design-author" content="Jane Doe">` in the file, else
+warning); the config wins. Tiles show three covers or the first (two covers show the first), small tiles the first.
+A board's author: `<meta name="design-author" content="Jane Doe">` in the file, else
 `"author"` of its `boards` entry.
 
 ## Tiles and covers
