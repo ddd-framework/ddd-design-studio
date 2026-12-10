@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3c2b87eeb3e0018e69f137f537f271e7",
+    "content-hash": "d0d7cb785109407910d96d5899f47ad5",
     "packages": [
         {
             "name": "beberlei/doctrineextensions",
@@ -1928,22 +1928,22 @@
         },
         {
             "name": "guzzlehttp/guzzle",
-            "version": "7.17.2",
+            "version": "7.17.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/guzzle/guzzle.git",
-                "reference": "fb9a458ae0be20eb36c5d16fefdf3ee4e303f080"
+                "reference": "e69909f90dfeee0bd3e170057b18e0e82df030dc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/guzzle/guzzle/zipball/fb9a458ae0be20eb36c5d16fefdf3ee4e303f080",
-                "reference": "fb9a458ae0be20eb36c5d16fefdf3ee4e303f080",
+                "url": "https://api.github.com/repos/guzzle/guzzle/zipball/e69909f90dfeee0bd3e170057b18e0e82df030dc",
+                "reference": "e69909f90dfeee0bd3e170057b18e0e82df030dc",
                 "shasum": ""
             },
             "require": {
                 "ext-json": "*",
                 "guzzlehttp/promises": "^2.6.2",
-                "guzzlehttp/psr7": "^2.13.6",
+                "guzzlehttp/psr7": "^2.13.7",
                 "php": "^7.2.5 || ^8.0",
                 "psr/http-client": "^1.0",
                 "symfony/deprecation-contracts": "^2.5 || ^3.0",
@@ -2036,7 +2036,7 @@
             ],
             "support": {
                 "issues": "https://github.com/guzzle/guzzle/issues",
-                "source": "https://github.com/guzzle/guzzle/tree/7.17.2"
+                "source": "https://github.com/guzzle/guzzle/tree/7.17.5"
             },
             "funding": [
                 {
@@ -2052,7 +2052,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-01T23:28:22+00:00"
+            "time": "2026-12-09T17:49:47+00:00"
         },
         {
             "name": "guzzlehttp/promises",
@@ -2647,16 +2647,16 @@
         },
         {
             "name": "masterminds/html5",
-            "version": "2.12.0",
+            "version": "2.13.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Masterminds/html5-php.git",
-                "reference": "15e16663bd6f512352209d0e3a789c0a691c0d9b"
+                "reference": "a0d4fa584963d60c6abef6606e1f11ad91df07fd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Masterminds/html5-php/zipball/15e16663bd6f512352209d0e3a789c0a691c0d9b",
-                "reference": "15e16663bd6f512352209d0e3a789c0a691c0d9b",
+                "url": "https://api.github.com/repos/Masterminds/html5-php/zipball/a0d4fa584963d60c6abef6606e1f11ad91df07fd",
+                "reference": "a0d4fa584963d60c6abef6606e1f11ad91df07fd",
                 "shasum": ""
             },
             "require": {
@@ -2709,22 +2709,22 @@
             ],
             "support": {
                 "issues": "https://github.com/Masterminds/html5-php/issues",
-                "source": "https://github.com/Masterminds/html5-php/tree/2.12.0"
+                "source": "https://github.com/Masterminds/html5-php/tree/2.13.0"
             },
-            "time": "2026-10-25T08:57:58+00:00"
+            "time": "2026-12-08T21:56:46+00:00"
         },
         {
             "name": "mgamadeus/ddd",
-            "version": "3.63.2",
+            "version": "dev-env-cut",
             "source": {
                 "type": "git",
                 "url": "https://github.com/ddd-framework/ddd.git",
-                "reference": "2c1fe0dbc772b1a42aecc1b69e2e197aeaf4eac7"
+                "reference": "98104b359fa680eb57a05e67a59ecec58767a0c1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/ddd-framework/ddd/zipball/2c1fe0dbc772b1a42aecc1b69e2e197aeaf4eac7",
-                "reference": "2c1fe0dbc772b1a42aecc1b69e2e197aeaf4eac7",
+                "url": "https://api.github.com/repos/ddd-framework/ddd/zipball/98104b359fa680eb57a05e67a59ecec58767a0c1",
+                "reference": "98104b359fa680eb57a05e67a59ecec58767a0c1",
                 "shasum": ""
             },
             "require": {
@@ -2787,7 +2787,8 @@
                 "async-aws/s3": "^2.0"
             },
             "suggest": {
-                "async-aws/s3": "Needed by the s3 object storage driver (S3CompatibleObjectStorage: AWS S3, Hetzner Object Storage, MinIO, Cloudflare R2)"
+                "async-aws/s3": "Needed by the s3 object storage driver (S3CompatibleObjectStorage: AWS S3, Hetzner Object Storage, MinIO, Cloudflare R2)",
+                "enshrined/svg-sanitize": "Optional extra allow-list pass of SvgSanitizer (GPL-2.0-or-later; Core's own pass works without it)"
             },
             "bin": [
                 "bin/ddd-link-skills",
@@ -2820,25 +2821,25 @@
                 "issues": "https://github.com/ddd-framework/ddd/issues",
                 "source": "https://github.com/ddd-framework/ddd"
             },
-            "time": "2026-12-08T03:29:22+00:00"
+            "time": "2026-12-10T02:14:50+00:00"
         },
         {
             "name": "mgamadeus/ddd-argus",
-            "version": "1.7.0",
+            "version": "dev-env-cut",
             "source": {
                 "type": "git",
                 "url": "https://github.com/ddd-framework/ddd-argus.git",
-                "reference": "9fd231f58b6303b8b6990d9270ef1a15fe89efb4"
+                "reference": "1b9aaf6b1e14735684d311016334a8b5ba6aaf33"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/ddd-framework/ddd-argus/zipball/9fd231f58b6303b8b6990d9270ef1a15fe89efb4",
-                "reference": "9fd231f58b6303b8b6990d9270ef1a15fe89efb4",
+                "url": "https://api.github.com/repos/ddd-framework/ddd-argus/zipball/1b9aaf6b1e14735684d311016334a8b5ba6aaf33",
+                "reference": "1b9aaf6b1e14735684d311016334a8b5ba6aaf33",
                 "shasum": ""
             },
             "require": {
                 "guzzlehttp/guzzle": "^7.5",
-                "mgamadeus/ddd": "^3.40.0"
+                "mgamadeus/ddd": "dev-env-cut as 4.0.0"
             },
             "require-dev": {
                 "phpunit/phpunit": "^9.5"
@@ -2868,7 +2869,7 @@
                 "issues": "https://github.com/ddd-framework/ddd-argus/issues",
                 "source": "https://github.com/ddd-framework/ddd-argus"
             },
-            "time": "2026-11-23T09:31:47+00:00"
+            "time": "2026-12-10T02:38:37+00:00"
         },
         {
             "name": "mockery/mockery",
@@ -10769,9 +10770,25 @@
         }
     ],
     "packages-dev": [],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "mgamadeus/ddd",
+            "version": "dev-env-cut",
+            "alias": "4.0.0",
+            "alias_normalized": "4.0.0.0"
+        },
+        {
+            "package": "mgamadeus/ddd-argus",
+            "version": "dev-env-cut",
+            "alias": "2.0.0",
+            "alias_normalized": "2.0.0.0"
+        }
+    ],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "mgamadeus/ddd": 20,
+        "mgamadeus/ddd-argus": 20
+    },
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {},

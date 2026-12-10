@@ -1205,12 +1205,12 @@ that skips this delivers empty mount points, so follow the trait's action.
 
 ## Console commands
 
-All commands run as the framework's account for CLI operations (`CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS`). That
-account must pass the access policy, and the commands follow canvas visibility for it: a canvas or project its
-`canViewCanvas()` / `canViewProject()` refuses is "Design canvas not found" (also by board code), is left out of the
-overview and of the threads `prune` lists as expiring soon. When the overview is empty because of these hooks, `show`
-prints "No canvas visible to the console account". Deleting expired threads (`prune`) stays system work over every
-canvas. Boards are the files of the checkout the command runs in.
+All commands run as the framework's account for CLI operations (Core's setting
+`Common.Cli.defaultAccountIdForCliOperations`). That account must pass the access policy, and the commands follow canvas
+visibility for it: a canvas or project its `canViewCanvas()` / `canViewProject()` refuses is "Design canvas not found"
+(also by board code), is left out of the overview and of the threads `prune` lists as expiring soon. When the overview
+is empty because of these hooks, `show` prints "No canvas visible to the console account". Deleting expired threads
+(`prune`) stays system work over every canvas. Boards are the files of the checkout the command runs in.
 
 | Command | Arguments | Options | Purpose |
 |---|---|---|---|

@@ -59,8 +59,9 @@ The directory says what exists; the database stores only what people said.
    commands need nothing.
 5. **Resolve the extension-point services by the module class id** (`DesignAccessPolicyService::class`,
    `DesignThemeProviderService::class`), never by the application subclass and never with `new`.
-6. **Console commands act as the CLI account** (`CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS`). That account must pass
-   `DesignAccessPolicyService::canView()` (default: an admin role), or lists are empty and writes are refused.
+6. **Console commands act as the CLI account** (Core's setting `Common.Cli.defaultAccountIdForCliOperations`). That
+   account must pass `DesignAccessPolicyService::canView()` (default: an admin role), or lists are empty and writes are
+   refused.
 
 ## Install and wire
 
@@ -476,7 +477,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | "Download PNG" answers 502 / takes a minute | The first download renders (at most `DesignStudio.renderer.timeoutSeconds`); 502 names the renderer's failure (busy, unreachable, the board failed). The picture is then kept in the thumbnail store (`<prefix>/pictures/`): without a configured store every download renders |
 | Thumbnail store keeps growing; `prune-thumbnails` reports only "age unknown" | The thumbnail store has the narrow contract (no head request, so no age): run `--graceDays=0` when no other checkout renders into the same database. A stop with `no <folder>/canvas.json in this checkout`: run it where every configured canvas is deployed |
 | `app:design-studio:thumbnails` prints `No renderer is configured` | `DesignStudio.renderer.enabled` is `false` in the effective config (an application file replaces the module file as a whole) |
-| Console lists nothing / "may not" errors | `CLI_DEFAULT_ACCOUNT_ID_FOR_CLI_OPERATIONS` is unset or its account fails the access policy |
+| Console lists nothing / "may not" errors | `Common.Cli.defaultAccountIdForCliOperations` is unset or its account fails the access policy |
 | `Comment #<id> is not on this canvas` | Wrong project / canvas arguments for that comment id, or the comment was deleted |
 | Start page: "No change history yet", every canvas without a board change | `DesignStudioBoardVersions` does not exist yet (run the schema diff, which lists it; the one `warning` per process is unseen where the issues log keeps errors only), or the studio saw the canvas for the first time: its first versions are the baseline, changes count from the next one |
 | Start page forgets the view, pins and recent visits | `DesignStudioViewerStates` does not exist yet (`isStored` false on `GET /viewerPreferences`); the page keeps the view in the URL until then |
