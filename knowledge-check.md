@@ -1,100 +1,65 @@
-# Knowledge check 0.16.2
+# Knowledge check 1.0.0
 
-Version: 0.16.2
-Since: v0.16.1
+Version: 1.0.0
+Since: v0.16.2
 
-A patch of the npm package (`web/`): a host found English literals in the canvas and its side panel it could not
-translate. Every visible text of the web UI now comes from `DesignStudioTexts`. No PHP, no route, no renderer change.
+A major release of the env-name cut: every env variable of the studio and of its renderer service has a new name, the
+old names are not read (no alias, no fallback); the renderer refuses to start without a caller token. Requires
+`mgamadeus/ddd` 4.0 and `mgamadeus/ddd-argus` 2.0. No new PHP symbol, no route, no npm change.
 
 ## Changelog entries
 
-- **Fixed (npm): every text a user reads in the canvas, side panel, comments, focus view, site view and reviews
-  screen comes from `DesignStudioTexts`** (114 new keys, today's English as default; plurals and parameters as
-  functions; `otherBoards` replaces the German `Weitere Boards`). — web/README.md "Texts" › "New in 0.16.2" (one row
-  per key with its default); SKILL.md "Frontend" (Texts paragraph); CHANGELOG (every key with its default).
-- **Fixed (npm): the site view's comments button has an accessible name** (`toggleComments(isOpen)`). — README row
-  `toggleComments`; CHANGELOG.
-- **Changed (npm): `DesignStudioReviewsScreen` takes title, description and empty state from the texts;** its
-  `description` / `emptyDescription` props still win. — README rows `reviews*`; prop docs in
-  `web/src/screens/DesignStudioReviewsScreen.tsx`.
-- **Added (npm): guard test `web/src/provider/textLiterals.test.ts`.** — README "Texts" (paragraph above the 0.16.2
-  table); SKILL.md "Frontend".
+- **Studio env defaults renamed** (`DESIGN_BOARD_RENDERER_ENDPOINT` → `DESIGN_STUDIO_RENDERER_URL`,
+  `DESIGN_BOARD_RENDERER_TOKEN` → `DESIGN_STUDIO_RENDERER_TOKEN`, the defaults of `DesignStudio.renderer.endpointEnv` /
+  `tokenEnv`). — `config/app/DesignStudio/renderer.php`; README "Renderer" config table and section 8 a);
+  `references/thumbnails-and-exports.md` "Thumbnails" step 1 (defaults and the old names).
+- **Renderer env renamed** (`RENDER_*` → `DESIGN_STUDIO_RENDERER_*`: tokens, page and queue limits, runtime file
+  store). — `renderer/README.md` table "Environment", "Auth" / "Concurrency" / "Limits" rows, docker example;
+  `references/thumbnails-and-exports.md` "Renderer" paragraph.
+- **Renderer fails closed** (no token → exit 1, log `startup refused`; developer switch
+  `DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true` for a local run). — `renderer/README.md` "Auth" row and "Environment";
+  README section 8 a); `references/thumbnails-and-exports.md`; SKILL.md troubleshooting row "Renderer pod crash-loops".
+- **Renames shipped in `renames.json`** (10 × `envVar`, notes on the renderer-side names; `ddd-renames validate`:
+  0 problems). — CHANGELOG "What a host does"; reference step 1.
+- **Core 4.0 names in the docs** (`PLATFORM_STORAGE_DESIGN_STUDIO_*`, `APP_SECURITY_JWT_SIGNING_KEY`, setting
+  `Common.Cli.defaultAccountIdForCliOperations`). — README storage, content token and console sections; SKILL.md
+  install step 7, rule 6 and troubleshooting rows; `config/app/DesignStudio/storage.php` docblock.
 
 ## New symbols
 
-npm: 114 members of `DesignStudioTexts` (public through the provider types, all listed in the README table and the
-CHANGELOG). Package-internal (not exported from an entry): the new third parameter `unsectionedTitle` of
-`computeCanvasLayout()` (`web/src/canvas/canvasLayout.ts`) and `freeWidthLabel` of `viewportLabel()`
-(`web/src/canvas/deviceViewport.ts`); both took a fixed literal before.
+None (coverage since v0.16.2: 0 new symbols). Renderer-internal: `AUTH_DISABLED_ENV_NAME` exported from
+`renderer/app.js` (not part of the Composer or npm package API).
 
-PHP: none.
+## Trigger questions
 
-## Root cause
-
-The texts of 0.13.1 (start page, project page) and 0.15.0 (menus, copy keys, breadcrumb) were made translatable screen
-by screen; the canvas, its side panel, the comments, the focus view, the site view and the reviews screen kept their
-literals ("The other texts of the canvas and the focus view are fixed English strings." in the README). Nothing
-stopped a new literal.
-
-## Tests
-
-`web/src/provider/textLiterals.test.ts` (3: no literal in JSX text, in a visible prop — `placeholder`, `title`,
-`alt`, `label`, `description`, `aria-label` and the `…Label` / `…Placeholder` / `…Hint` / `…Title` / `…Text` /
-`…Description` props —, in an object property or prop default of such a name, in `notify.*()` / `confirm()` /
-`alert()` / `prompt()` or in the fallback of `normalizeDddError()`, reached directly or through `? :`, `??`, `||`,
-`&&`, `+`, parentheses or a template; every allowlist entry still matched; a probe component finds its four literals).
-Allowlist: `canvas/BoardNode.tsx` `HTML` (file format name of the download choice). HTML entities in JSX text are no
-words. `web/src/provider/texts.test.ts` (+1: the plural forms of `canvasCounts`, `hiddenPins`,
-`copySelectedReferences`, `zoomToSection`, the side panel placeholder, `threadResolved`). `canvasLayout.test.ts` and
-`deviceViewport.test.ts` pass the new parameters. The existing start page render test (every text replaced by a
-marker) still passes.
-
-Not covered by the guard: a literal kept in a variable first and shown later, and labels in tuple arrays; the sweep
-read the remaining string literals of `src/` by hand: the design reference format (`designReference.ts`, the author
-fallback `Unknown` in a copied thread reference) is a plain-text format for agents and stays English; units and
-format names (`MB`, `KB`, `%`, `px`, `WebP`, `PNG` in the SVG export sizes) stay.
-
-Runs of the build session: `web/`: typecheck OK, 216 tests pass (212 before), build and package check OK, consumer
-check (npm) OK; `ddd-knowledge-check check --dir .` OK. No PHP touched, `vendor/bin/phpunit` not run.
+- "After the update the design-board-renderer pod crash-loops with `startup refused`, what is missing?" →
+  `ddd-module-design-studio-specialist` (troubleshooting row, `references/thumbnails-and-exports.md`).
+- "Which env variable holds the token the studio sends to the renderer since 1.0?" →
+  `ddd-module-design-studio-specialist` (reference step 1: `DESIGN_STUDIO_RENDERER_TOKEN`, named by `tokenEnv`).
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Reviewed the net diff `v0.16.1..9dd39bb` against the old sources, not against the handoff.
+Reviewed the net diff `v0.16.2..c25a0b9`.
 
-- **Defaults equal the old texts.** Every replaced literal of `src/canvas` and `src/screens` was compared with its new
-  default (all 114 keys read, not sampled): identical except the documented ones — `otherBoards` (`Weitere Boards` →
-  `Other boards`) and the plural forms of `canvasCounts` (`1 boards · 1 sections` → `1 board · 1 section`), `hiddenPins`
-  and `copySelectedReferences` (`pin(s)` / `board(s)`). `regionSize` gives the old JSX output
-  (`Region 120,340 · 600 × 200 px`); `threadLabel(null)`, `threadResolved(null)` and `toggleDecision` give the old
-  branches. Three small output changes the build session did not list, all through keys that existed before:
-  section nodes use `boardCount` (`1 board` instead of `1 boards`), the filter button's accessible name uses
-  `filtersButton(activeCount)` (`Filters (2)` while filters are active, before always `Filters`), and
-  `viewportWidthHandle` gets a rounded width. Added to the CHANGELOG entry together with the other reused keys
-  (`openThreadCount`, `filterStatus`, `filterAll`, `clearFilters`, `requestFailed`).
-- **No text as markup.** No `dangerouslySetInnerHTML` / `innerHTML` in `src/`. `siteNoPagesDescription` (with
-  `<meta name="design-route" …>`) is a plain string passed as `description` (`ReactNode`) to the host's
-  `StatusCallout`; React renders it as text, as before.
-- **Partial texts.** `environment.texts` is `Partial<DesignStudioTexts>`; `resolveDesignStudioTexts()` spreads the
-  defined entries over `DEFAULT_DESIGN_STUDIO_TEXTS` (an `undefined` entry keeps the default). A host passes none of the
-  114 keys and compiles; `texts.test.ts` covers the fallback.
-- **Guard test.** Probed by hand: JSX text (`Device frame` in `ViewportControls.tsx`), a conditional `aria-label` and a
-  `normalizeDddError()` fallback (`BoardStatusChips.tsx`) each fail the scan with file and line; reverted. The current
-  sources pass, so no false positive in the code as it is (`className`, `value`, `key` and conditions are no sinks).
-  The allowlist entry `HTML` is the download choice beside `downloadPng` — a file format, no language. Known gaps
-  (literal kept in a variable first, tuple arrays) are listed above.
-- **`designReference.ts` stays English.** Before this pass only this file said so; now `web/README.md` › "Texts" and
-  › "Reference helpers" and the CHANGELOG entry say it too.
-- **Exports.** `computeCanvasLayout()` and `viewportLabel()` are not exported from `src/index.ts` or
-  `src/canvas/index.ts` (the canvas entry exports only `DesignStudioCanvasScreen`); their new parameters break no host.
-  `DesignStudioReviewsScreen`'s `description` / `emptyDescription` props still win (`??` over the text).
-- **Public repository.** The diff names no application, person or local path.
+- **No old name read.** `src/`, `config/`, `renderer/` (app.js, server.js, Dockerfile), `loader/`, `web/src/` and the
+  workflows read none of the old names; they remain only in the CHANGELOG history, `renames.json` and the negative case
+  of `renderer/test/app.test.js`. Every reader takes one name (no chain): the PHP side reads the variable named by
+  `endpointEnv` / `tokenEnv` through `Config::getEnv()`; the renderer reads each `DESIGN_STUDIO_RENDERER_*` once.
+- **Fails closed, tested.** `renderer/test/app.test.js` covers no env, blank tokens, switch `1` (not `true`) and an
+  old name (all refuse), the switch `true` (auth off) and a token beside the switch (auth on). Checked by hand:
+  `env -i node server.js` logs `startup refused` and exits 1.
+- **Image:** the Dockerfile sets no renderer variable and needs no change; the image is rebuilt from the tag
+  (`renderer-image.yml`, tag = composer version) because `app.js` / `server.js` changed.
+- **Standards:** no own token format; the content token stays `JWTPayload` with a purpose. The renderer token is a
+  shared secret of a separate service from the secret manager, not a setting.
+- **Gaps filled by this pass:** the skill and its reference named neither the default env names nor the renderer's
+  variables or its fail-closed start; README section 8 a) did not say the renderer must hold the same token. Added
+  (reference steps, SKILL.md troubleshooting row, README).
+- **At release:** `metadata.version` in SKILL.md still says 0.16.2; `renderer/package.json` stays 1.4.0 (renderer
+  output unchanged, so `rendererVersion` stays too).
 
-Runs of this session in `web/`: `pnpm typecheck` OK, `pnpm test` 216 pass, `pnpm build` with package check OK;
-`ddd-knowledge-check release --since v0.16.1 --dir .`: 0 new symbols, 0 consistency findings, only the expected
-"does not name the version 0.16.1" (version fields are bumped at release).
+## Tests
 
-## Open points
-
-- Version fields to bump at release: composer.json `version`, web/package.json `version`, SKILL.md
-  `metadata.version` (all `0.16.1`) to `0.16.2`.
-- Not run: the screens in a real browser with every text replaced.
+`vendor/bin/phpunit`: 355 OK. `loader/`: 19 pass. `renderer/`: 50 pass (with the Chromium headless shell installed).
+`web/`: typecheck OK, 216 pass. `ddd-renames validate`: 10 renames, 0 problems. SKILL.md description 1,023 characters,
+quoted, no `#`.

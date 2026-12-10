@@ -286,8 +286,10 @@ thumbnails on:
 **a) Configure the renderer** in the application's `config/app/DesignStudio/renderer.php` (copy the module file, keep
 every key, set `enabled` to `true`). The module calls the endpoint through its Argus repo
 `ArgusDesignBoardRenderedThumbnails`: a path is relative to the Argus base URL, an absolute URL is used as it is. The
-token is read from the environment variable named in `tokenEnv` and sent as `X-Render-Token`; the application's own
-bearer token is never sent to the renderer.
+token is read from the environment variable named in `tokenEnv` (default `DESIGN_STUDIO_RENDERER_TOKEN`) and sent as
+`X-Render-Token`; the application's own bearer token is never sent to the renderer. The renderer service must know the
+same token in `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` (or `…_DEVELOPMENT_TOKENS`): without any token it refuses to
+start ([renderer/README.md](renderer/README.md) › "Environment").
 
 The module posts JSON `{ "html", "width", "height", "themes": [{ "themeHash", "css" }] }` and reads `images[]` from the
 answer, each with `themeHash` and a base64 PNG in `full`. A board with a code component that fails in the renderer is

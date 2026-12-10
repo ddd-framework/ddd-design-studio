@@ -8,7 +8,10 @@ Off by default (`DesignStudio.renderer.enabled` = `false`): the canvas view then
 
 1. Application `config/app/DesignStudio/renderer.php`: copy the module file, set `enabled` to `true`, keep every key.
    `endpoint` is `POST:<path>` (relative to the Argus base URL) or `POST:<absolute URL>`; the environment variable named
-   in `endpointEnv` replaces it; the one named in `tokenEnv` is sent as `X-Render-Token`.
+   in `endpointEnv` (default `DESIGN_STUDIO_RENDERER_URL`) replaces it; the one named in `tokenEnv` (default
+   `DESIGN_STUDIO_RENDERER_TOKEN`) is sent as `X-Render-Token`. Before 1.0.0 the defaults were
+   `DESIGN_BOARD_RENDERER_ENDPOINT` / `DESIGN_BOARD_RENDERER_TOKEN`; the old names are not read (`renames.json`,
+   `vendor/bin/ddd-renames`).
 2. `services.yaml` (both handlers; the second only until the next minor release):
 
    ```yaml
@@ -51,7 +54,11 @@ Off by default (`DesignStudio.renderer.enabled` = `false`): the canvas view then
 
 Renderer: the example service of `renderer/` is published per release as
 `ghcr.io/ddd-framework/ddd-design-board-renderer:<package version>` (linux/amd64; pin it by digest), or built from
-`renderer/` (`renderer/README.md`).
+`renderer/` (`renderer/README.md`). Its variables are `DESIGN_STUDIO_RENDERER_*` (from 1.0.0; before `RENDER_*`, not
+read any more): the caller tokens `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS`
+(the studio's `tokenEnv` value must be one of them), the page and queue limits and the runtime file store. The renderer
+fails closed: without a token it refuses to start (exit 1, log `startup refused`); only a local run sets the developer
+switch `DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true` (auth off), never a server.
 
 Request statuses: `QUEUED`, `RUNNING`, `WAITING_FOR_RENDERER` (the renderer was busy or unreachable for a picture; its
 retry is scheduled, the others go on), `DONE` (stored a picture, or nothing went wrong), `FAILED` (ended with an error
