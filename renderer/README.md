@@ -21,13 +21,13 @@ live boards when zoomed in.
 | `GET /healthz` | `200 {"status":"ok","contract":2,"runtime":true}` once Chromium is running, `503 {"status":"starting","contract":2,"runtime":true}` before; no auth (readiness + liveness); also answered under `/designBoardRenderer/healthz` and `/api/batch/designBoardRenderer/healthz` |
 | `POST /designBoardRenderer/<job>` | jobs `thumbnails` and `vector` (renderer 1.2.0); also accepted under `/api/batch/designBoardRenderer/<job>` (for a reverse-proxy route of the app) |
 | `HEAD` / `PUT /runtime-files/<sha256>` | runtime files of code components (contract 2); also under both prefixes (`/designBoardRenderer/runtime-files/<sha256>`, `/api/batch/designBoardRenderer/runtime-files/<sha256>`) |
-| Auth | header `X-Render-Token`; compared in constant time against `RENDER_TOKENS_PROD` / `RENDER_TOKENS_DEV`; unknown or missing → `401`. With neither variable set auth is **off** (local runs only) |
-| Concurrency | per caller class: `RENDER_MAX_PAGES_PROD` (default 2) / `RENDER_MAX_PAGES_DEV` (default 1) renders (and runtime file uploads) at once; `RENDER_QUEUE_MAX` (default 20) waiting per class, beyond → `429` + `Retry-After: 30` |
-| Limits | body ≤ 32 MB (`413`), 120 s per request incl. queueing (`504`), ≤ 50 themes per request, board ≤ 4000 × 20000 px; a runtime file ≤ `RENDER_RUNTIME_FILE_MAX_BYTES`, ≤ 64 runtime files per job |
+| Auth | header `X-Render-Token`; compared in constant time against `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS`; unknown or missing → `401`. With neither variable set auth is **off** (local runs only) |
+| Concurrency | per caller class: `DESIGN_STUDIO_RENDERER_PRODUCTION_MAX_PAGES` (default 2) / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_MAX_PAGES` (default 1) renders (and runtime file uploads) at once; `DESIGN_STUDIO_RENDERER_QUEUE_MAX` (default 20) waiting per class, beyond → `429` + `Retry-After: 30` |
+| Limits | body ≤ 32 MB (`413`), 120 s per request incl. queueing (`504`), ≤ 50 themes per request, board ≤ 4000 × 20000 px; a runtime file ≤ `DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES`, ≤ 64 runtime files per job |
 | Logs | JSON lines on stdout (`time`, `level`, `message`, fields) |
 
 The two caller classes let one instance serve a production application and development environments without the
-latter starving the former. A single application sets only `RENDER_TOKENS_PROD`.
+latter starving the former. A single application sets only `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS`.
 
 ### `POST /designBoardRenderer/thumbnails`
 
@@ -135,13 +135,13 @@ a `HEAD` answers without a slot.
 
 - `HEAD` → `200` with `Content-Length` when the file is stored, `404` when not.
 - `PUT` → the body is streamed to a temporary file in the store directory while it is hashed (never held in memory
-  whole). Larger than `RENDER_RUNTIME_FILE_MAX_BYTES` → `413` (a declared `Content-Length` beyond it is refused before
+  whole). Larger than `DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES` → `413` (a declared `Content-Length` beyond it is refused before
   reading); content whose hash is not `<sha256>` → `422`; the temporary file is removed in both cases. Success → `201`
   (`200` when the file was already stored): `{ "status": 201, "data": { "sha256": "…", "size": 1234 } }`.
 
 Files are only ever stored under their verified hash; the renderer never calls the application (it only answers
-it), and a page reaches a stored file only when its job lists it. The store (`RENDER_RUNTIME_FILES_DIR`) has a total size cap
-(`RENDER_RUNTIME_FILES_MAX_BYTES`): after each new file the least recently used files are removed until the store fits
+it), and a page reaches a stored file only when its job lists it. The store (`DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR`) has a total size cap
+(`DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES`): after each new file the least recently used files are removed until the store fits
 (a render or a repeated upload counts as use); never the file just written and never a file a running render uses. A
 removed file is simply uploaded again on the next `409`.
 
@@ -303,7 +303,7 @@ components:
 2. report `"contract": 2, "runtime": true` on `/healthz` — the studio sends no board with a runtime otherwise;
 3. give the store directory a writable place (default below the system's temporary directory, i.e. `/tmp` in the
    image, which must be a writable `emptyDir` with a read-only root filesystem) and size it for
-   `RENDER_RUNTIME_FILES_MAX_BYTES`;
+   `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES`;
 4. bump `rendererVersion` in the studio's `renderer.php` so thumbnails are rendered anew.
 
 A copy that stays on contract 1 keeps working for boards without code components. A copy of contract 2 from before
@@ -323,14 +323,14 @@ send `scale`, their pictures are the same); a copy without it answers 1x: the st
 
 | Variable | Default | |
 |---|---|---|
-| `RENDER_TOKENS_PROD` | — | comma-separated tokens of the production caller(s) |
-| `RENDER_TOKENS_DEV` | — | comma-separated tokens of development callers |
-| `RENDER_MAX_PAGES_PROD` | 2 | parallel renders for production callers |
-| `RENDER_MAX_PAGES_DEV` | 1 | parallel renders for development callers |
-| `RENDER_QUEUE_MAX` | 20 | waiting requests per class before 429 |
-| `RENDER_RUNTIME_FILES_DIR` | `<os.tmpdir()>/design-board-runtime-files` | directory of the runtime file store (created at start) |
-| `RENDER_RUNTIME_FILES_MAX_BYTES` | 1073741824 (1 GiB) | total size of the store; least recently used files are removed beyond it |
-| `RENDER_RUNTIME_FILE_MAX_BYTES` | 67108864 (64 MiB) | largest runtime file a `PUT` accepts (`413` beyond) |
+| `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` | — | comma-separated tokens of the production caller(s) |
+| `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS` | — | comma-separated tokens of development callers |
+| `DESIGN_STUDIO_RENDERER_PRODUCTION_MAX_PAGES` | 2 | parallel renders for production callers |
+| `DESIGN_STUDIO_RENDERER_DEVELOPMENT_MAX_PAGES` | 1 | parallel renders for development callers |
+| `DESIGN_STUDIO_RENDERER_QUEUE_MAX` | 20 | waiting requests per class before 429 |
+| `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR` | `<os.tmpdir()>/design-board-runtime-files` | directory of the runtime file store (created at start) |
+| `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES` | 1073741824 (1 GiB) | total size of the store; least recently used files are removed beyond it |
+| `DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES` | 67108864 (64 MiB) | largest runtime file a `PUT` accepts (`413` beyond) |
 
 Nothing else; no secrets in the image.
 
@@ -342,7 +342,7 @@ it by digest. To build it yourself:
 
 ```bash
 docker build -t design-board-renderer renderer/
-docker run --rm -p 8080:8080 -e RENDER_TOKENS_PROD=<token> --tmpfs /tmp design-board-renderer
+docker run --rm -p 8080:8080 -e DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS=<token> --tmpfs /tmp design-board-renderer
 curl -s localhost:8080/healthz
 ```
 
@@ -351,8 +351,8 @@ curl -s localhost:8080/healthz
   `renderer.php` so every thumbnail is rendered anew).
 - Runs as `pwuser` (non-root); works with a read-only root filesystem when `/tmp` is writable (Chromium profile and
   crash files; `HOME` / `XDG_*` point there; the runtime file store's default directory
-  `/tmp/design-board-runtime-files`). Size the `/tmp` volume for `RENDER_RUNTIME_FILES_MAX_BYTES`, or point
-  `RENDER_RUNTIME_FILES_DIR` at a volume of its own. The image needs nothing else new; its `COPY` line lists the
+  `/tmp/design-board-runtime-files`). Size the `/tmp` volume for `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES`, or point
+  `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR` at a volume of its own. The image needs nothing else new; its `COPY` line lists the
   service's modules (`server.js`, `app.js`, `jobs.js`, `renderer.js`, `runtime-files.js`).
 - Resources: about 1–2 CPU and a 2–3 GB memory limit for three parallel pages; `/dev/shm` is not needed
   (`--disable-dev-shm-usage`).
@@ -362,7 +362,7 @@ curl -s localhost:8080/healthz
 Without Docker (Playwright installed, e.g. `npm install` in this folder and an installed Google Chrome):
 
 ```bash
-node server.js --port=18080 --channel=chrome   # auth off without RENDER_TOKENS_*
+node server.js --port=18080 --channel=chrome   # auth off without DESIGN_STUDIO_RENDERER_*_TOKENS
 ```
 
 Tests (`node:test`, no Chromium needed): `npm test` (= `node --test "test/*.test.js"`). `test/browser.test.js` renders

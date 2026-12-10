@@ -1,0 +1,75 @@
+{
+    "$schema": "https://raw.githubusercontent.com/ddd-framework/ddd/main/tools/Renames/renames.schema.json",
+    "format": 1,
+    "package": "mgamadeus/ddd-design-studio",
+    "renames": [
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "DESIGN_BOARD_RENDERER_ENDPOINT",
+            "new": "DESIGN_STUDIO_RENDERER_URL"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "DESIGN_BOARD_RENDERER_TOKEN",
+            "new": "DESIGN_STUDIO_RENDERER_TOKEN"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_TOKENS_PROD",
+            "new": "DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_TOKENS_DEV",
+            "new": "DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_MAX_PAGES_PROD",
+            "new": "DESIGN_STUDIO_RENDERER_PRODUCTION_MAX_PAGES",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_MAX_PAGES_DEV",
+            "new": "DESIGN_STUDIO_RENDERER_DEVELOPMENT_MAX_PAGES",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_QUEUE_MAX",
+            "new": "DESIGN_STUDIO_RENDERER_QUEUE_MAX",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_RUNTIME_FILES_DIR",
+            "new": "DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_RUNTIME_FILES_MAX_BYTES",
+            "new": "DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES",
+            "note": "read by the renderer service"
+        },
+        {
+            "version": "1.0.0",
+            "kind": "envVar",
+            "old": "RENDER_RUNTIME_FILE_MAX_BYTES",
+            "new": "DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES",
+            "note": "read by the renderer service"
+        }
+    ]
+}

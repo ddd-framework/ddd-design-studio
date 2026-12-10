@@ -66,12 +66,12 @@ const tokenDigest = token => crypto.createHash('sha256').update(token).digest();
  */
 const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, renderers = require('./renderer'), requestTimeoutMilliseconds = REQUEST_TIMEOUT_MS }) => {
   // ---- callers: token → class (prod / dev), constant-time compare; no tokens configured = auth off (local runs)
-  const tokens = ['PROD', 'DEV'].flatMap(callerClass =>
-    (env[`RENDER_TOKENS_${callerClass}`] ?? '')
+  const tokens = [['PRODUCTION', 'prod'], ['DEVELOPMENT', 'dev']].flatMap(([envWord, callerClass]) =>
+    (env[`DESIGN_STUDIO_RENDERER_${envWord}_TOKENS`] ?? '')
       .split(',')
       .map(token => token.trim())
       .filter(Boolean)
-      .map(token => ({ digest: tokenDigest(token), callerClass: callerClass.toLowerCase() }))
+      .map(token => ({ digest: tokenDigest(token), callerClass }))
   );
   const isAuthEnabled = tokens.length > 0;
 
@@ -89,10 +89,10 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
   };
 
   // ---- per class: concurrent pages (and uploads) and a bounded queue (beyond it: 429 + Retry-After)
-  const queueMax = integerFromEnv(env, 'RENDER_QUEUE_MAX', 20);
+  const queueMax = integerFromEnv(env, 'DESIGN_STUDIO_RENDERER_QUEUE_MAX', 20);
   const lanes = {
-    prod: { maxActive: integerFromEnv(env, 'RENDER_MAX_PAGES_PROD', 2), active: 0, waiting: [] },
-    dev: { maxActive: integerFromEnv(env, 'RENDER_MAX_PAGES_DEV', 1), active: 0, waiting: [] },
+    prod: { maxActive: integerFromEnv(env, 'DESIGN_STUDIO_RENDERER_PRODUCTION_MAX_PAGES', 2), active: 0, waiting: [] },
+    dev: { maxActive: integerFromEnv(env, 'DESIGN_STUDIO_RENDERER_DEVELOPMENT_MAX_PAGES', 1), active: 0, waiting: [] },
   };
 
   const acquireSlot = (lane, signal) =>

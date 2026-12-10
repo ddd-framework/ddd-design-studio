@@ -228,7 +228,7 @@ security:
 
 Snapshots and thumbnails go to the object store named in `config/app/DesignStudio/storage.php` (default store name
 `design-studio`). Configure that store in the framework's object storage, either in the application's
-`config/app/Common/ObjectStorage.php` or through `OBJECT_STORAGE_DESIGN_STUDIO_*` environment variables (credentials
+`config/app/Common/ObjectStorage.php` or through `PLATFORM_STORAGE_DESIGN_STUDIO_*` environment variables (credentials
 come from the environment only). Any driver serves: the studio only writes, reads, deletes and checks objects
 (`BasicObjectStorage`), so an application driver with the narrow contract (a gateway without listing or signed
 addresses) works too. A runtime file kept for a commented state is streamed by a store with the full `ObjectStorage`
@@ -245,8 +245,8 @@ return [
 ```
 
 ```env
-OBJECT_STORAGE_DESIGN_STUDIO_ACCESS_KEY=...
-OBJECT_STORAGE_DESIGN_STUDIO_SECRET_KEY=...
+PLATFORM_STORAGE_DESIGN_STUDIO_ACCESS_KEY_ID=...
+PLATFORM_STORAGE_DESIGN_STUDIO_SECRET_ACCESS_KEY=...
 ```
 
 Without a configured store nothing is kept: a comment is stored without a snapshot (the commented version cannot be
@@ -273,8 +273,8 @@ return [
 return ['store' => 'design-studio', 'thumbnailStore' => 'design-studio-thumbnails', 'prefix' => 'design-studio'];
 ```
 
-The credentials of the second store come from `OBJECT_STORAGE_DESIGN_STUDIO_THUMBNAILS_ACCESS_KEY` / `_SECRET_KEY`;
-the same values as `OBJECT_STORAGE_DESIGN_STUDIO_*` work. Where uploads stall at the HTTP level, a store's
+The credentials of the second store come from `PLATFORM_STORAGE_DESIGN_STUDIO_THUMBNAILS_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY`;
+the same values as `PLATFORM_STORAGE_DESIGN_STUDIO_*` work. Where uploads stall at the HTTP level, a store's
 `httpVersion` (`'1.1'`) can be tried once the framework offers it. Keep the same bucket: thumbnails stored before are
 looked up under the thumbnail store.
 
@@ -554,8 +554,8 @@ that is already in the store is not uploaded again.
 |---|---|---|
 | `enabled` | `false`: no thumbnails are requested, rendered or shown | `false` |
 | `endpoint` | `POST:<absolute URL>` or `POST:<path>` relative to the Argus base URL | `POST:/designBoardRenderer/thumbnails` |
-| `endpointEnv` | name of an environment variable with an absolute URL that replaces the endpoint; `null` = none | `DESIGN_BOARD_RENDERER_ENDPOINT` |
-| `tokenEnv` | name of the environment variable with the caller token (`X-Render-Token`); `null` or empty variable = no header | `DESIGN_BOARD_RENDERER_TOKEN` |
+| `endpointEnv` | name of an environment variable with an absolute URL that replaces the endpoint; `null` = none | `DESIGN_STUDIO_RENDERER_URL` |
+| `tokenEnv` | name of the environment variable with the caller token (`X-Render-Token`); `null` or empty variable = no header | `DESIGN_STUDIO_RENDERER_TOKEN` |
 | `timeoutSeconds` | seconds one render call may take; a slower answer counts as unanswered and the picture is tried again later | `60` |
 | `rendererVersion` | part of every thumbnail key; change it when the renderer's output changes and every thumbnail is rendered anew (a new default renders every thumbnail once more; fallback `DesignStudioThumbnailsService::DEFAULT_RENDERER_VERSION`) | `design-board-renderer-1.3.1` |
 | `runtimeReadyTimeoutSeconds` | seconds the loader (browser, export) and the renderer wait for a board with a code component to report ready (fallback `DesignRuntimeService::DEFAULT_READY_TIMEOUT_SECONDS`) | `10` |
@@ -1520,7 +1520,7 @@ files a new one.
   gets no row. Comment, status and decision rights are checked by the services.
 - **Content token.** The two content routes are public at the firewall. They require the `token` query parameter: a JWT
   of the purpose `designstudio.content` (`DesignBoardContentService::CONTENT_TOKEN_PURPOSE`; Core's `JWTPayload`, key
-  derived from `JWT_HASH_KEY`, which must be a secret of at least 16 characters, never a public key) with the account
+  derived from `APP_SECURITY_JWT_SIGNING_KEY`, which must be a secret of at least 16 characters, never a public key) with the account
   id, created for the viewer of the canvas view. A login token or a token of another purpose is refused. Issue time and
   expiry are quantised to half-hour windows (a token is valid for 30 to 60 minutes and is the same for every request of
   a window, so URLs stay stable and the browser cache works). The token's account is loaded and must still pass

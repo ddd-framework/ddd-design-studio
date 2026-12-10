@@ -102,7 +102,7 @@ The directory says what exists; the database stores only what people said.
    ```
 
 7. Configure the object store named in `DesignStudio.storage.store` (default `design-studio`): a `stores` entry in
-   `config/app/Common/ObjectStorage.php` or `OBJECT_STORAGE_DESIGN_STUDIO_*` environment variables. Any driver
+   `config/app/Common/ObjectStorage.php` or `PLATFORM_STORAGE_DESIGN_STUDIO_*` environment variables. Any driver
    serves, also one with the narrow `BasicObjectStorage` contract (runtime files then pass in one request each).
 8. Verify: `php bin/console app:design-studio:show` lists the projects with their board counts.
 
@@ -449,7 +449,7 @@ class AppDesignAccessPolicyService extends DesignAccessPolicyService
 | Warning `Board file <name> of canvas.json is missing` / `is too large` | The file is absent, or larger than `DesignStudio.content.boardMaximumBytes` (16 MiB by default) |
 | 400 `… is not valid JSON` / `has no "boards" object` / `is too large` | Fix `canvas.json` (limit: `canvasJsonMaximumBytes`) |
 | Every studio request fails with `Design studio config: …` | Invalid or duplicate key, or unsafe folder in `DesignStudio.projects` |
-| Board iframe or thumbnail answers 404 | By design every failure is a 404: content route not public at the firewall or not at `contentBasePath`; token missing, expired or not a content token (a JWT of the purpose `designstudio.content`; a URL opened before the update to the purpose token, a login token; reload the canvas view for new URLs); `JWT_HASH_KEY` shorter than 16 characters or a public key fails as a configuration error, not a 404; the account lost `canView()`; requested version neither in the checkout nor kept as a snapshot |
+| Board iframe or thumbnail answers 404 | By design every failure is a 404: content route not public at the firewall or not at `contentBasePath`; token missing, expired or not a content token (a JWT of the purpose `designstudio.content`; a URL opened before the update to the purpose token, a login token; reload the canvas view for new URLs); `APP_SECURITY_JWT_SIGNING_KEY` shorter than 16 characters or a public key fails as a configuration error, not a 404; the account lost `canView()`; requested version neither in the checkout nor kept as a snapshot |
 | Board iframe answers 401 / 403 | The firewall still protects the content path; add the `PUBLIC_ACCESS` rule above the admin rule |
 | An image of a board is missing | The reference is not `assets/…` / `./assets/…` in `src`, `href`, `poster`, `srcset` or `url()`; the type is not an image type; the path has a dot segment or other characters; the file is larger than `assetMaximumBytes`, resolves outside `assets/`, or is not in the deployed image |
 | Old version of a commented board cannot be shown | No object store was configured when the thread started (no snapshot), or the snapshot object is gone |

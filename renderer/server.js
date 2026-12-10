@@ -21,16 +21,16 @@ const log = (level, message, fields = {}) =>
 let browser = null;
 
 const store = new RuntimeFileStore({
-  directory: process.env.RENDER_RUNTIME_FILES_DIR || undefined,
-  maxFileBytes: integerFromEnv(process.env, 'RENDER_RUNTIME_FILE_MAX_BYTES', DEFAULT_MAX_FILE_BYTES),
-  maxTotalBytes: integerFromEnv(process.env, 'RENDER_RUNTIME_FILES_MAX_BYTES', DEFAULT_MAX_TOTAL_BYTES),
+  directory: process.env.DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR || undefined,
+  maxFileBytes: integerFromEnv(process.env, 'DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES', DEFAULT_MAX_FILE_BYTES),
+  maxTotalBytes: integerFromEnv(process.env, 'DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES', DEFAULT_MAX_TOTAL_BYTES),
 });
 const { server, lanes, isAuthEnabled, queueMax } = createServer({ getBrowser: () => browser, store, log });
 
 (async () => {
   server.listen(PORT, () => log('info', 'listening', {
     port: PORT,
-    auth: isAuthEnabled ? 'on' : 'off (no RENDER_TOKENS_*)',
+    auth: isAuthEnabled ? 'on' : 'off (no DESIGN_STUDIO_RENDERER_*_TOKENS)',
     lanes: Object.fromEntries(Object.entries(lanes).map(([name, lane]) => [name, lane.maxActive])),
     queueMax,
     runtimeFiles: { directory: store.directory, maxFileBytes: store.maxFileBytes, maxTotalBytes: store.maxTotalBytes },

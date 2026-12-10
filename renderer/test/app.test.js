@@ -38,7 +38,7 @@ test('health keeps its fields and adds contract 2 and runtime, also under both p
     assert.strictEqual(response.status, 200, route);
     assert.deepStrictEqual(await response.json(), { status: 'ok', contract: 2, runtime: true });
   }
-  const starting = await start({ connected: false, env: { RENDER_TOKENS_PROD: 'secret' } });
+  const starting = await start({ connected: false, env: { DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS: 'secret' } });
   t.after(starting.close);
   const response = await fetch(starting.base + '/healthz');
   assert.strictEqual(response.status, 503);
@@ -80,7 +80,7 @@ test('PUT with a hash mismatch is 422, beyond the limit 413; nothing is stored',
 });
 
 test('with tokens set, HEAD and PUT need a known X-Render-Token', async t => {
-  const service = await start({ env: { RENDER_TOKENS_PROD: 'prod-token', RENDER_TOKENS_DEV: 'dev-token' } });
+  const service = await start({ env: { DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS: 'prod-token', DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS: 'dev-token' } });
   t.after(service.close);
   const content = Buffer.from('a{}');
   const url = `${service.base}/runtime-files/${sha256Of(content)}`;

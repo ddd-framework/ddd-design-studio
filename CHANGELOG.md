@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+**BREAKING: major release 1.0.0.** Every env variable of the studio and of its renderer service has a new name; the
+old names are not read beside the new ones (no alias, no fallback). The renames ship in `renames.json` (kind `envVar`).
+
+| Old | New | Read by |
+|---|---|---|
+| `DESIGN_BOARD_RENDERER_ENDPOINT` | `DESIGN_STUDIO_RENDERER_URL` | the studio (default of `DesignStudio.renderer.endpointEnv`) |
+| `DESIGN_BOARD_RENDERER_TOKEN` | `DESIGN_STUDIO_RENDERER_TOKEN` | the studio (default of `DesignStudio.renderer.tokenEnv`) |
+| `RENDER_TOKENS_PROD` / `RENDER_TOKENS_DEV` | `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS` | the renderer |
+| `RENDER_MAX_PAGES_PROD` / `RENDER_MAX_PAGES_DEV` | `DESIGN_STUDIO_RENDERER_PRODUCTION_MAX_PAGES` / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_MAX_PAGES` | the renderer |
+| `RENDER_QUEUE_MAX` | `DESIGN_STUDIO_RENDERER_QUEUE_MAX` | the renderer |
+| `RENDER_RUNTIME_FILES_DIR` | `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR` | the renderer |
+| `RENDER_RUNTIME_FILES_MAX_BYTES` / `RENDER_RUNTIME_FILE_MAX_BYTES` | `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES` / `DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES` | the renderer |
+
+What a host does:
+
+- **Requires `mgamadeus/ddd` 4.0** (and `mgamadeus/ddd-argus` 2.0): take the Core major in the same step, with its
+  own renames (the object store of the studio is `PLATFORM_STORAGE_DESIGN_STUDIO_*`, the content tokens are signed
+  from `APP_SECURITY_JWT_SIGNING_KEY`).
+- Rename the env variables and their secret-manager entries; `vendor/bin/ddd-renames` finds and rewrites the old
+  names in the application.
+- An application `config/app/DesignStudio/renderer.php` that names the old variables in `endpointEnv` / `tokenEnv`
+  names the new ones (or keeps its own names on purpose: the keys name the variables).
+- **Renderer service:** redeploy the renderer image built from this release with the renamed variables (the tokens,
+  the page and queue limits, the runtime file store). A renderer deployed with only the old names
+  finds no tokens and runs with auth off (open to every caller) and the default limits: switch the service and its
+  env in one step.
+
 ## 0.16.2
 
 **Every visible text of the web UI is translatable (patch, npm only; nothing to change for a host, 114 optional text

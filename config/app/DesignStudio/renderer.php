@@ -15,9 +15,9 @@ return [
     // 'POST:<absolute URL>' or 'POST:<path>' relative to the Argus base URL
     'endpoint' => 'POST:/designBoardRenderer/thumbnails',
     // name of an env variable with an absolute URL that replaces the endpoint (local / tunnel setups); null = none
-    'endpointEnv' => 'DESIGN_BOARD_RENDERER_ENDPOINT',
+    'endpointEnv' => 'DESIGN_STUDIO_RENDERER_URL',
     // name of the env variable with the caller token sent as X-Render-Token; null or an empty variable = no header
-    'tokenEnv' => 'DESIGN_BOARD_RENDERER_TOKEN',
+    'tokenEnv' => 'DESIGN_STUDIO_RENDERER_TOKEN',
     // seconds one render call may take; a slower answer counts as unanswered and the picture is tried again later
     // (pictures rendered at once = consumer processes of render_design_studio_thumbnails; there is no setting for it)
     'timeoutSeconds' => 60,
