@@ -25,9 +25,11 @@ What a host does:
 - An application `config/app/DesignStudio/renderer.php` that names the old variables in `endpointEnv` / `tokenEnv`
   names the new ones (or keeps its own names on purpose: the keys name the variables).
 - **Renderer service:** redeploy the renderer image built from this release with the renamed variables (the tokens,
-  the page and queue limits, the runtime file store). A renderer deployed with only the old names
-  finds no tokens and runs with auth off (open to every caller) and the default limits: switch the service and its
-  env in one step.
+  the page and queue limits, the runtime file store). The renderer now fails closed: without
+  `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` or `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS` it refuses to start (exit 1,
+  log `startup refused`), so a renderer deployed with only the old names does not come up: switch the service and its
+  env in one step. A local run without tokens sets the developer switch `DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true`
+  (never on a server); before, no tokens meant auth off.
 
 ## 0.16.2
 

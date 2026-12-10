@@ -7,7 +7,7 @@
 // file store, launches Chromium and shuts down on SIGTERM / SIGINT.
 const { chromium } = require('playwright');
 const { launchBrowser } = require('./renderer');
-const { createServer, integerFromEnv } = require('./app');
+const { createServer, integerFromEnv, AUTH_DISABLED_ENV_NAME } = require('./app');
 const { RuntimeFileStore, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TOTAL_BYTES } = require('./runtime-files');
 
 const portArgument = process.argv.find(argument => argument.startsWith('--port='));
@@ -25,12 +25,19 @@ const store = new RuntimeFileStore({
   maxFileBytes: integerFromEnv(process.env, 'DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES', DEFAULT_MAX_FILE_BYTES),
   maxTotalBytes: integerFromEnv(process.env, 'DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES', DEFAULT_MAX_TOTAL_BYTES),
 });
-const { server, lanes, isAuthEnabled, queueMax } = createServer({ getBrowser: () => browser, store, log });
+let created;
+try {
+  created = createServer({ getBrowser: () => browser, store, log });
+} catch (error) {
+  log('error', 'startup refused', { error: String(error.message ?? error) });
+  process.exit(1);
+}
+const { server, lanes, isAuthEnabled, queueMax } = created;
 
 (async () => {
   server.listen(PORT, () => log('info', 'listening', {
     port: PORT,
-    auth: isAuthEnabled ? 'on' : 'off (no DESIGN_STUDIO_RENDERER_*_TOKENS)',
+    auth: isAuthEnabled ? 'on' : `off (${AUTH_DISABLED_ENV_NAME}=true)`,
     lanes: Object.fromEntries(Object.entries(lanes).map(([name, lane]) => [name, lane.maxActive])),
     queueMax,
     runtimeFiles: { directory: store.directory, maxFileBytes: store.maxFileBytes, maxTotalBytes: store.maxTotalBytes },

@@ -21,7 +21,7 @@ live boards when zoomed in.
 | `GET /healthz` | `200 {"status":"ok","contract":2,"runtime":true}` once Chromium is running, `503 {"status":"starting","contract":2,"runtime":true}` before; no auth (readiness + liveness); also answered under `/designBoardRenderer/healthz` and `/api/batch/designBoardRenderer/healthz` |
 | `POST /designBoardRenderer/<job>` | jobs `thumbnails` and `vector` (renderer 1.2.0); also accepted under `/api/batch/designBoardRenderer/<job>` (for a reverse-proxy route of the app) |
 | `HEAD` / `PUT /runtime-files/<sha256>` | runtime files of code components (contract 2); also under both prefixes (`/designBoardRenderer/runtime-files/<sha256>`, `/api/batch/designBoardRenderer/runtime-files/<sha256>`) |
-| Auth | header `X-Render-Token`; compared in constant time against `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS`; unknown or missing → `401`. With neither variable set auth is **off** (local runs only) |
+| Auth | header `X-Render-Token`; compared in constant time against `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS`; unknown or missing → `401`. With neither variable set the renderer **refuses to start** (exit 1), unless the developer switch `DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true` turns auth off for a local run |
 | Concurrency | per caller class: `DESIGN_STUDIO_RENDERER_PRODUCTION_MAX_PAGES` (default 2) / `DESIGN_STUDIO_RENDERER_DEVELOPMENT_MAX_PAGES` (default 1) renders (and runtime file uploads) at once; `DESIGN_STUDIO_RENDERER_QUEUE_MAX` (default 20) waiting per class, beyond → `429` + `Retry-After: 30` |
 | Limits | body ≤ 32 MB (`413`), 120 s per request incl. queueing (`504`), ≤ 50 themes per request, board ≤ 4000 × 20000 px; a runtime file ≤ `DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES`, ≤ 64 runtime files per job |
 | Logs | JSON lines on stdout (`time`, `level`, `message`, fields) |
@@ -331,6 +331,7 @@ send `scale`, their pictures are the same); a copy without it answers 1x: the st
 | `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_DIR` | `<os.tmpdir()>/design-board-runtime-files` | directory of the runtime file store (created at start) |
 | `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES` | 1073741824 (1 GiB) | total size of the store; least recently used files are removed beyond it |
 | `DESIGN_STUDIO_RENDERER_RUNTIME_FILE_MAX_BYTES` | 67108864 (64 MiB) | largest runtime file a `PUT` accepts (`413` beyond) |
+| `DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED` | — | developer switch of one local process: `true` starts the renderer without tokens, auth off (every caller is a development caller). Never on a server; without it and without a token the renderer refuses to start |
 
 Nothing else; no secrets in the image.
 
@@ -362,7 +363,7 @@ curl -s localhost:8080/healthz
 Without Docker (Playwright installed, e.g. `npm install` in this folder and an installed Google Chrome):
 
 ```bash
-node server.js --port=18080 --channel=chrome   # auth off without DESIGN_STUDIO_RENDERER_*_TOKENS
+DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true node server.js --port=18080 --channel=chrome   # auth off, no tokens
 ```
 
 Tests (`node:test`, no Chromium needed): `npm test` (= `node --test "test/*.test.js"`). `test/browser.test.js` renders

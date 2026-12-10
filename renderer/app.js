@@ -52,6 +52,9 @@ const readBody = request =>
     request.on('error', reject);
   });
 
+// the developer switch of a local run without caller tokens (never set on a server)
+const AUTH_DISABLED_ENV_NAME = 'DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED';
+
 const tokenDigest = token => crypto.createHash('sha256').update(token).digest();
 
 /**
@@ -65,7 +68,8 @@ const tokenDigest = token => crypto.createHash('sha256').update(token).digest();
  * @returns {{server: import('http').Server, lanes: object, isAuthEnabled: boolean, queueMax: number}}
  */
 const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, renderers = require('./renderer'), requestTimeoutMilliseconds = REQUEST_TIMEOUT_MS }) => {
-  // ---- callers: token → class (prod / dev), constant-time compare; no tokens configured = auth off (local runs)
+  // ---- callers: token → class (prod / dev), constant-time compare; no tokens configured = refused (fail closed),
+  // unless the developer switch AUTH_DISABLED_ENV_NAME=true turns auth off for one local process
   const tokens = [['PRODUCTION', 'prod'], ['DEVELOPMENT', 'dev']].flatMap(([envWord, callerClass]) =>
     (env[`DESIGN_STUDIO_RENDERER_${envWord}_TOKENS`] ?? '')
       .split(',')
@@ -74,6 +78,9 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
       .map(token => ({ digest: tokenDigest(token), callerClass }))
   );
   const isAuthEnabled = tokens.length > 0;
+  if (!isAuthEnabled && env[AUTH_DISABLED_ENV_NAME] !== 'true') {
+    throw new Error(`No caller token configured (DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS / DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS): refusing to start without auth. A local run without auth sets ${AUTH_DISABLED_ENV_NAME}=true.`);
+  }
 
   const resolveCallerClass = request => {
     if (!isAuthEnabled) return 'dev';
@@ -299,4 +306,4 @@ const createServer = ({ getBrowser, store, env = process.env, log = defaultLog, 
   return { server, lanes, isAuthEnabled, queueMax };
 };
 
-module.exports = { createServer, RENDERER_CONTRACT, ROUTE_PREFIXES, integerFromEnv };
+module.exports = { createServer, RENDERER_CONTRACT, ROUTE_PREFIXES, integerFromEnv, AUTH_DISABLED_ENV_NAME };

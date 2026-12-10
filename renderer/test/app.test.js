@@ -12,7 +12,9 @@ const { RuntimeFileStore } = require('../runtime-files');
 const sha256Of = content => crypto.createHash('sha256').update(content).digest('hex');
 
 /** Starts a server; `renders` records the jobs that reached the renderer. */
-const start = async ({ env = {}, connected = true, maxFileBytes } = {}) => {
+const NO_AUTH = { DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED: 'true' };
+
+const start = async ({ env = NO_AUTH, connected = true, maxFileBytes } = {}) => {
   const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')), maxFileBytes });
   const renders = [];
   const renderers = {
@@ -151,7 +153,7 @@ test('a render failure of the board answers 503 with the reason', async t => {
       throw new RenderFailure('runtime not ready after 10 s');
     },
   };
-  const { server } = createServer({ getBrowser: () => null, store, env: {}, renderers, log: () => {} });
+  const { server } = createServer({ getBrowser: () => null, store, env: NO_AUTH, renderers, log: () => {} });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -180,7 +182,7 @@ test('a failed runtime job answers 503 with the same error and its diagnostics, 
     },
   };
   const logged = [];
-  const { server } = createServer({ getBrowser: () => null, store, env: {}, renderers, log: (level, message, fields) => logged.push({ level, message, fields }) });
+  const { server } = createServer({ getBrowser: () => null, store, env: NO_AUTH, renderers, log: (level, message, fields) => logged.push({ level, message, fields }) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -205,7 +207,7 @@ test('a runtime job that runs out of time answers 504 with its diagnostics and t
     },
   };
   const logged = [];
-  const { server } = createServer({ getBrowser: () => null, store, env: {}, renderers, requestTimeoutMilliseconds: 200, log: (level, message, fields) => logged.push({ level, message, fields }) });
+  const { server } = createServer({ getBrowser: () => null, store, env: NO_AUTH, renderers, requestTimeoutMilliseconds: 200, log: (level, message, fields) => logged.push({ level, message, fields }) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -213,4 +215,15 @@ test('a runtime job that runs out of time answers 504 with its diagnostics and t
   assert.strictEqual(response.status, 504);
   assert.deepStrictEqual(await response.json(), { status: 504, error: 'render did not finish within 0.2 s (0 s of it queued)', diagnostics });
   assert.deepStrictEqual(logged.find(entry => entry.message === 'render failed').fields.diagnostics, diagnostics);
+});
+
+test('without a caller token the renderer refuses to start unless the developer switch turns auth off', () => {
+  const store = new RuntimeFileStore({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'renderer-app-test-')) });
+  for (const env of [{}, { DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS: ' , ' }, { DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED: '1' }, { DESIGN_BOARD_RENDERER_TOKEN: 'old-name' }]) {
+    assert.throws(() => createServer({ getBrowser: () => null, store, env, log: () => {} }), /refusing to start without auth/, JSON.stringify(env));
+  }
+  const withoutAuth = createServer({ getBrowser: () => null, store, env: { DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED: 'true' }, log: () => {} });
+  assert.strictEqual(withoutAuth.isAuthEnabled, false);
+  const withToken = createServer({ getBrowser: () => null, store, env: { DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS: 'prod-token', DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED: 'true' }, log: () => {} });
+  assert.strictEqual(withToken.isAuthEnabled, true, 'a configured token always wins over the switch');
 });

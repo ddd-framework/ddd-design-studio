@@ -20,14 +20,14 @@
             "kind": "envVar",
             "old": "RENDER_TOKENS_PROD",
             "new": "DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS",
-            "note": "read by the renderer service"
+            "note": "read by the renderer service; without a token it refuses to start (a local run without auth: DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true)"
         },
         {
             "version": "1.0.0",
             "kind": "envVar",
             "old": "RENDER_TOKENS_DEV",
             "new": "DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS",
-            "note": "read by the renderer service"
+            "note": "read by the renderer service; without a token it refuses to start (a local run without auth: DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true)"
         },
         {
             "version": "1.0.0",
