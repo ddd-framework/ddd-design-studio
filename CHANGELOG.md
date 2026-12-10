@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 **BREAKING: major release 1.0.0.** Every env variable of the studio and of its renderer service has a new name; the
 old names are not read beside the new ones (no alias, no fallback). The renames ship in `renames.json` (kind `envVar`).
@@ -24,7 +24,7 @@ What a host does:
   names in the application.
 - An application `config/app/DesignStudio/renderer.php` that names the old variables in `endpointEnv` / `tokenEnv`
   names the new ones (or keeps its own names on purpose: the keys name the variables).
-- **Renderer service:** redeploy the renderer image built from this release with the renamed variables (the tokens,
+- **Renderer service (renderer 2.0.0, a major: the fail-closed start):** redeploy the renderer image built from this release with the renamed variables (the tokens,
   the page and queue limits, the runtime file store). The renderer now fails closed: without
   `DESIGN_STUDIO_RENDERER_PRODUCTION_TOKENS` or `DESIGN_STUDIO_RENDERER_DEVELOPMENT_TOKENS` it refuses to start (exit 1,
   log `startup refused`), so a renderer deployed with only the old names does not come up: switch the service and its

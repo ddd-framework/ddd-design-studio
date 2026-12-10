@@ -55,8 +55,8 @@ Reviewed the net diff `v0.16.2..c25a0b9`.
 - **Gaps filled by this pass:** the skill and its reference named neither the default env names nor the renderer's
   variables or its fail-closed start; README section 8 a) did not say the renderer must hold the same token. Added
   (reference steps, SKILL.md troubleshooting row, README).
-- **At release:** `metadata.version` in SKILL.md still says 0.16.2; `renderer/package.json` stays 1.4.0 (renderer
-  output unchanged, so `rendererVersion` stays too).
+- **At release:** `metadata.version` in SKILL.md set to 1.0.0; `renderer/package.json` 2.0.0 (a major: the renderer
+  refuses to start without tokens); its picture output is unchanged, so `rendererVersion` stays.
 
 ## Tests
 
