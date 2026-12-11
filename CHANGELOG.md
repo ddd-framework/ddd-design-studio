@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - **Renderer: a picture shows a board with motion at rest, not in its first frame.** Every job runs with reduced
   motion (`prefers-reduced-motion: reduce`), so a board's own reduced-motion rules apply, and after fonts and images the
