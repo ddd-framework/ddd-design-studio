@@ -1,65 +1,62 @@
-# Knowledge check 1.0.0
+# Knowledge check 1.1.0
 
-Version: 1.0.0
-Since: v0.16.2
+Version: 1.1.0
+Since: v1.0.0
 
-A major release of the env-name cut: every env variable of the studio and of its renderer service has a new name, the
-old names are not read (no alias, no fallback); the renderer refuses to start without a caller token. Requires
-`mgamadeus/ddd` 4.0 and `mgamadeus/ddd-argus` 2.0. No new PHP symbol, no route, no npm change.
+A renderer-only feature release (renderer service 2.1.0): every picture is taken with reduced motion and with finite
+animations finished. No PHP change, no new symbol, no route, no npm change, `rendererVersion` unchanged.
 
 ## Changelog entries
 
-- **Studio env defaults renamed** (`DESIGN_BOARD_RENDERER_ENDPOINT` → `DESIGN_STUDIO_RENDERER_URL`,
-  `DESIGN_BOARD_RENDERER_TOKEN` → `DESIGN_STUDIO_RENDERER_TOKEN`, the defaults of `DesignStudio.renderer.endpointEnv` /
-  `tokenEnv`). — `config/app/DesignStudio/renderer.php`; README "Renderer" config table and section 8 a);
-  `references/thumbnails-and-exports.md` "Thumbnails" step 1 (defaults and the old names).
-- **Renderer env renamed** (`RENDER_*` → `DESIGN_STUDIO_RENDERER_*`: tokens, page and queue limits, runtime file
-  store). — `renderer/README.md` table "Environment", "Auth" / "Concurrency" / "Limits" rows, docker example;
-  `references/thumbnails-and-exports.md` "Renderer" paragraph.
-- **Renderer fails closed** (no token → exit 1, log `startup refused`; developer switch
-  `DEV_DESIGN_STUDIO_RENDERER_AUTH_DISABLED=true` for a local run). — `renderer/README.md` "Auth" row and "Environment";
-  README section 8 a); `references/thumbnails-and-exports.md`; SKILL.md troubleshooting row "Renderer pod crash-loops".
-- **Renames shipped in `renames.json`** (10 × `envVar`, notes on the renderer-side names; `ddd-renames validate`:
-  0 problems). — CHANGELOG "What a host does"; reference step 1.
-- **Core 4.0 names in the docs** (`PLATFORM_STORAGE_DESIGN_STUDIO_*`, `APP_SECURITY_JWT_SIGNING_KEY`, setting
-  `Common.Cli.defaultAccountIdForCliOperations`). — README storage, content token and console sections; SKILL.md
-  install step 7, rule 6 and troubleshooting rows; `config/app/DesignStudio/storage.php` docblock.
+- **Renderer: a picture shows a board with motion at rest, not in its first frame** (context option
+  `reducedMotion: 'reduce'` for picture and vector jobs; `settlePictureInPage` finishes every finite animation of
+  `document.getAnimations()` after fonts and images; endless animations keep running; thumbnails, PNG and vector
+  export alike; existing pictures stay, an own `rendererVersion` takes every picture anew). — `renderer/README.md`
+  "Motion before a picture" and the phase list of "A job that runs out of time" (`fonts and images` now names
+  "finite animations finished"); SKILL.md "Thumbnails" (a board gives its finished state under
+  `@media (prefers-reduced-motion: reduce)`, older renderers show the first frame);
+  `references/thumbnails-and-exports.md` "Thumbnails" (renderer 2.1.0 paragraph: what changes, why `rendererVersion`
+  stays, how a host gets existing pictures taken anew).
 
 ## New symbols
 
-None (coverage since v0.16.2: 0 new symbols). Renderer-internal: `AUTH_DISABLED_ENV_NAME` exported from
-`renderer/app.js` (not part of the Composer or npm package API).
+None (coverage since v1.0.0: 0 new symbols). Renderer-internal only: the in-page step of `settlePictureInPage` and the
+`reducedMotion` context option (not part of the Composer or npm package API).
 
 ## Trigger questions
 
-- "After the update the design-board-renderer pod crash-loops with `startup refused`, what is missing?" →
-  `ddd-module-design-studio-specialist` (troubleshooting row, `references/thumbnails-and-exports.md`).
-- "Which env variable holds the token the studio sends to the renderer since 1.0?" →
-  `ddd-module-design-studio-specialist` (reference step 1: `DESIGN_STUDIO_RENDERER_TOKEN`, named by `tokenEnv`).
+- "The thumbnail of a board whose sections fade in with an animation-delay is almost empty, the live board is fine —
+  why?" → `ddd-module-design-studio-specialist` (SKILL.md "Thumbnails": renderer 2.1.0, finished state under reduced
+  motion; `references/thumbnails-and-exports.md`).
+- "After deploying renderer 2.1.0, how do I get the old, wrong thumbnails of animated boards rendered again?" →
+  `ddd-module-design-studio-specialist` (`references/thumbnails-and-exports.md`: `--render` requests only missing
+  pictures; set an own `rendererVersion` in `config/app/DesignStudio/renderer.php`, or change the board file).
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Reviewed the net diff `v0.16.2..c25a0b9`.
+Reviewed the net diff `v1.0.0..b43e8ad`.
 
-- **No old name read.** `src/`, `config/`, `renderer/` (app.js, server.js, Dockerfile), `loader/`, `web/src/` and the
-  workflows read none of the old names; they remain only in the CHANGELOG history, `renames.json` and the negative case
-  of `renderer/test/app.test.js`. Every reader takes one name (no chain): the PHP side reads the variable named by
-  `endpointEnv` / `tokenEnv` through `Config::getEnv()`; the renderer reads each `DESIGN_STUDIO_RENDERER_*` once.
-- **Fails closed, tested.** `renderer/test/app.test.js` covers no env, blank tokens, switch `1` (not `true`) and an
-  old name (all refuse), the switch `true` (auth off) and a token beside the switch (auth on). Checked by hand:
-  `env -i node server.js` logs `startup refused` and exits 1.
-- **Image:** the Dockerfile sets no renderer variable and needs no change; the image is rebuilt from the tag
-  (`renderer-image.yml`, tag = composer version) because `app.js` / `server.js` changed.
-- **Standards:** no own token format; the content token stays `JWTPayload` with a purpose. The renderer token is a
-  shared secret of a separate service from the secret manager, not a setting.
-- **Gaps filled by this pass:** the skill and its reference named neither the default env names nor the renderer's
-  variables or its fail-closed start; README section 8 a) did not say the renderer must hold the same token. Added
-  (reference steps, SKILL.md troubleshooting row, README).
-- **At release:** `metadata.version` in SKILL.md set to 1.0.0; `renderer/package.json` 2.0.0 (a major: the renderer
-  refuses to start without tokens); its picture output is unchanged, so `rendererVersion` stays.
+- **Code vs docs.** `renderBoardThemes` and `renderBoardVector` open their context with `reducedMotion: 'reduce'`;
+  `settlePictureInPage` (used for thumbnails, the PNG export and the vector export) finishes every animation whose
+  `iterations` is not `Infinity` after the fonts/images wait and before the two frames; one that cannot finish is left
+  as is. The README, SKILL.md and reference describe exactly this.
+- **Gap fixed: re-rendering existing pictures.** The reference said an existing picture of a motion board is taken anew
+  by `app:design-studio:thumbnails … --render`, and the changelog said a host "requests the affected pictures anew".
+  Wrong: the thumbnail key (content, theme, dependencies, `rendererVersion`) is unchanged and `--render` /
+  `findBoardsWithoutThumbnail()` request only missing pictures. Reference and changelog now say an existing picture
+  stays until its board file changes, and an application sets its own `rendererVersion` to take every picture anew.
+- **Gap fixed: misplaced paragraph.** In `renderer/README.md` the paragraph "Same limits as above … `rendererVersion`
+  `design-board-renderer-1.3.1`" belongs to "A job that runs out of time (`504`)" but sat after the fonts/images (and
+  now the motion) section; moved back to the end of the `504` section.
+- **Stale knowledge.** No statement that a picture shows the state at load or the first frame remains apart from the
+  explicit "older renderer shows the first frame"; the fonts/images section (1.3.4) still reads correctly with the
+  motion section after it; README `rendererVersion` row and the reference's keying paragraph unchanged and true.
+  No other package links to these sections.
+- **At release:** `metadata.version` in SKILL.md to 1.1.0; `renderer/package.json` to 2.1.0 (the picture output of
+  boards with motion changes; the image is rebuilt from the tag); `rendererVersion` stays
+  `design-board-renderer-1.3.1`.
 
 ## Tests
 
-`vendor/bin/phpunit`: 355 OK. `loader/`: 19 pass. `renderer/`: 50 pass (with the Chromium headless shell installed).
-`web/`: typecheck OK, 216 pass. `ddd-renames validate`: 10 renames, 0 problems. SKILL.md description 1,023 characters,
-quoted, no `#`.
+`renderer/`: `npm test` 45 pass, 6 skipped (browser tests without Playwright); `test/browser.test.js` with Playwright
+and the Chromium headless shell: 6 pass, the motion test included. No PHP, loader or web change.

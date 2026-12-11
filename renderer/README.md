@@ -264,6 +264,12 @@ SVG with the picture`. Every mount settled, nothing failed and `taking the pictu
 board was done and the capture took the time (a very tall full-page document, for instance); `waiting for the ready
 mark …, board not ready` means the board never finished.
 
+Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
+treats it as "try again later"; the picture's `lastError` names `phase: …` (studio released with 1.3.3) and
+`pending: …` (1.3.2) first. The pictures of 1.3.2 to 1.3.4 are the same as 1.3.1's (1.3.4 only adds pictures of
+boards that never finished before), so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no thumbnail
+is rendered anew for these updates).
+
 ### Fonts and images before a picture
 
 Before each picture (1.3.4) the renderer makes every `loading="lazy"` image and frame of the board eager — a lazy
@@ -283,12 +289,6 @@ animation of the page (`document.getAnimations()`, `finish()`): a CSS animation 
 `animation-fill-mode: both` no longer shows its parts hidden. An endless animation (`infinite`) keeps running and is
 photographed at whatever frame it is in; give it a still state under reduced motion. Thumbnails, the PNG export and
 the vector export alike.
-
-Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
-treats it as "try again later"; the picture's `lastError` names `phase: …` (studio released with 1.3.3) and
-`pending: …` (1.3.2) first. The pictures of 1.3.2 to 1.3.4 are the same as 1.3.1's (1.3.4 only adds pictures of
-boards that never finished before), so the studio keeps `rendererVersion` `design-board-renderer-1.3.1` (no thumbnail
-is rendered anew for these updates).
 
 ### Page origin
 

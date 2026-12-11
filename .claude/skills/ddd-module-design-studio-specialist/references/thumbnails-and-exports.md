@@ -105,8 +105,9 @@ takes every picture with reduced motion (`prefers-reduced-motion: reduce`, so a 
 and finishes every finite animation before the picture: a board whose parts fade in with an `animation-delay` and
 `animation-fill-mode: both` no longer gets a nearly empty thumbnail. An endless animation keeps running (any frame);
 a board with motion gives its finished state under `@media (prefers-reduced-motion: reduce)`. Only boards with motion
-look different, so `rendererVersion` stays as well: an existing picture of such a board is taken anew by a new
-render request (`app:design-studio:thumbnails <project> <canvas> --render`). A runtime that builds URLs from
+look different, so `rendererVersion` stays as well: an existing picture of such a board stays (`--render` requests
+only missing pictures) until the board file changes; to take every picture anew, an application sets its own
+`rendererVersion` in `config/app/DesignStudio/renderer.php` (every thumbnail renders once more). A runtime that builds URLs from
 `location.origin` needs renderer 1.3.1: it serves the board from `https://design-board.invalid/board.html`, an older
 renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invalid base URL"). An application that overrides
 `DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for

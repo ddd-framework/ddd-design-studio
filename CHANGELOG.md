@@ -7,7 +7,9 @@
   renderer finishes every finite animation of the page. Before, a board whose parts fade in with an `animation-delay`
   and `animation-fill-mode: both` got a nearly empty thumbnail while the live board was right. Endless animations keep
   running. Thumbnails, the PNG export and the vector export alike. Boards without motion look the same, so the
-  studio's `rendererVersion` stays; a host redeploys the renderer image and requests the affected pictures anew.
+  studio's `rendererVersion` stays; a host redeploys the renderer image. An existing picture stays until its board
+  file changes (`--render` requests only missing pictures); to take every picture anew, an application sets its own
+  `rendererVersion` in `config/app/DesignStudio/renderer.php`.
 
 ## 1.0.0
 
