@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Renderer: a picture shows a board with motion at rest, not in its first frame.** Every job runs with reduced
+  motion (`prefers-reduced-motion: reduce`), so a board's own reduced-motion rules apply, and after fonts and images the
+  renderer finishes every finite animation of the page. Before, a board whose parts fade in with an `animation-delay`
+  and `animation-fill-mode: both` got a nearly empty thumbnail while the live board was right. Endless animations keep
+  running. Thumbnails, the PNG export and the vector export alike. Boards without motion look the same, so the
+  studio's `rendererVersion` stays; a host redeploys the renderer image and requests the affected pictures anew.
+
 ## 1.0.0
 
 **BREAKING: major release 1.0.0.** Every env variable of the studio and of its renderer service has a new name; the

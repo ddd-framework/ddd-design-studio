@@ -385,8 +385,10 @@ const SETTLE_PICTURE_MILLISECONDS = 15_000;
 /**
  * Runs IN THE PAGE (page.evaluate): makes every lazy image and frame eager (a `loading="lazy"` image out of view never
  * starts loading, so its decode() would never settle), then waits for the fonts and the decode of every image that is
- * not complete — at most `limitMilliseconds` — and two animation frames. Answers the number of images still not
- * decoded and whether the fonts were still loading when the wait ended. Uses nothing outside its argument.
+ * not complete — at most `limitMilliseconds` —, finishes every finite animation of the page (a CSS animation with a
+ * delay and `animation-fill-mode: both` would otherwise show its first frame; an endless one keeps running) and waits
+ * two animation frames. Answers the number of images still not decoded and whether the fonts were still loading when
+ * the wait ended. Uses nothing outside its argument.
  */
 const settlePictureInPage = async limitMilliseconds => {
   for (const element of document.querySelectorAll('img[loading], iframe[loading]')) element.loading = 'eager';
@@ -398,6 +400,14 @@ const settlePictureInPage = async limitMilliseconds => {
     ...images.map(image => image.decode().catch(() => null).then(() => decoded.add(image))),
   ]);
   await Promise.race([work, new Promise(resolve => setTimeout(resolve, limitMilliseconds))]);
+  const animations = typeof document.getAnimations === 'function' ? document.getAnimations() : [];
+  for (const animation of animations) {
+    try {
+      if (animation.effect && animation.effect.getComputedTiming().iterations !== Infinity) animation.finish();
+    } catch {
+      // an animation that cannot finish (playback rate 0) stays where it is
+    }
+  }
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   return { undecodedImages: images.filter(image => !decoded.has(image) && !image.complete).length, fontsLoading: !fontsLoaded };
 };
@@ -551,7 +561,12 @@ const renderBoardThemes = async (browser, job, options = {}) => {
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
   // a new context per job: storage, cookies and cache of one job are never seen by the next
   // `scale` 2: the same layout (CSS pixels) photographed at twice the pixels in each direction
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: job.scale === 2 ? 2 : 1 });
+  // reduced motion: a board with motion shows its finished state under `prefers-reduced-motion: reduce`
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: job.scale === 2 ? 2 : 1,
+    reducedMotion: 'reduce',
+  });
   let page = null;
   let observed = null;
   const phaseLog = createPhaseLog();
@@ -908,7 +923,8 @@ const renderBoardVector = async (browser, job, options = {}) => {
   const width = Math.max(1, Math.min(4000, Math.round(job.width || 390)));
   const height = Math.max(1, Math.min(20000, Math.round(job.height || 844)));
   // a new context per job: storage, cookies and cache of one job are never seen by the next
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  // reduced motion: a board with motion shows its finished state under `prefers-reduced-motion: reduce`
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'design-board-vector-'));
   let page = null;
   let observed = null;

@@ -100,7 +100,13 @@ except `phases` and the board ready: the capture took the time, not the board. R
 frames eager before a picture and bounds the wait for fonts and images at 15 s (a `loading="lazy"` image out of view
 held the job until the 504 before); what did not load in time is missing from the picture and named in `phases`
 (`14 images did not decode within 15 s`, `fonts did not load within 15 s`), for thumbnails and the vector export.
-Pictures of 1.3.2 to 1.3.4 equal 1.3.1's, so `rendererVersion` stays `design-board-renderer-1.3.1`. A runtime that builds URLs from
+Pictures of 1.3.2 to 1.3.4 equal 1.3.1's, so `rendererVersion` stays `design-board-renderer-1.3.1`. Renderer 2.1.0
+takes every picture with reduced motion (`prefers-reduced-motion: reduce`, so a board's own reduced-motion rules apply)
+and finishes every finite animation before the picture: a board whose parts fade in with an `animation-delay` and
+`animation-fill-mode: both` no longer gets a nearly empty thumbnail. An endless animation keeps running (any frame);
+a board with motion gives its finished state under `@media (prefers-reduced-motion: reduce)`. Only boards with motion
+look different, so `rendererVersion` stays as well: an existing picture of such a board is taken anew by a new
+render request (`app:design-studio:thumbnails <project> <canvas> --render`). A runtime that builds URLs from
 `location.origin` needs renderer 1.3.1: it serves the board from `https://design-board.invalid/board.html`, an older
 renderer from `about:blank` (origin `"null"`: "Failed to construct 'URL': Invalid base URL"). An application that overrides
 `DesignStudioThumbnailRenderRequestsService::startRender()` gets `?DesignBoardRenderedThumbnails` (no Argus object for

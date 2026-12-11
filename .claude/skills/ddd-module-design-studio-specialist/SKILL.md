@@ -370,7 +370,9 @@ scale 2 needs renderer 1.4.0: the command refuses a 1x answer, the download serv
 file (no renderer). The content route `/pictures/{projectKey}/{canvasKey}/{boardKey}` (`pngUrl` of the board view)
 serves the same PNG as download, kept in the thumbnail store by version, look, frame and scale. Boards with a code
 component need renderer contract 2. Steps, request statuses, retries, thumbnail keys and the export options:
-[references/thumbnails-and-exports.md](references/thumbnails-and-exports.md).
+[references/thumbnails-and-exports.md](references/thumbnails-and-exports.md). A board with motion (CSS animations,
+`animation-delay`) gives its finished state under `@media (prefers-reduced-motion: reduce)`: renderer 2.1.0 takes
+every picture with reduced motion and finishes finite animations, an older one shows the first frame.
 
 Old thumbnails are never invalidated; `app:design-studio:prune-thumbnails` (report only; `--delete`, `--graceDays`
 default 7, `--project`, `-v` for the keys) deletes the ones no current board of any canvas shows in any offered theme.

@@ -177,3 +177,24 @@ test('scale 2 (1.4.0): the same layout photographed at twice the pixels; width a
   assert.deepStrictEqual(pixelSize(doubled.full), [240, 120]);
   assert.deepStrictEqual([doubled.width, doubled.height], [120, 60]);
 });
+
+test('motion: a picture shows the finished state of a delayed CSS animation and the board\'s reduced-motion rules', { skip }, async () => {
+  const browser = await getBrowser();
+  const html = `<style>
+@keyframes appear { from { opacity: 0 } to { opacity: 1 } }
+#delayed { animation: appear 1s ease 4s both }
+#endless { animation: appear 1s linear infinite }
+#reduced { color: rgb(255, 0, 0) }
+@media (prefers-reduced-motion: reduce) { #reduced { color: rgb(0, 128, 0) } }
+</style><p id="delayed">delayed</p><p id="endless">endless</p><p id="reduced">reduced</p>`;
+  const inspect = () => ({
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    delayedOpacity: getComputedStyle(document.getElementById('delayed')).opacity,
+    reducedColor: getComputedStyle(document.getElementById('reduced')).color,
+    endlessRunning: document.getElementById('endless').getAnimations().some(animation => animation.playState === 'running'),
+  });
+  const observations = [];
+  const images = await renderBoardThemes(observingBrowser(browser, inspect, observations), { html, width: 200, height: 120, themes: [], runtime: null });
+  assert.strictEqual(images.length, 1);
+  assert.deepStrictEqual(observations, [{ reducedMotion: true, delayedOpacity: '1', reducedColor: 'rgb(0, 128, 0)', endlessRunning: true }]);
+});

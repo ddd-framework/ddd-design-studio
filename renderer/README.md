@@ -257,7 +257,7 @@ limit hit and whether the board had reached the loader's ready mark, then each f
 ```
 
 Phases of a picture: `loading the document`, `waiting for the ready mark`, `fonts and images (theme i of n)` (theme
-applied, lazy images made eager, fonts and images at most 15 s, two frames, the script settle time), `taking the picture (theme i of n)` (measuring the page
+applied, lazy images made eager, fonts and images at most 15 s, finite animations finished, two frames, the script settle time), `taking the picture (theme i of n)` (measuring the page
 and the PNG capture with its encoding). A vector job: `loading the document`, `waiting for the ready mark`, `fonts and
 images`, `taking the picture`, `preparing the print`, `printing the PDF`, `converting the PDF to SVG`, `comparing the
 SVG with the picture`. Every mount settled, nothing failed and `taking the picture … board ready after N s` means the
@@ -273,6 +273,16 @@ the `504` with every mount settled) — then waits for the fonts and the decode 
 picture; a job that later runs out of time names it in `phases` (`14 images did not decode within 15 s`, `fonts did
 not load within 15 s`). This holds for every job, with or without a runtime, and for the vector export (also after
 it downscales oversized pictures).
+
+### Motion before a picture
+
+A picture shows a board at rest, not the first frame of its motion (renderer 2.1.0). Every job runs with reduced
+motion (`prefers-reduced-motion: reduce`), so a board's own `@media (prefers-reduced-motion: reduce)` rules apply:
+a board with motion provides its finished state there. After fonts and images the renderer also finishes every finite
+animation of the page (`document.getAnimations()`, `finish()`): a CSS animation with an `animation-delay` and
+`animation-fill-mode: both` no longer shows its parts hidden. An endless animation (`infinite`) keeps running and is
+photographed at whatever frame it is in; give it a still state under reduced motion. Thumbnails, the PNG export and
+the vector export alike.
 
 Same limits as above (10 entries of 300 characters per list). The `504` status is unchanged, so the studio still
 treats it as "try again later"; the picture's `lastError` names `phase: …` (studio released with 1.3.3) and
