@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 (2026-12-19)
 
 - **Renderer image on Node 24 LTS.** The image ran the Node of its Playwright base image (Node 26.13.0), which carries
   the JSON.parse memory corruption of the December 2026 Node security release (fixed in 26.15.1; Node 24 and 22 are
