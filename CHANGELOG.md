@@ -7,8 +7,9 @@
   not affected). The renderer now runs on Node 24 (`node:24-trixie-slim`, pinned by digest, Node 24.24.0): the npm
   packages are installed with Node 24, its binary replaces the image's, and the image's `nodejs` package, npm and yarn
   are removed. Chromium, fonts, poppler and the service code are unchanged, so pictures stay the same and
-  `rendererVersion` stays; a host redeploys the renderer image of this release (renderer service 2.1.1). The renderer
-  checks the caller token before it reads a request body.
+  `rendererVersion` stays; a host redeploys the renderer image of this release (renderer service 2.1.1). Unchanged
+  behaviour, checked on the new image: the renderer still refuses a request without a known caller token (`401`)
+  before it reads the request body.
 
 ## 1.1.0
 
