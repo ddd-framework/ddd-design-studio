@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Renderer image on Node 24 LTS.** The image ran the Node of its Playwright base image (Node 26.13.0), which carries
+  the JSON.parse memory corruption of the December 2026 Node security release (fixed in 26.15.1; Node 24 and 22 are
+  not affected). The renderer now runs on Node 24 (`node:24-trixie-slim`, pinned by digest, Node 24.24.0): the npm
+  packages are installed with Node 24, its binary replaces the image's, and the image's `nodejs` package, npm and yarn
+  are removed. Chromium, fonts, poppler and the service code are unchanged, so pictures stay the same and
+  `rendererVersion` stays; a host redeploys the renderer image of this release (renderer service 2.1.1). The renderer
+  checks the caller token before it reads a request body.
+
 ## 1.1.0
 
 - **Renderer: a picture shows a board with motion at rest, not in its first frame.** Every job runs with reduced

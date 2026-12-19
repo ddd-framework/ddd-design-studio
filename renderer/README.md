@@ -360,6 +360,10 @@ curl -s localhost:8080/healthz
 - `Dockerfile`: `mcr.microsoft.com/playwright:v1.64.1-noble`, pinned by digest; the npm `playwright` version in
   `package.json` must match the image tag (bump both together, and change `rendererVersion` in the studio's
   `renderer.php` so every thumbnail is rendered anew).
+- Node: the service runs on Node 24 LTS (`node:24-trixie-slim`, pinned by digest), not on the Node the Playwright image
+  ships (Node 26 there): a first stage installs the npm packages with Node 24, the final image takes that stage's `node`
+  binary and `node_modules`, and the image's own `nodejs` package, npm and yarn are removed (no npm at run time). The
+  build fails when `node --version` is not 24. A new Node 24 release is taken by moving the digest.
 - Runs as `pwuser` (non-root); works with a read-only root filesystem when `/tmp` is writable (Chromium profile and
   crash files; `HOME` / `XDG_*` point there; the runtime file store's default directory
   `/tmp/design-board-runtime-files`). Size the `/tmp` volume for `DESIGN_STUDIO_RENDERER_RUNTIME_FILES_MAX_BYTES`, or point
