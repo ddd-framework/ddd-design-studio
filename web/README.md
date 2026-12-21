@@ -425,6 +425,20 @@ The package has no router. The application creates one page per screen and tells
 | a canvas as a website (optional) | `DesignStudioSiteScreen` (`projectKey`, `canvasKey`, `route`: the rest of the path, e.g. `/pricing`) | `site(projectKey, canvasKey, route)`; without it the canvas offers no "Open as website" |
 | reviews (optional; an empty state in this version) | `DesignStudioReviewsScreen` | none: linked by the application's own navigation |
 
+The start page and the project page draw their canvases with one component, `DesignStudioCanvasBrowser` (props
+`DesignStudioCanvasBrowserProps`: `overview`, `projects`, `stateId`): the same tiles, small tiles and list with the
+viewer's stored view, cover mosaics with the status, the groups with their descriptions, search, filters, hover
+preview, pinned first, archived last. The project page passes its one project (URL state `designProject`, the start
+page `designOverview`); view, order, folded groups and pins are the same preferences on both pages. An application
+that builds its own page around the canvases can use it inside a `DesignStudioProvider`.
+
+Covers say what their picture is doing (`DesignStudioBoardPreview.pictureState`, `DesignStudioPictureState`): a
+spinner while it is being rendered (`coverRendering`), a warning with the renderer's answer when it failed
+(`coverFailed`), an icon when thumbnails are off (`coverWithoutRenderer`) or the picture is not there yet
+(`thumbnailMissing`). While a cover renders, both pages ask for the overview again every 4 s (at most 5 minutes) and
+the tile takes the picture without a reload. A board whose content changed keeps showing its earlier picture with a
+small spinner (`isPictureOutdated`, `coverOutdated`) until the new one is there.
+
 The canvas page keeps its state in search parameters: `board` (the focus view), `q`, `section`, `status`, `theme`,
 `mode`, `vp`. `code` opens a board by its code (see Board codes) and is removed from the URL once handled. The canvas
 page notes the viewer's visits (the canvas when it opens, a board when it opens in the focus view; one per place a

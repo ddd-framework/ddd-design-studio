@@ -380,8 +380,20 @@ export interface DesignStudioBoardPreview {
   thumbnailCoverUrl?: string | null;
   /** Medium cover thumbnail URL (the top of the board, up to 640 px wide); null until it is rendered or from a backend before 0.14.0 */
   thumbnailCoverMediumUrl?: string | null;
+  /**
+   * Whether the picture of the board's current version is there (`READY`), being rendered (`RENDERING`: ask again),
+   * failed (`FAILED`, see `pictureError`) or will not come (`MISSING`, `NO_RENDERER`); missing from a backend before 1.2.0
+   */
+  pictureState?: DesignStudioPictureState | null;
+  /** Why the picture failed (`FAILED`) */
+  pictureError?: string | null;
+  /** The URLs show an earlier version of the board while the current one is rendered */
+  isPictureOutdated?: boolean;
   objectType?: string | null;
 }
+
+/** State of a board picture on the start page and the project page (`DesignStudioBoardPreview::PICTURE_STATES`). */
+export type DesignStudioPictureState = 'READY' | 'RENDERING' | 'FAILED' | 'MISSING' | 'NO_RENDERER';
 
 export interface DesignStudioBoardPreviews {
   elements?: DesignStudioBoardPreview[];

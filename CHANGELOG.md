@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **The project page shows its canvases like the start page.** `DesignStudioProjectScreen` showed a project's
+  canvases as plain text cards; it now draws them with the start page's own component, `DesignStudioCanvasBrowser`
+  (new export, props `DesignStudioCanvasBrowserProps`): tiles, small tiles and list with the viewer's view, cover
+  mosaics with the status, the project's groups with their descriptions, search, filters, hover preview, pinned first,
+  archived last. The start page uses the same component, so the two cannot drift apart. The project page's header now
+  shows the project's description when it has one.
+- **Covers that are being rendered say so and appear without a reload.** `GET /overview` answers per cover
+  `pictureState` (`READY`, `RENDERING`, `FAILED`, `MISSING`, `NO_RENDERER`; `DesignStudioBoardPreview::PICTURE_STATES`),
+  `pictureError` and `isPictureOutdated`. A cover being rendered shows a spinner instead of the "no picture" icon, and
+  the start page and the project page ask for the overview again every 4 s (at most 5 minutes) while one renders, so
+  the tile takes its picture by itself. A failed picture shows the renderer's reason, and the start page no longer files
+  that board version again on every visit. Thumbnails off: the icon says so.
+- **A changed board keeps its last cover while the new one renders.** The overview answers the stored picture of an
+  earlier noted version of the board (`DesignStudioBoardVersionsService::findVersionsOfBoards()`, at most
+  `DesignStudioOverviewService::EARLIER_VERSIONS_TRIED_PER_BOARD`), marked outdated with a small spinner, instead of an
+  empty frame after every board change.
+- New texts (`environment.texts`): `coverRendering`, `coverOutdated`, `coverFailed`, `coverWithoutRenderer`.
+- `DesignStudioOverviewService::requestPreviewRendering()` is deprecated: the start page calls
+  `requestPreviewRenderingOfBoards()`, which answers the request. No schema change.
+
 ## 1.1.1 (2026-12-19)
 
 - **Renderer image on Node 24 LTS.** The image ran the Node of its Playwright base image (Node 26.13.0), which carries

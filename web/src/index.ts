@@ -55,6 +55,7 @@ export {
 } from './provider/DesignStudioProvider';
 export { DEFAULT_DESIGN_STUDIO_TEXTS, resolveDesignStudioTexts } from './provider/texts';
 export type * from './provider/types';
+export { DesignStudioCanvasBrowser, type DesignStudioCanvasBrowserProps } from './overview/CanvasBrowser';
 export { DesignStudioOverviewScreen, type DesignStudioOverviewScreenProps } from './screens/DesignStudioOverviewScreen';
 export { DesignStudioProjectScreen, type DesignStudioProjectScreenProps } from './screens/DesignStudioProjectScreen';
 export { DesignStudioReviewsScreen, type DesignStudioReviewsScreenProps } from './screens/DesignStudioReviewsScreen';

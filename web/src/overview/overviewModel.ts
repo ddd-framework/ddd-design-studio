@@ -5,6 +5,7 @@
 
 import type {
   DesignStudioBoardIndexEntry,
+  DesignStudioBoardPreview,
   DesignStudioCanvasSummary,
   DesignStudioGroupSummary,
   DesignStudioOverviewSort,
@@ -240,3 +241,41 @@ export const togglePinnedCanvas = (pinnedCanvasKeys: readonly string[], canvasKe
   pinnedCanvasKeys.includes(canvasKeyPair)
     ? pinnedCanvasKeys.filter(key => key !== canvasKeyPair)
     : [...pinnedCanvasKeys, canvasKeyPair];
+
+/** While a cover is being rendered, the page asks for the overview again this often (ms). */
+export const RENDERING_PICTURES_POLL_MS = 4000;
+
+/** The page stops asking this long after the first cover started rendering (ms); a reload asks again. */
+export const RENDERING_PICTURES_POLL_MAXIMUM_MS = 5 * 60_000;
+
+/** Whether a picture of one of the projects' canvases is being rendered (its state is `RENDERING`). */
+export const hasRenderingPictures = (projects: readonly DesignStudioProjectSummary[]): boolean =>
+  projects.some(project =>
+    (project.canvases?.elements ?? []).some(canvas =>
+      (canvas.previewBoards?.elements ?? []).some(preview => preview.pictureState === 'RENDERING')
+    )
+  );
+
+/**
+ * What a board picture frame shows: the picture (`isOutdated` while an earlier version stands in for the one being
+ * rendered), a rendering placeholder, a failure with its reason, the notice that thumbnails are off, or the plain
+ * "no picture yet" placeholder (no state from an older backend, or `MISSING`).
+ */
+export type BoardPictureDisplay =
+  | { kind: 'PICTURE'; isOutdated: boolean }
+  | { kind: 'RENDERING' }
+  | { kind: 'FAILED'; error: string }
+  | { kind: 'NO_RENDERER' }
+  | { kind: 'MISSING' };
+
+export const resolveBoardPictureDisplay = (
+  preview: Pick<DesignStudioBoardPreview, 'pictureState' | 'pictureError' | 'isPictureOutdated'> | null | undefined,
+  hasUrl: boolean
+): BoardPictureDisplay => {
+  const state = preview?.pictureState ?? null;
+  if (hasUrl) return { kind: 'PICTURE', isOutdated: Boolean(preview?.isPictureOutdated) && state !== 'READY' };
+  if (state === 'RENDERING') return { kind: 'RENDERING' };
+  if (state === 'FAILED') return { kind: 'FAILED', error: preview?.pictureError?.trim() ?? '' };
+  if (state === 'NO_RENDERER') return { kind: 'NO_RENDERER' };
+  return { kind: 'MISSING' };
+};

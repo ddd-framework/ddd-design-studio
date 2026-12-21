@@ -339,6 +339,14 @@ export interface DesignStudioTexts {
   themeWithoutDarkMode: string;
   /** Shown on a board card that has no thumbnail yet. */
   thumbnailMissing: string;
+  /** A cover whose picture is being rendered (start page, project page); it appears without a reload. */
+  coverRendering: string;
+  /** A cover that shows an earlier version of its board while the current one is rendered. */
+  coverOutdated: string;
+  /** A cover whose picture could not be rendered (`error` = the renderer's answer). */
+  coverFailed: (error: string) => string;
+  /** A cover without picture because thumbnails are switched off. */
+  coverWithoutRenderer: string;
   /** Shown on a board card while its picture loads. */
   thumbnailLoading: string;
   /** Site view: a clicked link names no page (`path` = the link's path). */

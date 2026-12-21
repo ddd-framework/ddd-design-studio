@@ -16,6 +16,7 @@ use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvas;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectoryCanvases;
 use DDD\Domain\DesignStudio\Entities\Directory\DesignDirectorySections;
 use DDD\Domain\DesignStudio\Entities\Thumbnails\DesignStudioThumbnail;
+use DDD\Domain\DesignStudio\Entities\Thumbnails\RenderRequests\DesignStudioThumbnailRenderRequest;
 use DDD\Domain\DesignStudio\Entities\ViewerStates\DesignStudioViewerPreferences;
 use DDD\Domain\DesignStudio\Entities\ViewerStates\DesignStudioViewerState;
 use DDD\Domain\DesignStudio\Entities\Views\DesignStudioBoardIndexEntries;
@@ -113,6 +114,18 @@ class DesignStudioOverviewService extends Service
     /** @var int Bounds (inclusive) of `gap` */
     public const int TILE_GAP_LOWEST = 0;
     public const int TILE_GAP_HIGHEST = 64;
+
+    /** @var string Suffix of a picture key in findThumbnailUrls(): the picture's state (DesignStudioBoardPreview::PICTURE_STATES) */
+    public const string PICTURE_STATE_SUFFIX = '#pictureState';
+
+    /** @var string Suffix of a picture key in findThumbnailUrls(): why the picture failed */
+    public const string PICTURE_ERROR_SUFFIX = '#pictureError';
+
+    /** @var string Suffix of a picture key in findThumbnailUrls(): `1` when the URLs show an earlier version of the board */
+    public const string PICTURE_OUTDATED_SUFFIX = '#pictureOutdated';
+
+    /** @var int Earlier versions of a board tried for its last known picture */
+    public const int EARLIER_VERSIONS_TRIED_PER_BOARD = 3;
 
     /** @var bool[] Config paths of invalid layout settings already reported in this process */
     protected static array $reportedInvalidLayoutSettingPaths = [];
@@ -523,14 +536,17 @@ class DesignStudioOverviewService extends Service
     /**
      * The thumbnail URLs of the preview boards and of the boards of the recent visits, in each canvas' reference theme;
      * files one render request per canvas whose cover or preview pictures are missing (those pictures only; an open
-     * request is not filed again).
+     * request is not filed again, a board version the canvas' last request could not draw is not filed again and
+     * answers FAILED with the renderer's error).
      * @param Account $viewer
      * @param DesignCanvasDefinition[] $visibleCanvasDefinitions by `<projectKey>/<canvasKey>`
      * @param DesignDirectoryCanvas[] $designDirectoryCanvasesByKey by `<projectKey>/<canvasKey>`
      * @param DesignDirectoryBoards[] $previewBoardsByCanvasKey
      * @param DesignStudioViewerState|null $designStudioViewerState
      * @return string[] small thumbnail URL by `<projectKey>/<canvasKey>/<boardKey>`; the preview URL under the same
-     *                  key with `#preview` appended
+     *                  key with `#preview` appended (`#cover`, `#coverMedium` likewise); for the preview boards also
+     *                  their state (PICTURE_STATE_SUFFIX), the failure (PICTURE_ERROR_SUFFIX) and, while the current
+     *                  version has no picture, the URLs of an earlier version marked by PICTURE_OUTDATED_SUFFIX
      * @throws BadRequestException
      * @throws InternalErrorException
      * @throws InvalidArgumentException
@@ -564,11 +580,14 @@ class DesignStudioOverviewService extends Service
         }
         $thumbnailKeysByPictureKey = [];
         $themeReferencesByCanvasKey = [];
+        $themeHashesByCanvasKey = [];
+        $renderTargetsByPictureKey = [];
         foreach ($pictureBoardsByCanvasKey as $canvasKey => $pictureBoards) {
             $canvasDefinition = $visibleCanvasDefinitions[$canvasKey];
             $designAppliedTheme = $designStudioCanvasViewsService->resolveAppliedTheme($canvasDefinition, null);
             $themeReferencesByCanvasKey[$canvasKey] = $designAppliedTheme?->themeReference;
             $themeHash = $designAppliedTheme?->themeHash ?? DesignThemeProviderService::computeThemeHash(null);
+            $themeHashesByCanvasKey[$canvasKey] = $themeHash;
             foreach ($pictureBoards as $boardKey => $designDirectoryBoard) {
                 $boardsOfPicture = new DesignDirectoryBoards();
                 $boardsOfPicture->add($designDirectoryBoard);
@@ -577,6 +596,7 @@ class DesignStudioOverviewService extends Service
                 $thumbnailKey = $renderTarget !== null ? $designStudioThumbnailsService->computeThumbnailKeyForBoard($renderTarget, $themeHash) : null;
                 if ($thumbnailKey !== null) {
                     $thumbnailKeysByPictureKey[$canvasKey . '/' . $boardKey] = $thumbnailKey;
+                    $renderTargetsByPictureKey[$canvasKey . '/' . $boardKey] = $renderTarget;
                 }
             }
         }
@@ -592,11 +612,8 @@ class DesignStudioOverviewService extends Service
         $missingPreviewBoardKeysByCanvasKey = [];
         foreach ($thumbnailKeysByPictureKey as $pictureKey => $thumbnailKey) {
             if (isset($storedThumbnailKeys[$thumbnailKey])) {
-                $thumbnailUrl = $thumbnailBasePath . $thumbnailKey . '?' . $tokenQuery;
-                $thumbnailUrls[$pictureKey] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_SMALL;
-                $thumbnailUrls[$pictureKey . '#preview'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_PREVIEW;
-                $thumbnailUrls[$pictureKey . '#cover'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER;
-                $thumbnailUrls[$pictureKey . '#coverMedium'] = $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER_MEDIUM;
+                $thumbnailUrls = array_replace($thumbnailUrls, $this->buildThumbnailUrlsOfPicture($pictureKey, $thumbnailBasePath . $thumbnailKey . '?' . $tokenQuery));
+                $thumbnailUrls[$pictureKey . static::PICTURE_STATE_SUFFIX] = DesignStudioBoardPreview::PICTURE_STATE_READY;
                 continue;
             }
             [$projectKey, $canvasKey, $boardKey] = explode('/', $pictureKey, 3);
@@ -606,10 +623,157 @@ class DesignStudioOverviewService extends Service
                 }
             }
         }
+        /** @var DesignStudioThumbnailRenderRequestsService $designStudioThumbnailRenderRequestsService */
+        $designStudioThumbnailRenderRequestsService = DDDService::instance()->getService(DesignStudioThumbnailRenderRequestsService::class);
         foreach ($missingPreviewBoardKeysByCanvasKey as $canvasKey => $missingPreviewBoardKeys) {
-            $this->requestPreviewRendering($visibleCanvasDefinitions[$canvasKey], $themeReferencesByCanvasKey[$canvasKey] ?? null, $missingPreviewBoardKeys, $viewer);
+            // a version the last request could not draw is not filed again (the page asks until no picture renders)
+            $latestRenderRequest = $this->findLatestRenderRequestOfCanvas($visibleCanvasDefinitions[$canvasKey], $themeHashesByCanvasKey[$canvasKey]);
+            $renderFailures = $latestRenderRequest?->getFailedBoards();
+            $boardKeysToRender = [];
+            foreach ($missingPreviewBoardKeys as $boardKey) {
+                $renderTarget = $renderTargetsByPictureKey[$canvasKey . '/' . $boardKey] ?? null;
+                $renderFailure = $renderTarget !== null ? $renderFailures?->findForBoard($renderTarget) : null;
+                if ($renderFailure !== null) {
+                    $thumbnailUrls[$canvasKey . '/' . $boardKey . static::PICTURE_STATE_SUFFIX] = DesignStudioBoardPreview::PICTURE_STATE_FAILED;
+                    $thumbnailUrls[$canvasKey . '/' . $boardKey . static::PICTURE_ERROR_SUFFIX] = (string)$renderFailure->error;
+                    continue;
+                }
+                $boardKeysToRender[] = $boardKey;
+            }
+            if ($boardKeysToRender === []) {
+                continue;
+            }
+            $renderRequest = $this->requestPreviewRenderingOfBoards(
+                $visibleCanvasDefinitions[$canvasKey],
+                $themeReferencesByCanvasKey[$canvasKey] ?? null,
+                $boardKeysToRender,
+                $viewer
+            );
+            $isRendering = $renderRequest !== null && $renderRequest->isOpen();
+            foreach ($boardKeysToRender as $boardKey) {
+                $thumbnailUrls[$canvasKey . '/' . $boardKey . static::PICTURE_STATE_SUFFIX] = $isRendering
+                    ? DesignStudioBoardPreview::PICTURE_STATE_RENDERING
+                    : DesignStudioBoardPreview::PICTURE_STATE_MISSING;
+            }
         }
-        return $thumbnailUrls;
+        return array_replace($thumbnailUrls, $this->buildEarlierVersionThumbnailUrls(
+            $missingPreviewBoardKeysByCanvasKey,
+            $renderTargetsByPictureKey,
+            $themeHashesByCanvasKey,
+            $thumbnailBasePath,
+            $tokenQuery
+        ));
+    }
+
+    /**
+     * @param string $pictureKey `<projectKey>/<canvasKey>/<boardKey>`
+     * @param string $thumbnailUrl the thumbnail route with its token, without a size
+     * @return string[] the four picture sizes of a thumbnail under the picture key, as findThumbnailUrls() answers them
+     */
+    protected function buildThumbnailUrlsOfPicture(string $pictureKey, string $thumbnailUrl): array
+    {
+        return [
+            $pictureKey => $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_SMALL,
+            $pictureKey . '#preview' => $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_PREVIEW,
+            $pictureKey . '#cover' => $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER,
+            $pictureKey . '#coverMedium' => $thumbnailUrl . '&size=' . DesignStudioThumbnail::SIZE_COVER_MEDIUM,
+        ];
+    }
+
+    /**
+     * The last known picture of a preview board whose current version has none yet: the thumbnail of one of its
+     * earlier noted versions (newest first, at most EARLIER_VERSIONS_TRIED_PER_BOARD, with the board's current assets
+     * and frame), marked as outdated. One query for the versions, one for the thumbnails.
+     * @param string[][] $missingPreviewBoardKeysByCanvasKey board keys by `<projectKey>/<canvasKey>`
+     * @param DesignDirectoryBoard[] $renderTargetsByPictureKey
+     * @param string[] $themeHashesByCanvasKey
+     * @param string $thumbnailBasePath
+     * @param string $tokenQuery
+     * @return string[] the URLs of the earlier pictures and PICTURE_OUTDATED_SUFFIX, keyed as findThumbnailUrls()
+     *                  answers them
+     */
+    protected function buildEarlierVersionThumbnailUrls(
+        array $missingPreviewBoardKeysByCanvasKey,
+        array $renderTargetsByPictureKey,
+        array $themeHashesByCanvasKey,
+        string $thumbnailBasePath,
+        string $tokenQuery
+    ): array {
+        if ($missingPreviewBoardKeysByCanvasKey === []) {
+            return [];
+        }
+        $projectKeys = [];
+        $boardKeys = [];
+        foreach ($missingPreviewBoardKeysByCanvasKey as $canvasKey => $missingPreviewBoardKeys) {
+            $projectKeys[] = explode('/', (string)$canvasKey, 2)[0];
+            array_push($boardKeys, ...$missingPreviewBoardKeys);
+        }
+        /** @var DesignStudioBoardVersionsService $designStudioBoardVersionsService */
+        $designStudioBoardVersionsService = DDDService::instance()->getService(DesignStudioBoardVersionsService::class);
+        /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
+        $designStudioThumbnailsService = DDDService::instance()->getService(DesignStudioThumbnailsService::class);
+        $candidateThumbnailKeysByPictureKey = [];
+        foreach ($designStudioBoardVersionsService->findVersionsOfBoards($projectKeys, $boardKeys)->getElements() as $designStudioBoardVersion) {
+            $canvasKey = $designStudioBoardVersion->projectKey . '/' . $designStudioBoardVersion->canvasKey;
+            $pictureKey = $canvasKey . '/' . $designStudioBoardVersion->boardKey;
+            $renderTarget = $renderTargetsByPictureKey[$pictureKey] ?? null;
+            if (
+                $renderTarget === null
+                || !isset($themeHashesByCanvasKey[$canvasKey])
+                || !in_array((string)$designStudioBoardVersion->boardKey, $missingPreviewBoardKeysByCanvasKey[$canvasKey] ?? [], true)
+                || $designStudioBoardVersion->contentHash === null
+                || $designStudioBoardVersion->contentHash === $renderTarget->contentHash
+                || count($candidateThumbnailKeysByPictureKey[$pictureKey] ?? []) >= static::EARLIER_VERSIONS_TRIED_PER_BOARD
+            ) {
+                continue;
+            }
+            $candidateThumbnailKeysByPictureKey[$pictureKey][] = $designStudioThumbnailsService->computeThumbnailKey(
+                $designStudioBoardVersion->contentHash,
+                $themeHashesByCanvasKey[$canvasKey],
+                $renderTarget->dependenciesHash,
+                $renderTarget->getFrameWidth(),
+                $renderTarget->runsScripts
+            );
+        }
+        if ($candidateThumbnailKeysByPictureKey === []) {
+            return [];
+        }
+        $storedThumbnailKeys = [];
+        $candidateThumbnailKeys = array_merge(...array_values($candidateThumbnailKeysByPictureKey));
+        foreach ($designStudioThumbnailsService->findByThumbnailKeys($candidateThumbnailKeys)->getElements() as $designStudioThumbnail) {
+            $storedThumbnailKeys[(string)$designStudioThumbnail->thumbnailKey] = true;
+        }
+        $earlierThumbnailUrls = [];
+        foreach ($candidateThumbnailKeysByPictureKey as $pictureKey => $candidateKeys) {
+            foreach ($candidateKeys as $candidateThumbnailKey) {
+                if (isset($storedThumbnailKeys[$candidateThumbnailKey])) {
+                    $earlierThumbnailUrls = array_replace(
+                        $earlierThumbnailUrls,
+                        $this->buildThumbnailUrlsOfPicture((string)$pictureKey, $thumbnailBasePath . $candidateThumbnailKey . '?' . $tokenQuery)
+                    );
+                    $earlierThumbnailUrls[$pictureKey . static::PICTURE_OUTDATED_SUFFIX] = '1';
+                    break;
+                }
+            }
+        }
+        return $earlierThumbnailUrls;
+    }
+
+    /**
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string $themeHash the look the start page shows the canvas in
+     * @return DesignStudioThumbnailRenderRequest|null the canvas' newest render request in that look; null on a failure
+     *         (the start page never fails for it)
+     */
+    protected function findLatestRenderRequestOfCanvas(DesignCanvasDefinition $canvasDefinition, string $themeHash): ?DesignStudioThumbnailRenderRequest
+    {
+        try {
+            /** @var DesignStudioThumbnailRenderRequestsService $designStudioThumbnailRenderRequestsService */
+            $designStudioThumbnailRenderRequestsService = DDDService::instance()->getService(DesignStudioThumbnailRenderRequestsService::class);
+            return $designStudioThumbnailRenderRequestsService->findLatestRequest($canvasDefinition, $themeHash);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -618,17 +782,37 @@ class DesignStudioOverviewService extends Service
      * @param string|null $themeReference
      * @param string[] $boardKeys
      * @param Account $viewer
+     * @return DesignStudioThumbnailRenderRequest|null the open request that renders them (a new one, or the open one of
+     *         the canvas); null when nothing is filed
+     */
+    protected function requestPreviewRenderingOfBoards(
+        DesignCanvasDefinition $canvasDefinition,
+        ?string $themeReference,
+        array $boardKeys,
+        Account $viewer
+    ): ?DesignStudioThumbnailRenderRequest {
+        try {
+            /** @var DesignStudioThumbnailRenderRequestsService $designStudioThumbnailRenderRequestsService */
+            $designStudioThumbnailRenderRequestsService = DDDService::instance()->getService(DesignStudioThumbnailRenderRequestsService::class);
+            return $designStudioThumbnailRenderRequestsService->requestRendering($canvasDefinition, $themeReference, $boardKeys, $viewer, true);
+        } catch (Throwable) {
+            // the pictures stay placeholders; the canvas page files its own request
+            return null;
+        }
+    }
+
+    /**
+     * Files the render request of a canvas' missing preview pictures; a failure never fails the start page.
+     * @deprecated since 1.2.0, the start page calls requestPreviewRenderingOfBoards(), which answers the request
+     * @param DesignCanvasDefinition $canvasDefinition
+     * @param string|null $themeReference
+     * @param string[] $boardKeys
+     * @param Account $viewer
      * @return void
      */
     protected function requestPreviewRendering(DesignCanvasDefinition $canvasDefinition, ?string $themeReference, array $boardKeys, Account $viewer): void
     {
-        try {
-            /** @var DesignStudioThumbnailRenderRequestsService $designStudioThumbnailRenderRequestsService */
-            $designStudioThumbnailRenderRequestsService = DDDService::instance()->getService(DesignStudioThumbnailRenderRequestsService::class);
-            $designStudioThumbnailRenderRequestsService->requestRendering($canvasDefinition, $themeReference, $boardKeys, $viewer, true);
-        } catch (Throwable) {
-            // the pictures stay placeholders; the canvas page files its own request
-        }
+        $this->requestPreviewRenderingOfBoards($canvasDefinition, $themeReference, $boardKeys, $viewer);
     }
 
     /**
@@ -775,6 +959,11 @@ class DesignStudioOverviewService extends Service
 
         // pictures, sections, search index
         $designStudioCanvasSummary->coverBoardCount = $coverBoardCount;
+        /** @var DesignStudioThumbnailsService $designStudioThumbnailsService */
+        $designStudioThumbnailsService = DDDService::instance()->getService(DesignStudioThumbnailsService::class);
+        $pictureStateWithoutAnswer = $designStudioThumbnailsService->isRendererEnabled()
+            ? DesignStudioBoardPreview::PICTURE_STATE_MISSING
+            : DesignStudioBoardPreview::PICTURE_STATE_NO_RENDERER;
         $designStudioCanvasSummary->previewBoards = new DesignStudioBoardPreviews();
         foreach ($previewBoards->getElements() as $designDirectoryBoard) {
             $designStudioBoardPreview = new DesignStudioBoardPreview();
@@ -786,6 +975,9 @@ class DesignStudioOverviewService extends Service
             $designStudioBoardPreview->thumbnailPreviewUrl = $thumbnailUrls[$pictureKey . '#preview'] ?? null;
             $designStudioBoardPreview->thumbnailCoverUrl = $thumbnailUrls[$pictureKey . '#cover'] ?? null;
             $designStudioBoardPreview->thumbnailCoverMediumUrl = $thumbnailUrls[$pictureKey . '#coverMedium'] ?? null;
+            $designStudioBoardPreview->pictureState = $thumbnailUrls[$pictureKey . static::PICTURE_STATE_SUFFIX] ?? $pictureStateWithoutAnswer;
+            $designStudioBoardPreview->pictureError = $thumbnailUrls[$pictureKey . static::PICTURE_ERROR_SUFFIX] ?? null;
+            $designStudioBoardPreview->isPictureOutdated = isset($thumbnailUrls[$pictureKey . static::PICTURE_OUTDATED_SUFFIX]);
             $designStudioCanvasSummary->previewBoards->add($designStudioBoardPreview);
         }
         $designStudioCanvasSummary->sections = new DesignStudioSectionSummaries();

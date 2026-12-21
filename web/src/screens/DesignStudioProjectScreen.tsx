@@ -1,82 +1,75 @@
 'use client';
 
 import { normalizeDddError } from '@mgamadeus/ddd-web/api';
-import { Flag, LayoutGrid, MessageSquare } from 'lucide-react';
+import { useMemo } from 'react';
 
 import { DesignStudioBreadcrumb, useReportDesignStudioTrail } from '../breadcrumb/DesignStudioBreadcrumb';
 import { buildDesignStudioTrail } from '../breadcrumb/designStudioTrail';
+import { DesignStudioCanvasBrowser } from '../overview/CanvasBrowser';
+import { OVERVIEW_ROOT_CLASS_NAME, OVERVIEW_ROOT_STYLE, resolveOverviewLayout } from '../overview/coverFrame';
+import { OverviewSkeleton } from '../overview/OverviewParts';
+import { useRenderingPicturesPolling } from '../overview/useRenderingPicturesPolling';
 import { useDesignStudio, useDesignStudioTexts } from '../provider/DesignStudioProvider';
 
 export interface DesignStudioProjectScreenProps {
   projectKey: string;
 }
 
-/** One design project: its canvases as cards (projects and canvases come from the studio's overview). */
+/**
+ * One design project: its canvases exactly as the start page shows them (`DesignStudioCanvasBrowser`: the same tiles,
+ * small tiles and list with the viewer's preference, cover mosaics with the status, the project's groups with their
+ * descriptions, search, filters, hover preview, pinned first, archived last), scoped to the project. Projects and
+ * canvases come from the studio's overview; while a cover is being rendered the page asks again and the tile takes
+ * the picture without a reload.
+ */
 export const DesignStudioProjectScreen = ({ projectKey }: DesignStudioProjectScreenProps) => {
-  const { api, breadcrumb, components, paths, router } = useDesignStudio();
+  const { api, breadcrumb, components, paths } = useDesignStudio();
   const texts = useDesignStudioTexts();
-  const { Card, CardContent, PageHeader, Skeleton, StatusCallout } = components;
-  const { Link } = router;
-  const { data, isLoading, error } = api.useOverviewQuery();
-  const project = data?.designStudioOverview.projects?.elements?.find(item => item.projectKey === projectKey);
+  const { Button, PageHeader, PageSections, StatusCallout } = components;
+  const { data, isLoading, error, refetch } = api.useOverviewQuery();
+  const overview = data?.designStudioOverview;
+  const project = overview?.projects?.elements?.find(item => item.projectKey === projectKey);
+  const projects = useMemo(() => (project ? [project] : []), [project]);
   const canvases = project?.canvases?.elements ?? [];
+  const overviewLayout = useMemo(() => resolveOverviewLayout(overview?.overviewLayout), [overview?.overviewLayout]);
   const isLoaded = !isLoading && !error;
   const trail = buildDesignStudioTrail({ project: { projectKey, label: project?.label } }, paths, texts);
   useReportDesignStudioTrail(trail);
+  useRenderingPicturesPolling(projects, refetch);
 
   return (
-    <>
+    <div className={OVERVIEW_ROOT_CLASS_NAME} style={OVERVIEW_ROOT_STYLE}>
       {!breadcrumb?.isHidden && <DesignStudioBreadcrumb trail={trail} className="mb-2" />}
       <PageHeader
         title={project?.label ?? projectKey}
-        description={project ? texts.projectDescription : undefined}
+        description={project ? (project.description ?? texts.projectDescription) : undefined}
       />
-      {error && (
-        <StatusCallout
-          tone="destructive"
-          title={texts.projectLoadFailed}
-          description={normalizeDddError(error, texts.requestFailed).message}
-        />
-      )}
-      {isLoading && <Skeleton className="h-32 w-full rounded-2xl" />}
-      {isLoaded && !project && (
-        <StatusCallout
-          title={texts.projectNotFoundTitle}
-          description={texts.projectNotFoundDescription(projectKey)}
-        />
-      )}
-      {isLoaded && project && canvases.length === 0 && (
-        <StatusCallout
-          title={texts.noCanvasesTitle}
-          description={texts.noCanvasesDescription}
-        />
-      )}
-      {canvases.length > 0 && (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
-          {canvases.map(canvas => (
-            <Link key={canvas.canvasKey} href={paths.canvas(projectKey, canvas.canvasKey ?? '')} className="group">
-              <Card className="h-full gap-0 py-0 transition-shadow group-hover:shadow-md">
-                <CardContent className="flex h-full flex-col gap-2 p-4">
-                  <span className="flex items-center gap-2 font-semibold">
-                    <LayoutGrid className="size-4 shrink-0 text-brand-emphasis" aria-hidden />
-                    <span className="truncate">{canvas.label ?? canvas.canvasKey}</span>
-                  </span>
-                  <p className="text-sm text-muted-foreground">
-                    {texts.boardCount(canvas.boardCount ?? 0)}
-                    <span className="inline-flex items-center gap-1 pl-3">
-                      <MessageSquare className="size-3.5" aria-hidden /> {texts.openThreadCount(canvas.openThreadCount ?? 0)}
-                    </span>
-                    <span className="inline-flex items-center gap-1 pl-3">
-                      <Flag className="size-3.5" aria-hidden /> {texts.decisionCount(canvas.decisionCount ?? 0)}
-                    </span>
-                  </p>
-                  <p className="mt-auto text-xs text-muted-foreground">{canvas.canvasKey}</p>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
-      )}
-    </>
+      <PageSections>
+        {error && (
+          <StatusCallout
+            tone="destructive"
+            title={texts.projectLoadFailed}
+            description={
+              <span className="flex flex-wrap items-center gap-2">
+                {normalizeDddError(error, texts.requestFailed).message}
+                <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                  {texts.retry}
+                </Button>
+              </span>
+            }
+          />
+        )}
+        {isLoading && <OverviewSkeleton overviewLayout={overviewLayout} />}
+        {isLoaded && !project && (
+          <StatusCallout title={texts.projectNotFoundTitle} description={texts.projectNotFoundDescription(projectKey)} />
+        )}
+        {isLoaded && project && canvases.length === 0 && (
+          <StatusCallout title={texts.noCanvasesTitle} description={texts.noCanvasesDescription} />
+        )}
+        {overview && project && canvases.length > 0 && (
+          <DesignStudioCanvasBrowser overview={overview} projects={projects} stateId="designProject" />
+        )}
+      </PageSections>
+    </div>
   );
 };

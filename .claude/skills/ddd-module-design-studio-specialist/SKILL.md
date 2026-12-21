@@ -1,6 +1,6 @@
 ---
 name: ddd-module-design-studio-specialist
-description: "Installs, wires and operates ddd-design-studio (review studio for HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access policy per project and canvas, themes, board codes, the start page (groups, canvas status, covers, tile layout, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG, PNG or HTML, composing or showing app components, sharing styles, or debugging thumbnails piling up, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, components failed or a 504/404 on board content."
+description: "Installs, wires, runs ddd-design-studio (review studio of HTML boards): canvas.json, board versions, assets, design systems (styles, fonts, themes, drawn and code components, runtime), board scripts, responsive boards, site view, config, controller traits, content routes, commented states, storage, renderer and worker, access per project and canvas, themes, board codes, the start and project page (groups, canvas status, covers, tile layout, recent visits, views), and app:design-studio:show, comments, comments-poll, decisions, status, theme, thumbnails, prune-thumbnails, export, prune. Use when installing the studio, adding or grouping a canvas, running board JavaScript, answering comments, setting a status, requesting thumbnails, exporting SVG, PNG or HTML, composing or showing components, sharing styles, or debugging piled-up thumbnails, an empty canvas or start page, a missing board or image, a stale theme, No handler for message, missing thumbnails, covers, components failed or a 504/404 on board content."
 metadata:
   author: mgamadeus
   version: "1.1.1"
@@ -144,8 +144,11 @@ a summary row, its recent visits and its view preference. The keys `description`
 `archived`, `coverBoards` in `projects.php`, `description` / `coverBoards` / board `author` in `canvas.json` and the
 meta `design-author` in a board fill it; all optional, an old config keeps working. The tile layout (minimum width,
 most columns, gap, cover aspect ratio of tiles and small tiles) is `config/app/DesignStudio/overview.php`, read key by
-key (an application or stage file names only what it changes) and answered as `overviewLayout`. Rules, degrade
-behaviour and the frontend: [references/start-page.md](references/start-page.md).
+key (an application or stage file names only what it changes) and answered as `overviewLayout`. The project page shows
+its canvases with the same component (`DesignStudioCanvasBrowser`). Each cover carries a picture state (ready,
+rendering, failed with the reason, no renderer); both pages poll while a cover renders and keep a changed board's
+earlier picture until the new one is there. Rules, degrade behaviour and the frontend:
+[references/start-page.md](references/start-page.md).
 
 ## Configure projects and canvases
 

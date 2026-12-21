@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, Gavel, ImageOff, Layers, MessageSquare, Pin, PinOff, Scale } from 'lucide-react';
+import { Archive, Gavel, ImageOff, Layers, LoaderCircle, MessageSquare, Pin, PinOff, Scale, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { DesignStudioBoardPreview, DesignStudioCanvasSummary } from '../api/types';
@@ -24,7 +24,13 @@ import {
   TILE_CLASS_NAME,
   TILE_LINK_CLASS_NAME,
 } from './coverFrame';
-import { backendTime, HOVER_PREVIEW_DELAY_MS, matchingBoards, type OverviewCanvasEntry } from './overviewModel';
+import {
+  backendTime,
+  HOVER_PREVIEW_DELAY_MS,
+  matchingBoards,
+  type OverviewCanvasEntry,
+  resolveBoardPictureDisplay,
+} from './overviewModel';
 import { type StartItem, useStartItemMenu } from './startItemMenu';
 
 const STATUS_TONES: Record<string, DesignStudioStatusTone> = {
@@ -91,6 +97,9 @@ const useWidestRenderedWidth = (isMeasured: boolean) => {
  * One board picture, or a placeholder until it is rendered. `small` (120 px) for list rows and recent places;
  * `cover` for tiles and the hover preview: the copy is chosen by the frame's rendered width times the device pixel
  * ratio (`coverMedium` up to 640 px, else `cover` up to 1280 px; never the small copy), once the frame is measured.
+ * Without a picture the frame says why (`pictureState`): being rendered (it appears with the next answer of the
+ * page's poll), failed (with the reason), thumbnails off, or not there yet. While an earlier version of the board
+ * stands in for the one being rendered, a small spinner marks the picture as outdated.
  */
 export const BoardPicture = ({
   preview,
@@ -111,18 +120,52 @@ export const BoardPicture = ({
     : boardPictureUrl(preview, size);
   // a cover waits for the frame's width, so the browser never fetches a copy it does not need
   const isWaitingForWidth = isCover && widestWidth === null;
+  const display = resolveBoardPictureDisplay(preview, url !== null);
   return (
     <div ref={frameRef} className={cx(BOARD_PICTURE_FRAME_CLASS_NAME, className)}>
-      {url && !isWaitingForWidth ? (
-        <img
-          src={`${apiBaseUrl}${url}`}
-          alt={preview?.title ?? preview?.boardKey ?? ''}
-          loading="lazy"
-          decoding="async"
-          className={BOARD_PICTURE_IMAGE_CLASS_NAME}
-        />
-      ) : url ? null : (
-        <span className="flex size-full items-center justify-center text-muted-foreground" title={texts.thumbnailMissing}>
+      {display.kind === 'PICTURE' ? (
+        !isWaitingForWidth && (
+          <>
+            <img
+              src={`${apiBaseUrl}${url}`}
+              alt={preview?.title ?? preview?.boardKey ?? ''}
+              loading="lazy"
+              decoding="async"
+              className={BOARD_PICTURE_IMAGE_CLASS_NAME}
+            />
+            {display.isOutdated && (
+              <span
+                className="absolute right-1.5 bottom-1.5 inline-flex rounded-full bg-card/90 p-1 text-muted-foreground shadow-sm"
+                title={texts.coverOutdated}
+              >
+                <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                <span className="sr-only">{texts.coverOutdated}</span>
+              </span>
+            )}
+          </>
+        )
+      ) : display.kind === 'RENDERING' ? (
+        <span
+          className="flex size-full animate-pulse items-center motion-reduce:animate-none justify-center bg-tint text-muted-foreground"
+          title={texts.coverRendering}
+          role="status"
+        >
+          <LoaderCircle className="size-5 animate-spin opacity-70 motion-reduce:animate-none" aria-hidden />
+          <span className="sr-only">{texts.coverRendering}</span>
+        </span>
+      ) : display.kind === 'FAILED' ? (
+        <span
+          className="flex size-full items-center justify-center text-muted-foreground"
+          title={texts.coverFailed(display.error || texts.requestFailed)}
+        >
+          <TriangleAlert className="size-5 opacity-60" aria-hidden />
+          <span className="sr-only">{texts.coverFailed(display.error || texts.requestFailed)}</span>
+        </span>
+      ) : (
+        <span
+          className="flex size-full items-center justify-center text-muted-foreground"
+          title={display.kind === 'NO_RENDERER' ? texts.coverWithoutRenderer : texts.thumbnailMissing}
+        >
           <ImageOff className="size-5 opacity-50" aria-hidden />
         </span>
       )}

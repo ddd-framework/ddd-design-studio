@@ -121,6 +121,36 @@ class DesignStudioBoardVersionsService extends EntitiesService
     }
 
     /**
+     * The noted versions of boards, newest first: the start page finds the picture of an earlier version there while the
+     * current one is rendered. Answers an empty set before the table exists (logged once per process).
+     * @param string[] $projectKeys
+     * @param string[] $boardKeys file names of the boards
+     * @return DesignStudioBoardVersions every noted version of a board with one of the keys in one of the projects (one
+     *                                   query; rows of other canvases with the same board key included)
+     */
+    public function findVersionsOfBoards(array $projectKeys, array $boardKeys): DesignStudioBoardVersions
+    {
+        if ($projectKeys === [] || $boardKeys === []) {
+            return new DesignStudioBoardVersions();
+        }
+        try {
+            $repoClass = $this->getEntitySetRepoClassInstance();
+            $queryBuilder = $repoClass::createQueryBuilder(true);
+            $alias = $repoClass::getBaseModelAlias();
+            $queryBuilder->andWhere("$alias.projectKey IN (:projectKeys)")
+                ->andWhere("$alias.boardKey IN (:boardKeys)")
+                ->setParameter('projectKeys', array_values(array_unique($projectKeys)))
+                ->setParameter('boardKeys', array_values(array_unique($boardKeys)))
+                ->orderBy("$alias.firstSeenAt", 'DESC')
+                ->addOrderBy("$alias.id", 'DESC');
+            return $repoClass->find($queryBuilder, false) ?? new DesignStudioBoardVersions();
+        } catch (Throwable $throwable) {
+            $this->reportPendingTableOnce(DBDesignStudioBoardVersionModel::TABLE_NAME, $throwable);
+            return new DesignStudioBoardVersions();
+        }
+    }
+
+    /**
      * @param DesignStudioBoardVersion $designStudioBoardVersion
      * @param DateTime $now
      * @return bool the version is a change (not a baseline) first seen within WEEKLY_CHANGES_DAYS before $now

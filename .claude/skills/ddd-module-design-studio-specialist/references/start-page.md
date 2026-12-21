@@ -83,6 +83,39 @@ answers while a new one cannot be made, and is deleted with the thumbnail
 full picture, rendered at the board's width and a device pixel ratio of 1 (desktop board 1440 px, phone 390 px): a
 phone board's cover stays 390 px wide.
 
+## The project page
+
+`DesignStudioProjectScreen` shows its project's canvases exactly as the start page does: both draw them with
+`DesignStudioCanvasBrowser` (tiles, small tiles, list with the viewer's view; covers with the status, groups with
+their descriptions, search, filters, hover preview, pinned first, archived last), the project page with one project.
+The data is the same `GET /overview`; preferences are shared, the URL state is per page.
+
+## Covers while they render
+
+Every `DesignStudioBoardPreview` says what its picture is doing (`DesignStudioBoardPreview::$pictureState`, one of
+`DesignStudioBoardPreview::PICTURE_STATES`):
+
+| State | Meaning | The tile shows |
+|---|---|---|
+| `DesignStudioBoardPreview::PICTURE_STATE_READY` | the picture of the board's current version is stored | the picture |
+| `DesignStudioBoardPreview::PICTURE_STATE_RENDERING` | a render request for it is open (the start page filed it, or one was open) | a spinner, or the earlier picture with a small spinner |
+| `DesignStudioBoardPreview::PICTURE_STATE_FAILED` | the canvas' last request could not draw this version (`DesignStudioBoardPreview::$pictureError`); it is not filed again until the board changes | a warning with the reason |
+| `DesignStudioBoardPreview::PICTURE_STATE_MISSING` | no picture, no open request (no viewer, a theme that answers another style on every call) | the "no thumbnail yet" icon |
+| `DesignStudioBoardPreview::PICTURE_STATE_NO_RENDERER` | thumbnails are off (`DesignStudio.renderer.enabled`) | the icon, "thumbnails are switched off" |
+
+- While one cover of the page renders, the start page and the project page fetch `GET /overview` again every 4 s, for
+  at most 5 minutes after rendering was first seen, and stop when none renders; the tile takes its picture without a
+  reload.
+- A board whose content changed keeps its last known picture: `DesignStudioOverviewService` looks for a stored
+  thumbnail of one of the board's earlier noted versions (`DesignStudioBoardVersionsService::findVersionsOfBoards()`,
+  newest first, at most `DesignStudioOverviewService::EARLIER_VERSIONS_TRIED_PER_BOARD`, with the board's current
+  assets and frame) and answers its URLs with `DesignStudioBoardPreview::$isPictureOutdated` set. Without the
+  `DesignStudioBoardVersions` table there is no earlier picture (the empty state as before).
+- Internally `findThumbnailUrls()` carries the states in its string map under the picture key with
+  `DesignStudioOverviewService::PICTURE_STATE_SUFFIX`, `DesignStudioOverviewService::PICTURE_ERROR_SUFFIX` and
+  `DesignStudioOverviewService::PICTURE_OUTDATED_SUFFIX`.
+- A backend before 1.2.0 sends no state: the frontend shows the icon as before and does not poll.
+
 ## Texts
 
 Every visible text of the start page and the project page comes from `DesignStudioTexts` (English defaults in

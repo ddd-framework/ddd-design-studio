@@ -9,7 +9,9 @@ import {
   canvasMatchesSearch,
   canvasPassesFilters,
   foldSearchText,
+  hasRenderingPictures,
   matchingBoards,
+  resolveBoardPictureDisplay,
   resolveOverviewSort,
   resolveOverviewView,
   shouldSendVisit,
@@ -154,5 +156,47 @@ describe('visits and times', () => {
     assert.equal(backendTime('2026-12-08 10:00:00'), Date.UTC(2026, 11, 8, 10));
     assert.equal(backendTime(null), 0);
     assert.equal(backendTime('nonsense'), 0);
+  });
+});
+
+describe('cover pictures', () => {
+  const projectWithPictureStates = (...pictureStates: (string | null)[]): DesignStudioProjectSummary => ({
+    projectKey: 'app',
+    canvases: {
+      elements: [
+        {
+          canvasKey: 'screens',
+          previewBoards: {
+            elements: pictureStates.map((pictureState, index) => ({
+              boardKey: `${index}.html`,
+              pictureState: pictureState as never,
+            })),
+          },
+        },
+      ],
+    },
+  });
+
+  it('polls while a cover is being rendered, not otherwise', () => {
+    assert.ok(hasRenderingPictures([projectWithPictureStates('READY', 'RENDERING')]));
+    assert.ok(!hasRenderingPictures([projectWithPictureStates('READY', 'FAILED', 'MISSING', null)]));
+    assert.ok(!hasRenderingPictures([]));
+  });
+
+  it('shows the picture, the rendering state, the failure or why there is none', () => {
+    assert.deepEqual(resolveBoardPictureDisplay({ pictureState: 'READY' }, true), { kind: 'PICTURE', isOutdated: false });
+    assert.deepEqual(resolveBoardPictureDisplay({ pictureState: 'RENDERING', isPictureOutdated: true }, true), {
+      kind: 'PICTURE',
+      isOutdated: true,
+    });
+    assert.deepEqual(resolveBoardPictureDisplay({ pictureState: 'RENDERING' }, false), { kind: 'RENDERING' });
+    assert.deepEqual(resolveBoardPictureDisplay({ pictureState: 'FAILED', pictureError: ' renderer answered 500 ' }, false), {
+      kind: 'FAILED',
+      error: 'renderer answered 500',
+    });
+    assert.deepEqual(resolveBoardPictureDisplay({ pictureState: 'NO_RENDERER' }, false), { kind: 'NO_RENDERER' });
+    // a backend before 1.2.0 sends no state: the plain placeholder as before
+    assert.deepEqual(resolveBoardPictureDisplay({}, false), { kind: 'MISSING' });
+    assert.deepEqual(resolveBoardPictureDisplay(null, false), { kind: 'MISSING' });
   });
 });
