@@ -89,6 +89,7 @@ phone board's cover stays 390 px wide.
 `DesignStudioCanvasBrowser` (tiles, small tiles, list with the viewer's view; covers with the status, groups with
 their descriptions, search, filters, hover preview, pinned first, archived last), the project page with one project.
 The data is the same `GET /overview`; preferences are shared, the URL state is per page.
+The project page's header shows the project's `description` and falls back to the text `projectDescription`.
 
 ## Covers while they render
 
@@ -115,6 +116,9 @@ Every `DesignStudioBoardPreview` says what its picture is doing (`DesignStudioBo
   `DesignStudioOverviewService::PICTURE_STATE_SUFFIX`, `DesignStudioOverviewService::PICTURE_ERROR_SUFFIX` and
   `DesignStudioOverviewService::PICTURE_OUTDATED_SUFFIX`.
 - A backend before 1.2.0 sends no state: the frontend shows the icon as before and does not poll.
+- A subclass of `DesignStudioOverviewService` that overrides `requestPreviewRendering()` (deprecated since 1.2.0)
+  overrides `requestPreviewRenderingOfBoards()` instead: the start page calls only that one, and it answers the open
+  request (`null` when nothing is filed), from which the state `RENDERING` or `MISSING` follows.
 
 ## Texts
 

@@ -1,64 +1,91 @@
-# Knowledge check 1.1.1
+# Knowledge check 1.2.0
 
-Version: 1.1.1
-Since: v1.1.0
+Version: 1.2.0
+Since: v1.1.1
 
-A renderer-image-only patch release (renderer service 2.1.1): the image runs on Node 24 LTS instead of the Node of its
-Playwright base image. No PHP change, no service code change, no new symbol, no route, no npm package change,
-`rendererVersion` unchanged.
+A minor release, additive: the project page draws its canvases with the start page's component (new npm export
+`DesignStudioCanvasBrowser`), covers carry a picture state, both pages poll while a cover renders, a changed board
+keeps its earlier cover. New response fields on `GET /overview`, four new texts, no schema change, no route, no command.
 
 ## Changelog entries
 
-- **Renderer image on Node 24 LTS** (a `node:24-trixie-slim` stage pinned by digest installs the npm packages; the final
-  Playwright image takes its `node` binary and `node_modules`; the image's `nodejs` package, npm and yarn are removed;
-  the build fails unless `node --version` is 24; pictures and `rendererVersion` unchanged; a host redeploys the
-  renderer image of this release). — `renderer/README.md` "Build and run" (the `Node:` bullet beside the `Dockerfile`
-  bullet: which Node, why not the base image's, no npm at run time, the version check, moving the digest, the
-  native-addon caveat of installing on Debian and running on Ubuntu). SKILL.md and the references do not name the
-  image's Node and need no change; SKILL.md's "deploy the module's renderer image of this version" stays true.
+- **The project page shows its canvases like the start page.** `DesignStudioProjectScreen` showed a project's canvases as plain text cards; it now draws them with the start page's own component, `DesignStudioCanvasBrowser` (new export, props `DesignStudioCanvasBrowserProps`): tiles, small tiles and list with the viewer's view, cover mosaics with the status, the project's groups with their descriptions, search, filters, hover preview, pinned first, archived last. The start page uses the same component, so the two cannot drift apart. The project page's header now shows the project's description when it has one. — SKILL.md "start page" paragraph (the project page uses `DesignStudioCanvasBrowser`); `references/start-page.md` "The project page" (same data, shared preferences, URL state per page, header description with the `projectDescription` fallback); `web/README.md` screens section (props `overview`, `projects`, `stateId`, URL states `designOverview` / `designProject`, use inside a `DesignStudioProvider`) and the package exports row.
+- **Covers that are being rendered say so and appear without a reload.** `GET /overview` answers per cover `pictureState` (one of `DesignStudioBoardPreview::PICTURE_STATES`: `PICTURE_STATE_READY`, `PICTURE_STATE_RENDERING`, `PICTURE_STATE_FAILED`, `PICTURE_STATE_MISSING`, `PICTURE_STATE_NO_RENDERER`), `pictureError` and `isPictureOutdated`. A cover being rendered shows a spinner instead of the "no picture" icon, and the start page and the project page ask for the overview again every 4 s (at most 5 minutes) while one renders, so the tile takes its picture by itself. A failed picture shows the renderer's reason, and the start page no longer files that board version again on every visit. Thumbnails off: the icon says so. — `references/start-page.md` "Covers while they render" (state table with meaning and what the tile shows, the 4 s / 5 minute poll, no re-filing after a failure, an old backend sends no state); `README.md` `GET /overview` row (the three fields, no re-filing); `web/README.md` covers paragraph (`DesignStudioPictureState`, texts per state).
+- **A changed board keeps its last cover while the new one renders.** The overview answers the stored picture of an earlier noted version of the board (`DesignStudioBoardVersionsService::findVersionsOfBoards()`, at most `DesignStudioOverviewService::EARLIER_VERSIONS_TRIED_PER_BOARD`), marked outdated with a small spinner, instead of an empty frame after every board change. — `references/start-page.md` "Covers while they render" (earlier noted versions newest first, at most `EARLIER_VERSIONS_TRIED_PER_BOARD`, current assets and frame, `isPictureOutdated`; without the `DesignStudioBoardVersions` table no earlier picture); `web/README.md` covers paragraph (`coverOutdated`).
+- New texts (`environment.texts`): `coverRendering`, `coverOutdated`, `coverFailed`, `coverWithoutRenderer`. — `web/README.md` "Texts (`DesignStudioTexts`)" table (added in this pass with their defaults) and the covers paragraph.
+- `DesignStudioOverviewService::requestPreviewRendering()` is deprecated: the start page calls `requestPreviewRenderingOfBoards()`, which answers the request. No schema change. — `references/start-page.md` "Covers while they render" (added in this pass: a subclass overrides `requestPreviewRenderingOfBoards()`; both methods are protected, so only subclasses see the change).
 
 ## New symbols
 
-None (coverage since v1.1.0: 0 new symbols). The Node stage of the `Dockerfile` is image-internal, not part of the
-Composer or npm package API.
-
-## Trigger questions
-
-- "Which Node does the design board renderer image run on, and is npm available in the running container?" →
-  `ddd-module-design-studio-specialist` (SKILL.md "Thumbnails and exports (optional)" → `renderer/README.md` "Build and run": Node 24
-  LTS from `node:24-trixie-slim`, the base image's Node, npm and yarn removed, no npm at run time).
-- "We build our own copy of the renderer image and want a newer Node 24 patch release — what do we change?" →
-  `ddd-module-design-studio-specialist` (`renderer/README.md` "Build and run": move the digest of the
-  `node:24-trixie-slim` stage; the build refuses a Node that is not 24; `rendererVersion` stays).
+| Symbol | Declared in | Knowledge |
+|---|---|---|
+| `DesignStudioBoardPreview::$isPictureOutdated` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::$pictureError` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::$pictureState` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::PICTURE_STATES` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::PICTURE_STATE_FAILED` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::PICTURE_STATE_MISSING` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::PICTURE_STATE_NO_RENDERER` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::PICTURE_STATE_READY` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardPreview::PICTURE_STATE_RENDERING` | src/Domain/DesignStudio/Entities/Views/DesignStudioBoardPreview.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioBoardVersionsService::findVersionsOfBoards()` | src/Domain/DesignStudio/Services/DesignStudioBoardVersionsService.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioCanvasBrowser` | web/src/index.ts | .claude/skills/ddd-module-design-studio-specialist/SKILL.md |
+| `DesignStudioCanvasBrowserProps` | web/src/index.ts | web/README.md |
+| `DesignStudioOverviewService::EARLIER_VERSIONS_TRIED_PER_BOARD` | src/Domain/DesignStudio/Services/DesignStudioOverviewService.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioOverviewService::PICTURE_ERROR_SUFFIX` | src/Domain/DesignStudio/Services/DesignStudioOverviewService.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioOverviewService::PICTURE_OUTDATED_SUFFIX` | src/Domain/DesignStudio/Services/DesignStudioOverviewService.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
+| `DesignStudioOverviewService::PICTURE_STATE_SUFFIX` | src/Domain/DesignStudio/Services/DesignStudioOverviewService.php | .claude/skills/ddd-module-design-studio-specialist/references/start-page.md |
 
 ## Knowledge pass (a fresh session, not the one that built the change)
 
-Reviewed the net diff `v1.1.0..039d7db`.
+Reviewed the net diff `v1.1.1..8b542e9` (PHP: `DesignStudioBoardPreview`, `DesignStudioBoardVersionsService`,
+`DesignStudioOverviewService`, a new test; web: `CanvasBrowser.tsx` moved out of the overview screen, the project
+screen, `overviewModel.ts`, `useRenderingPicturesPolling.ts`, texts, types, exports).
 
-- **Dockerfile vs docs.** The README bullet matches the `Dockerfile`: a first stage `node:24-trixie-slim` (digest
-  pinned, Node 24.24.0) runs `npm install --omit=dev` with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`; the final stage stays
-  on `mcr.microsoft.com/playwright:v1.64.1-noble` (digest unchanged), purges `nodejs`, removes `/usr/lib/node_modules`
-  and the global yarn, copies `/usr/local/bin/node` and `/app/node_modules` from the first stage and fails the build
-  unless `node --version` starts with `v24.`. `pwuser`, `CMD ["node", "server.js"]`, the service files, fonts and
-  poppler are unchanged.
-- **Gap fixed: a changelog sentence read as a new feature.** "The renderer checks the caller token before it reads a
-  request body" sat in the entry as if this release added it; `app.js` has refused unknown callers with `401` before
-  the body since earlier releases and the diff does not touch it. Reworded as unchanged behaviour checked on the new
-  image.
-- **Gap fixed: native addons.** The `node_modules` are installed on Debian trixie and run on Ubuntu noble. True for
-  today's only dependency (`playwright`, plain JavaScript) but a trap for an own copy that adds a native addon; one
-  sentence added to the README `Node:` bullet.
-- **Stale knowledge.** No statement about the image's Node, the base image's Node or npm in the container elsewhere:
-  README.md, AGENTS.md, SKILL.md and its references do not name them. `renderer/package.json` `engines.node` `>=22`
-  stays true (the "Without Docker" run and `npm test` use the host's Node). The `Dockerfile` bullet (Playwright image
-  tag = npm `playwright` version) still holds: both stages install the same `package.json`. No other package links to
-  this section.
-- **At release:** `metadata.version` in SKILL.md to 1.1.1; `renderer/package.json` to 2.1.1 (the image changes, the
-  changelog names renderer service 2.1.1; the image is rebuilt from the tag); `rendererVersion` stays
-  `design-board-renderer-1.3.1`.
+- **Skills new or updated, their `description` triggers:** `ddd-module-design-studio-specialist` updated with the
+  change: the description now names "the start and project page" and "covers" among the debugging triggers (1,000
+  characters or less, no hash character, double-quoted). No new skill.
+- **References and READMEs updated:** with the change: SKILL.md, `references/start-page.md` ("The project page",
+  "Covers while they render"), `web/README.md` (canvas browser, covers). Gaps fixed in this pass:
+  - `web/README.md` texts table lacked the four new texts: added with their defaults; the `projectDescription` row
+    now says it is only the fallback for a project without a `description` (the header shows the project's own).
+  - `web/README.md` exports row did not name `DesignStudioCanvasBrowser`: added.
+  - `README.md` `GET /overview` row did not name `pictureState`, `pictureError`, `isPictureOutdated` nor that a
+    failed board version is not filed again: added.
+  - `references/start-page.md`: the header description fallback and the deprecation of `requestPreviewRendering()`
+    in favour of `requestPreviewRenderingOfBoards()` for subclasses: added.
+- **Stale knowledge removed:** none found. No symbol renamed or removed (`requestPreviewRendering()` stays, deprecated,
+  delegating). No statement that the project page shows plain cards; the `thumbnailMissing` text still holds (the
+  `PICTURE_STATE_MISSING` state and an old backend). The `GET /overview` row's "files a render request for missing cover pictures
+  only" still holds. No other package links to these sections.
+- **ddd-standards:** no own token, HMAC or secret format. The cover URLs reuse the existing thumbnail route and its
+  existing token query; no new setting or env variable (the poll interval and cap are frontend constants; renderer
+  on/off is the existing `DesignStudio.renderer.enabled`).
+- **Code findings (not fixed, no code change in a knowledge pass):**
+  - `DesignStudioOverviewService::findThumbnailUrls()` fetches `$designStudioThumbnailRenderRequestsService` before
+    the loop over missing boards and never uses it (`findLatestRenderRequestOfCanvas()` fetches its own): an unused
+    variable, harmless.
+  - `findThumbnailUrls()` carries states inside its `string[]` map under suffixed keys (`#pictureState`, ...). The
+    method is protected and its result never leaves the service, so it falls under the allowlist (internal helper,
+    not public surface); a value object would be cleaner if the map grows further.
+  - No `private`, no `final`, no struct-shaped array on public surface: `PICTURE_STATES` is a `string[]`,
+    `findVersionsOfBoards()` takes `string[]` and answers the `DesignStudioBoardVersions` set.
+- **At release:** `metadata.version` in SKILL.md to 1.2.0; `web/package.json` and `composer.json` to 1.2.0. No
+  renderer change (`renderer/` untouched, `rendererVersion` stays).
 
-## Tests
+## Trigger questions
 
-`renderer/`: `npm test` 45 pass, 6 skipped (browser tests without Playwright) on the host's Node. The image built
-locally: `node --version` in the container v24.24.0; thumbnail and vector jobs rendered with `200`; an unauthenticated
-`POST` answered `401` before the body was read. No PHP, loader or web change.
+- "Our project page in the design studio still shows plain text cards for canvases; how do we get the tiles of the
+  start page there, or on our own page?" → `ddd-module-design-studio-specialist` (SKILL.md start page paragraph →
+  `references/start-page.md` "The project page"; `web/README.md`: `DesignStudioCanvasBrowser` with `overview`,
+  `projects`, `stateId` inside a `DesignStudioProvider`).
+- "A canvas tile on the design studio start page shows only the 'no thumbnail' icon after I changed a board; is it
+  rendering, failed, or are thumbnails off?" → `ddd-module-design-studio-specialist` (`references/start-page.md`
+  "Covers while they render": `pictureState` `PICTURE_STATE_READY` / `_RENDERING` / `_FAILED` / `PICTURE_STATE_MISSING` / `_NO_RENDERER`, `pictureError`, the
+  4 s poll, the earlier picture with `isPictureOutdated`).
+- "We subclass the overview service and override `requestPreviewRendering()`; why is our override no longer called
+  after the update?" → `ddd-module-design-studio-specialist` (`references/start-page.md`: deprecated since 1.2.0,
+  override `requestPreviewRenderingOfBoards()`).
+- "How do I translate the new cover texts of the design studio start page?" → `ddd-module-design-studio-specialist`
+  (`web/README.md` "Texts (`DesignStudioTexts`)": `coverRendering`, `coverOutdated`, `coverFailed(error)`,
+  `coverWithoutRenderer` via `environment.texts`).

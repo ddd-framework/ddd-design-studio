@@ -44,7 +44,7 @@ minimumReleaseAgeExclude:
 
 | Import | Content | Loads `@xyflow/react` |
 |---|---|---|
-| `@mgamadeus/ddd-design-studio` | `createDesignStudioApi`, `DesignStudioProvider` and its hooks, `DesignStudioOverviewScreen`, `DesignStudioProjectScreen`, `DesignStudioReviewsScreen`, the reference and theme helpers, the default texts, all types | no |
+| `@mgamadeus/ddd-design-studio` | `createDesignStudioApi`, `DesignStudioProvider` and its hooks, `DesignStudioOverviewScreen`, `DesignStudioProjectScreen`, `DesignStudioCanvasBrowser`, `DesignStudioReviewsScreen`, the reference and theme helpers, the default texts, all types | no |
 | `@mgamadeus/ddd-design-studio/canvas` | `DesignStudioCanvasScreen` | yes, with its stylesheet (`@xyflow/react/dist/style.css`) |
 
 Every file of the package starts with `'use client'`: all exports are client code, including the pure helpers. The
@@ -186,6 +186,10 @@ Inside the package, components read it with `useDesignStudio()` or the narrower 
 | `thumbnailsLastError(error)` | `Last error: <error>` |
 | `themeWithoutDarkMode` | `This theme has no dark mode` |
 | `thumbnailMissing` | `No thumbnail yet` |
+| `coverRendering` | `Picture is being rendered` (a cover of the start page or the project page, 1.2.0) |
+| `coverOutdated` | `Earlier version · the new picture is being rendered` (a cover that shows an earlier version of its board, 1.2.0) |
+| `coverFailed(error)` | `Picture failed: <error>` (the renderer's answer, 1.2.0) |
+| `coverWithoutRenderer` | `Thumbnails are switched off` (1.2.0) |
 | `thumbnailLoading` | `Loading…` |
 | `sitePageMissing(path)` | `No page for <path>` |
 | `siteExternalLink(href)` | `External link, not followed: <href>` |
@@ -253,7 +257,7 @@ with every text replaced and finds no other word). New in 0.13.1:
 | `overviewTitle`, `overviewTitleAccent` | `Design`, `Studio` (the start page title when the screen gets no `title`; the accent in `<em>`, empty = none) |
 | `overviewDescription` | `Design projects and their canvases — review, comment, decide.` (when the screen gets no `description`; empty = none) |
 | `requestFailed` | `Request failed` (a failed request without a message of its own) |
-| `projectDescription`, `projectLoadFailed` | `The canvases of this design project.`, `The canvases could not be loaded` |
+| `projectDescription`, `projectLoadFailed` | `The canvases of this design project.` (since 1.2.0 only for a project without its own `description`), `The canvases could not be loaded` |
 | `projectNotFoundTitle`, `projectNotFoundDescription(projectKey)` | `No design project with this key is configured`, `The design studio knows no project <key>. …` |
 | `noCanvasesTitle`, `noCanvasesDescription` | `No canvases yet`, `Canvases are configured per project …` |
 | `decisionCount(count)` | `1 decision` / `3 decisions` |

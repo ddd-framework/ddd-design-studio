@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-21)
 
 - **The project page shows its canvases like the start page.** `DesignStudioProjectScreen` showed a project's
   canvases as plain text cards; it now draws them with the start page's own component, `DesignStudioCanvasBrowser`
